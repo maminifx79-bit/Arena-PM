@@ -49,12 +49,12 @@ class MainActivity : ComponentActivity() {
     private var notificationTask by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        notificationTask = intent.getStringExtra("openTask")
+        notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
     }
     @Inject lateinit var store: Store
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) notificationTask = intent.getStringExtra("openTask")
+        if (savedInstanceState == null) notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
             val rows by remember { store.records().preferences() }.collectAsState(emptyList())
@@ -86,7 +86,7 @@ val priorities = linkedMapOf("none" to "بدون اولویت", "low" to "پای
 private enum class Page(val label: String,val glyph: ImageVector) {
     TODAY("امروز",Icons.Rounded.Today), FUTURE("پیش رو",Icons.Rounded.DateRange), INBOX("ورودی",Icons.Rounded.Inbox),
     SEARCH("جست‌وجو",Icons.Rounded.Search), PROJECTS("پروژه‌ها",Icons.Rounded.GridView),
-    ALL("همهٔ کارها",Icons.Rounded.List), FINISHED("انجام‌شده‌ها",Icons.Rounded.CheckCircleOutline), TRASH("سطل بازیابی",Icons.Rounded.DeleteOutline)
+    NOTES("یادداشت",Icons.Rounded.EditNote), ALL("همهٔ کارها",Icons.Rounded.List), FINISHED("انجام‌شده‌ها",Icons.Rounded.CheckCircleOutline), TRASH("سطل بازیابی",Icons.Rounded.DeleteOutline)
 }
 
 fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
@@ -129,9 +129,14 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val project = projects.find { it.id == selected }
     val browse = page == Page.PROJECTS && project == null
+    var noteLink by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openTask) {
         if (openTask != null) {
-            draft = dao.task(openTask)?.takeIf { it.deleted_at == null }
+            if (openTask.startsWith("note:")) {
+                page = Page.NOTES
+                selected = null
+                noteLink = openTask.removePrefix("note:")
+            } else draft = dao.task(openTask)?.takeIf { it.deleted_at == null }
             consumed()
         }
     }
@@ -149,7 +154,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     fun go(to: Page) {
         initial = null; showArchive = false; page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
     }
-    fun back() { go(if (selected != null || page.ordinal > 4) Page.PROJECTS else Page.TODAY) }
+    fun back() { go(if (selected != null || page.ordinal > 5) Page.PROJECTS else Page.TODAY) }
     BackHandler(page != Page.TODAY || focusDay != iso) { back() }
     val filtered = when (page) {
         Page.TODAY -> active.filter { it.due_date == focusDay }
@@ -159,6 +164,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
         Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty() + " " + bySection[it.section_id]?.name.orEmpty()).contains(Persian.key(search)) }
         Page.TRASH -> all.filter { it.deleted_at != null }
         Page.FINISHED -> active.filter { it.is_completed }.sortedByDescending { it.completed_at }
+        Page.NOTES -> emptyList()
         Page.ALL -> active
     }
     val progress = filtered.count { it.is_completed }
@@ -166,7 +172,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     val list = if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorities.keys.indexOf(it.priority) } else visible
     val count = filtered.count { !it.is_completed }
     val title = project?.name ?: if (page == Page.TODAY && day != today) shortDate(day,today) else page.label
-    val tabs = Page.entries.take(5)
+    val tabs = listOf(Page.TODAY,Page.FUTURE,Page.INBOX,Page.NOTES,Page.SEARCH,Page.PROJECTS)
     fun complete(task: Task) {
         scope.launch {
             dao.setCompleted(task.id,!task.is_completed)
@@ -181,18 +187,18 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { tab ->
-                    val selectedTab = tab == page || (tab == Page.PROJECTS && page.ordinal > 4)
+                    val selectedTab = tab == page || (tab == Page.PROJECTS && page.ordinal > 5)
                     val color = if (selectedTab) colors.primary else colors.onSurfaceVariant
                     Column(Modifier.weight(1f).fillMaxHeight().clickable { go(tab) },verticalArrangement = Arrangement.Center,horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(tab.glyph,null,Modifier.size(24.dp),tint = color)
                         Spacer(Modifier.height(3.dp))
-                        Text(tab.label,color = color,fontSize = 12.sp,fontWeight = if (selectedTab) FontWeight.Bold else FontWeight.Normal,maxLines = 1)
+                        Text(tab.label,color = color,fontSize = 11.sp,fontWeight = if (selectedTab) FontWeight.Bold else FontWeight.Normal,maxLines = 1)
                     }
                 }
             }
         }
     },floatingActionButton = {
-        if (page != Page.TRASH && page != Page.FINISHED) Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (page != Page.NOTES && page != Page.TRASH && page != Page.FINISHED) Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!browse) FloatingActionButton({ capture = true },modifier = Modifier.testTag("speak").size(56.dp),containerColor = colors.primaryContainer,
                 contentColor = colors.primary,shape = CircleShape,elevation = FloatingActionButtonDefaults.elevation(2.dp)) {
                 Icon(Icons.Rounded.GraphicEq,"ثبت با صدا",Modifier.size(30.dp))
@@ -204,9 +210,11 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             }
         }
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        if (page == Page.NOTES) Box(Modifier.padding(padding).fillMaxSize()) {
+            NoteSpace(database,prefs,zone,noteLink) { noteLink = null }
+        } else Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
-                if (project != null || page.ordinal > 4) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,"بازگشت") }
+                if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,"بازگشت") }
                 Column(Modifier.weight(1f)) {
                     Text(title,fontWeight = FontWeight.Bold,fontSize = 28.sp,lineHeight = 40.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
                     if (page == Page.TODAY) Text("${RelativeDates.days[day.dayOfWeek.value-1]}، ${SolarDate.from(day).display()}",fontSize = 13.sp,color = colors.onSurfaceVariant)
