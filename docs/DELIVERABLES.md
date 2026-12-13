@@ -36,6 +36,7 @@
 - `android/app/src/main/java/ir/avayekar/QuickParser.kt`
 - `android/app/src/main/java/ir/avayekar/Records.kt`
 - `android/app/src/main/java/ir/avayekar/Recurrence.kt`
+- `android/app/src/main/java/ir/avayekar/Sections.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceContract.kt`

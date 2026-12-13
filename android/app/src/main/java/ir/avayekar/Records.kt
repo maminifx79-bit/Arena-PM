@@ -58,7 +58,7 @@ abstract class Records {
     protected abstract suspend fun clearAliases(id: String)
     @Query("UPDATE projects SET is_default=0,updated_at=:now WHERE is_default=1")
     protected abstract suspend fun resetDefault(now: Long)
-    @Query("UPDATE tasks SET project_id=:destination,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
+    @Query("UPDATE tasks SET project_id=:destination,section_id=NULL,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
     protected abstract suspend fun move(id: String, destination: String, now: Long)
     @Query("UPDATE tasks SET deleted_at=:now,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
     protected abstract suspend fun trashTasks(id: String, now: Long)
@@ -75,7 +75,7 @@ abstract class Records {
     @Query("DELETE FROM reminders WHERE task_id=:id")
     protected abstract suspend fun clearReminders(id: String)
     @Insert protected abstract suspend fun addReminders(rows: List<Reminder>)
-    @Query("SELECT r.* FROM reminders r INNER JOIN tasks t ON t.id=r.task_id WHERE r.is_enabled=1 AND t.is_completed=0 AND t.deleted_at IS NULL")
+    @Query("SELECT r.* FROM reminders r INNER JOIN tasks t ON t.id=r.task_id WHERE r.is_enabled=1 AND t.is_completed=0 AND t.deleted_at IS NULL AND t.status!='ARCHIVED' AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=t.section_id AND s.archived=1)")
     abstract fun alarms(): Flow<List<Reminder>>
     @Query("SELECT * FROM tasks WHERE series_id=:series AND occurrence_date=:date LIMIT 1")
     protected abstract suspend fun occurrence(series: String, date: String): Task?
@@ -115,6 +115,7 @@ abstract class Records {
         require(item.title.isNotBlank() && children.all { it.task_id == item.id })
         require(item.project_id == null || project(item.project_id) != null)
         val now = System.currentTimeMillis()
+        if (item.section_id != null) require(section(item.section_id)?.project_id == item.project_id && item.project_id != null)
         val old = task(item.id)
         val state = when {
             item.is_completed -> "COMPLETED"
@@ -163,5 +164,47 @@ abstract class Records {
         val projectId = current.project_id?.takeIf { project(it) != null }
         writeTask(current.copy(project_id = projectId, deleted_at = if (deleted) now else null, updated_at = now))
         log(History(task_id = id, action = if (deleted) "trash" else "restore", old_value = null, new_value = null))
+    }
+    @Query("SELECT * FROM sections ORDER BY position,name")
+    abstract fun sections(): Flow<List<Section>>
+    @Query("SELECT * FROM sections WHERE project_id=:owner ORDER BY position,name")
+    abstract suspend fun sectionsOf(owner: String): List<Section>
+    @Query("SELECT * FROM sections WHERE id=:id")
+    abstract suspend fun section(id: String): Section?
+    @Query("SELECT * FROM tasks WHERE section_id=:id")
+    abstract suspend fun members(id: String): List<Task>
+    @Upsert protected abstract suspend fun writeSection(row: Section)
+    @Query("DELETE FROM sections WHERE id=:id")
+    abstract suspend fun removeSection(id: String)
+
+    @Transaction
+    open suspend fun saveSection(row: Section, duplicate: Boolean = false): Section {
+        require(project(row.project_id)?.is_archived == false && Persian.key(row.name).isNotBlank())
+        val others = sectionsOf(row.project_id)
+        require(others.none { (duplicate || it.id != row.id) && Persian.key(it.name) == Persian.key(row.name) })
+        val old = section(row.id)
+        val append = duplicate || old?.project_id != row.project_id
+        val result = row.copy(id = if (duplicate) newId() else row.id,name = row.name.trim(),
+            position = if (append) others.size else row.position,updated_at = System.currentTimeMillis())
+        writeSection(result)
+        if (old != null && append) for (task in members(old.id)) {
+            if (!duplicate) writeTask(task.copy(project_id = result.project_id,updated_at = result.updated_at))
+            else if (task.deleted_at == null) {
+                val copy = task.copy(id = newId(),section_id = result.id,project_id = result.project_id,
+                    series_id = task.series_id?.let { newId() },dedupe_key = null,parent_task_id = null,
+                    created_at = result.updated_at,source_request_id = null,source_type = "manual")
+                save(copy,steps(task.id).map { it.copy(id = newId(),task_id = copy.id) },labels(task.id),reminders(task.id).mapNotNull { it.offset_minutes })
+            }
+        }
+        return result
+    }
+
+    @Transaction
+    open suspend fun reorderSection(row: Section, delta: Int) {
+        val list = sectionsOf(row.project_id).toMutableList()
+        val from = list.indexOfFirst { it.id == row.id }
+        if (from < 0 || from + delta !in list.indices) return
+        list.add(from + delta,list.removeAt(from))
+        list.forEachIndexed { i,s -> writeSection(s.copy(position = i,updated_at = System.currentTimeMillis())) }
     }
 }
