@@ -1,0 +1,30 @@
+name: Verify Persian model source
+on:
+  push:
+    paths: ['.github/workflows/model-check.yml']
+    branches: [arena/a8999d28-arena-pm]
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set -eo pipefail
+          curl -fsSL https://alphacephei.com/vosk/models/model-list.json | jq -c '.[]|select(.lang=="fa")' | sed 's/^/::notice::/'
+          curl -fsSL https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/maven-metadata.xml | tail -14 | xargs echo ::notice::
+          curl -fLsS --retry 3 https://alphacephei.com/vosk/models/vosk-"model-small-fa-0.42.zip" -o fa.zip
+          sha256sum fa.zip |sed 's/^/::notice::/'
+          unzip -l fa.zip |xargs echo ::notice::
+          unzip -q fa.zip
+          pip install vosk==0.3.45
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng sox
+          python - <<'PY'
+          import vosk,subprocess,json
+          model=vosk.Model('vosk-' 'model-small-fa-0.42')
+          for text in ['فردا ساعت ده صبح','فردا ساعت ده صبح جلسه دارم','سلام','سلام خوبی','فردا ساعت هشت صبح','سلام من علی هستم','امروز','فردا','ساعت ده صبح','فردا ساعت ده صبح نان بخرم']:
+            for speed in [125,155]:
+              subprocess.run(['espeak-ng','-v','fa','-s',str(speed),'-w','a.wav',text],check=True)
+              data=subprocess.check_output(['sox','a.wav','-r','16000','-t','s16','-'])
+              rec=vosk.KaldiRecognizer(model,16000);rec.AcceptWaveform(data)
+              print('::notice::',text,speed,json.loads(rec.FinalResult())['text'])
+          PY
