@@ -1,9 +1,6 @@
 name: Installable Android preview
 on:
   workflow_dispatch:
-  push:
-    branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/preview.yml', 'scripts/smoke_preview.sh']
 permissions:
   contents: read
 jobs:
@@ -70,27 +67,3 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: scripts/smoke_preview.sh
-  transfer:
-    needs: build
-    if: github.event.repository.private && github.ref == 'refs/heads/arena/a8999d28-arena-pm'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          name: Avaye-Kar-preview
-      - name: Hand off the verified binary without creating any commit, tag or ref
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          sha256sum -c SHA256SUMS.txt
-          python - <<'PY'
-          import base64, json, os, subprocess, pathlib
-          data = pathlib.Path('Avaye-Kar-preview.apk').read_bytes()
-          payload = json.dumps({'encoding':'base64','content':base64.b64encode(data).decode()}).encode()
-          blob = subprocess.check_output(['gh','api',f"repos/{os.environ['GITHUB_REPOSITORY']}/git/blobs",'-X','POST','--input','-','--jq','.sha'],input=payload)
-          print('::notice title=Verified preview::' + blob.decode().strip())
-          PY
