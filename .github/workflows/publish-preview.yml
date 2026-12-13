@@ -1,4 +1,4 @@
-name: Publish verified Daily 3
+name: Publish verified Avaye Kar auto filing
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: 34519eb5d6400fc5491f9275cd611b717f6893ad
-      APK_SHA: adc73a203123cb84748ffa09dc4ed7678b45b5d1b50c2071054410edb9b605ee
-      TAG: daily-3
+      BUILD_SHA: beaae448ee76797f379934b668fdb02ce31a728d
+      APK_SHA: 5d6e43c5253286cd9434554277cd95c6f86e6b3f9ff483715dd680fd51132374
+      TAG: daily-4
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,8 +23,8 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49116639703
-          name: Avaye-Kar-Daily3
+          run-id: 49119197447
+          name: Avaye-Kar
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
       - name: Check the exact tested binary, publish, then download and verify
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line $LINENO"' ERR
           cd "$RUNNER_TEMP/preview"
-          apk=Avaye-Kar-Daily3.apk
+          apk=Avaye-Kar.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           verify() {
             printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -
@@ -42,7 +42,7 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49116639703" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49119197447" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
           gh release upload "$TAG" "$apk" SHA256SUMS.txt
