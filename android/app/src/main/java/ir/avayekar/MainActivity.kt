@@ -150,8 +150,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     val late = remember(index,iso) { open.filter { it.due_date != null && it.due_date < iso } }
     val names = remember(projects) { projects.associateBy { it.id } }
     val searchResults = if (page == Page.SEARCH && search.isNotBlank()) {
-        val keys = remember(index,names,bySection) { index.searchKeys(names,bySection) }
-        remember(keys,search,index) { index.search(keys,search) }
+        key(index,names,bySection) {
+            val keys by produceState<List<String>?>(null) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { index.searchKeys(names,bySection) }
+            }
+            remember(keys,search) { keys?.let { index.search(it,search) }.orEmpty() }
+        }
     } else active
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -251,7 +255,9 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
             if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search,null) },placeholder = { Text("عنوان، توضیح یا نام پروژه") },shape = RoundedCornerShape(16.dp))
+                leadingIcon = { Icon(Icons.Rounded.Search,null) },
+                trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Icon(Icons.Rounded.Close,"پاک کردن جست‌وجو") } },
+                placeholder = { Text("عنوان، توضیح، پروژه یا سکشن") },shape = RoundedCornerShape(16.dp))
             key(page,selected,focusDay) {
                 LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(start = 20.dp,end = 20.dp,bottom = 116.dp)) {
                     if (browse) {

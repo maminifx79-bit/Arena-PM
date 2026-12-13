@@ -29,6 +29,8 @@ abstract class Notes {
     open suspend fun saveDraft(previous: Note, edited: Note): Note {
         require(previous.id == edited.id && edited.body.length <= NoteText.LIMIT)
         val current = requireNotNull(get(edited.id))
+        // A stale editor must never silently overwrite text restored or saved elsewhere.
+        require(current.body == previous.body && current.title == previous.title)
         val merged = edited.copy(
             remind = if (previous.remind == edited.remind) current.remind else edited.remind,
             updated_at = System.currentTimeMillis()

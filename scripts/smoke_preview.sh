@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.avayekar.daily5
+pkg=ir.avayekar.rc1
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 adb install delivery/Avaye-Kar.apk
 adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch.txt"
@@ -12,6 +12,20 @@ for attempt in 1 2 3 4; do
     if grep -q 'یادداشت' "$RUNNER_TEMP/window.xml" && grep -q 'یادآورها' "$RUNNER_TEMP/window.xml" && grep -q 'امروز' "$RUNNER_TEMP/window.xml" && grep -q 'ثبت با صدا' "$RUNNER_TEMP/window.xml" && grep -q 'کار جدید' "$RUNNER_TEMP/window.xml"; then
         adb shell pidof "$pkg"
         echo '::notice::Persian dashboard and new task action visible on API 34'
+        perm=android.permission.POST_NOTIFICATIONS
+        adb shell pm grant "$pkg" "$perm"
+        adb shell pm revoke "$pkg" "$perm"
+        adb shell dumpsys package "$pkg" > "$RUNNER_TEMP/perms.txt"
+        grep -q "$perm: granted=false" "$RUNNER_TEMP/perms.txt"
+        adb shell am start -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/denied.txt"
+        grep -q "Status: ok" "$RUNNER_TEMP/denied.txt"
+        adb shell pm grant "$pkg" "$perm"
+        adb shell dumpsys package "$pkg" > "$RUNNER_TEMP/perms.txt"
+        grep -q "$perm: granted=true" "$RUNNER_TEMP/perms.txt"
+        echo "::notice::Notification permission revoked, app launched, permission restored"
+        scripts/profile_launch.sh "$pkg"
+        adb shell dumpsys meminfo "$pkg" > "$RUNNER_TEMP/rcmem.txt"
+        grep "TOTAL PSS:" "$RUNNER_TEMP/rcmem.txt" | sed "s/^/::notice::/"
         exit 0
     fi
 done

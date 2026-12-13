@@ -27,6 +27,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/WorkspaceTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/assets/fonts/OFL.txt`
 - `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`

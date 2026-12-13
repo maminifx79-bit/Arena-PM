@@ -44,6 +44,15 @@ class EditingRegressionTest {
         assertNull(dao.get(old.id))
     }
 
+    @Test fun staleEditorCannotOverwriteNewerText() = databaseTest { db ->
+        val old = Note(body = "اول")
+        val dao = db.notes()
+        dao.save(old)
+        val newer = dao.saveDraft(old,old.copy(body = "دوم"))
+        assertTrue(runCatching { dao.saveDraft(old,old.copy(body = "سوم")) }.isFailure)
+        assertEquals(newer,dao.get(old.id))
+    }
+
     @Test fun fullNoteKeepsFinalSpeechSegmentInSameNotebook() = databaseTest { db ->
         val dao = db.notes()
         val book = Notebook(name = "پژوهش")

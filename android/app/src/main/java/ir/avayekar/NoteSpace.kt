@@ -148,7 +148,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.remove(row.id)
             else {
                 val snapshot = row
-                val saved = dao.saveDraft(last,snapshot)
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { dao.saveDraft(last,snapshot) }
                 last = saved
                 if (row.remind == snapshot.remind) row = row.copy(remind = saved.remind,updated_at = saved.updated_at)
             }
@@ -187,7 +187,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     DisposableEffect(Unit) {
         val activity = ctx as? androidx.activity.ComponentActivity
         val observer = androidx.lifecycle.LifecycleEventObserver { _,event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && !busy && row != last) scope.launch { persist() }
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && !busy && row != last) {
+                // Finish this one Room write even when rotation disposes the editor.
+                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { persist() }
+                }
+            }
         }
         activity?.lifecycle?.addObserver(observer)
         onDispose { activity?.lifecycle?.removeObserver(observer) }

@@ -21,13 +21,21 @@ class NotificationTest {
         }
         val manager = ctx.getSystemService(NotificationManager::class.java)
         val dao = ctx.db().records()
-        val due = System.currentTimeMillis()+4000L
+        val due = System.currentTimeMillis()+6500L
         val task = Task(title = "آزمایش اعلان",due_at_utc = due,priority = "urgent")
         try {
             assertTrue(ctx.notificationsAllowed())
             assertTrue(ctx.exactAllowed())
             dao.save(task,emptyList(),emptyList(),listOf(0))
             val alarm = dao.reminders(task.id).single()
+            // Remove the system schedule and exercise the same no-data receiver path as boot/time changes.
+            val intent = android.content.Intent(ctx,AlarmReceiver::class.java)
+            val pending = android.app.PendingIntent.getBroadcast(ctx,alarm.id.hashCode(),
+                android.content.Intent(intent).setData(android.net.Uri.parse("avaye://reminder/${alarm.id}")),
+                android.app.PendingIntent.FLAG_IMMUTABLE)
+            delay(600)
+            ctx.getSystemService(android.app.AlarmManager::class.java).cancel(pending)
+            ctx.sendBroadcast(intent)
             withTimeout(25000) { while (manager.activeNotifications.none { it.tag == alarm.id }) delay(200) }
             val shown = manager.activeNotifications.single { it.tag == alarm.id }.notification
             assertEquals("urgent",shown.channelId)
