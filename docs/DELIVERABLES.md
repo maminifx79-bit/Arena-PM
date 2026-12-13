@@ -5,6 +5,7 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
+- `.github/workflows/install-benchmark.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -129,6 +130,7 @@
 - `docs/TEST_REPORT.md`
 - `scripts/check_secrets.sh`
 - `scripts/gen_json_schema.py`
+- `scripts/profile_install.py`
 - `scripts/profile_launch.sh`
 - `scripts/run_monkey.sh`
 - `scripts/scan_apk.py`
