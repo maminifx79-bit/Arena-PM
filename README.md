@@ -4,7 +4,7 @@
 
 - [سند محصول](docs/PRD.md) · [پیشرفت](docs/PROGRESS.md) · [تصمیم‌ها](docs/DECISIONS.md) · [نتایج تست](docs/TEST_REPORT.md)
 - `android/`: رابط دستی Compose با Room و Material 3 با قلم وزیرمتن (مجوز OFL کنار قلم). بیلد در GitHub Actions.
-- `backend/`: سرویس FastAPI؛ فعلاً فقط `GET /v1/health`.
+- `backend/`: سرویس FastAPI؛ راهنمای [پیکربندی و راه‌اندازی](docs/BACKEND_SETUP.md).
 
 ```sh
 git config core.hooksPath .githooks

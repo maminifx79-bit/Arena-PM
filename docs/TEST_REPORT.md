@@ -14,3 +14,7 @@
 [CI اصلاح‌شدهٔ زیرساخت](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102069164): اسکن، کامل بودن مرحله، Python 3.12 و Docker، Gradle با lintDebug و assembleDebug موفق. در این commit هنوز تست JVM تعریف نشده بود.
 
 [CI مقایسهٔ فارسی](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102120114) موفق، شامل تست JVM مشترک روی ۶۳ ردیف. تست‌های ابزارمند StoreTest و ProjectUiTest تا اینجا اجرا نشده‌اند.
+
+[CI تاریخ](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102201138): موفق؛ آزمون تبدیل دوطرفه ۱۹۷ ردیف و نمونه‌های واحد مرتبط با AT-15 تا AT-19. آزمون کامل کاربر از صدا تا رابط اجرا نشده است.
+
+Backend محلی Python 3.11.2: ۷۴ تست pytest موفق در ۱٫۷۲ ثانیه، یک هشدار Starlette، Ruff موفق. شامل اعتبارسنجی، خطای ساختاری و سه تلاش، شناسهٔ غیرمجاز، بودجه، فایل خراب، مهلت، محدودیت حجم و نرخ و تکرار درخواست با Provider تزریقی. مؤلفهٔ Backend موارد AT-21، AT-22، AT-23 و AT-24 آزموده شده؛ نه پذیرش سرتاسری. مدل واقعی، STT فارسی و مجموعهٔ طلایی اجرا نشده‌اند.

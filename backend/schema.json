@@ -1,0 +1,422 @@
+{
+  "$defs": {
+    "Ambiguity": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "reason"
+      ],
+      "title": "Ambiguity",
+      "type": "object"
+    },
+    "Changes": {
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "low",
+                "normal",
+                "high",
+                "urgent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priority"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due Date"
+        }
+      },
+      "title": "Changes",
+      "type": "object"
+    },
+    "Command": {
+      "properties": {
+        "action": {
+          "enum": [
+            "update",
+            "complete",
+            "delete",
+            "query"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "target_task_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Task Id"
+        },
+        "changes": {
+          "$ref": "#/$defs/Changes",
+          "default": {
+            "title": null,
+            "priority": null,
+            "due_date": null
+          }
+        },
+        "period": {
+          "anyOf": [
+            {
+              "enum": [
+                "today",
+                "tomorrow",
+                "week",
+                "overdue"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "Command",
+      "type": "object"
+    },
+    "Match": {
+      "properties": {
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Id"
+        },
+        "matched_by": {
+          "default": "none",
+          "enum": [
+            "explicit",
+            "context",
+            "none"
+          ],
+          "title": "Matched By",
+          "type": "string"
+        },
+        "candidate_project_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Candidate Project Ids",
+          "type": "array"
+        }
+      },
+      "title": "Match",
+      "type": "object"
+    },
+    "Option": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "Question": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "field",
+        "question"
+      ],
+      "title": "Question",
+      "type": "object"
+    },
+    "Task": {
+      "properties": {
+        "client_temp_id": {
+          "minLength": 1,
+          "title": "Client Temp Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "project": {
+          "$ref": "#/$defs/Match",
+          "default": {
+            "project_id": null,
+            "matched_by": "none",
+            "candidate_project_ids": []
+          }
+        },
+        "start_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Date"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due Date"
+        },
+        "due_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due Time"
+        },
+        "time_hint": {
+          "anyOf": [
+            {
+              "enum": [
+                "morning",
+                "noon",
+                "afternoon",
+                "evening",
+                "night"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Hint"
+        },
+        "priority": {
+          "default": "none",
+          "enum": [
+            "none",
+            "low",
+            "normal",
+            "high",
+            "urgent"
+          ],
+          "title": "Priority",
+          "type": "string"
+        },
+        "recurrence_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recurrence Rule"
+        },
+        "reminder_offsets_minutes": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Reminder Offsets Minutes",
+          "type": "array"
+        },
+        "subtasks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Subtasks",
+          "type": "array"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "confidence": {
+          "title": "Confidence",
+          "type": "number"
+        },
+        "source_span": {
+          "title": "Source Span",
+          "type": "string"
+        },
+        "ambiguities": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Ambiguity"
+          },
+          "title": "Ambiguities",
+          "type": "array"
+        }
+      },
+      "required": [
+        "client_temp_id",
+        "title",
+        "confidence",
+        "source_span"
+      ],
+      "title": "Task",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": "2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "intent": {
+      "enum": [
+        "create_tasks",
+        "update_task",
+        "complete_task",
+        "delete_task",
+        "query_tasks",
+        "unsupported",
+        "needs_clarification"
+      ],
+      "title": "Intent",
+      "type": "string"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/Task"
+      },
+      "title": "Tasks",
+      "type": "array"
+    },
+    "command": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Command"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "clarification_questions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Question"
+      },
+      "title": "Clarification Questions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "intent",
+    "tasks"
+  ],
+  "title": "Result",
+  "type": "object"
+}
