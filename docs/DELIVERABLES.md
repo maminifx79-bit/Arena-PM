@@ -93,6 +93,7 @@
 - `docs/ARCHITECTURE.md`
 - `docs/BACKEND_SETUP.md`
 - `docs/BACKUP_RESTORE.md`
+- `docs/DAILY3.md`
 - `docs/DATABASE.md`
 - `docs/DECISIONS.md`
 - `docs/DELIVERABLES.md`
