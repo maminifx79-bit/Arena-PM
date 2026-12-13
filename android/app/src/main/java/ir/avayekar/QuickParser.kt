@@ -1,0 +1,184 @@
+package ir.avayekar
+
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** A project and its private vocabulary. No titles or project names leave the device. */
+data class Vocabulary(val id: String, val names: List<String>, val keywords: List<String> = emptyList())
+
+data class Suggestion(
+    val title: String,
+    val project: String?,
+    val date: LocalDate?,
+    val time: LocalTime? = null,
+    val priority: String = "none",
+    val reminder: Int? = null,
+    val repeat: String? = null,
+    val tags: List<String> = emptyList(),
+    val note: String = "",
+    val ambiguousHour: Int? = null,
+    val projectHint: String? = null,
+)
+
+object QuickParser {
+    private val numbers = mapOf("یک" to 1,"یه" to 1,"دو" to 2,"سه" to 3,"چهار" to 4,"پنج" to 5,"شش" to 6,"هفت" to 7,
+        "هشت" to 8,"نه" to 9,"ده" to 10,"یازده" to 11,"دوازده" to 12,"پانزده" to 15,"بیست" to 20,"سی" to 30,"چهل" to 40)
+    private fun number(text: String) = numbers[text] ?: text.toIntOrNull()
+    private val num = "(?:[0-9]{1,2}|${numbers.keys.joinToString("|")})"
+    private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
+    private val relative = "(?:پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|1[34][0-9]{2}/[0-9]{1,2}/[0-9]{1,2})"
+    private val datePattern = Regex("(?<!\\S)$relative(?!\\S)")
+    private val namedMonth = Regex("(?<!\\S)($num|اول) (${SolarDate.months.joinToString("|")})(?: (1[34][0-9]{2}))?(?!\\S)")
+    private val periods = "(?:صبح|قبل از ظهر|بعد از ظهر|بعدازظهر|عصر|شب|ظهر)"
+    private val clock = Regex("(?<!\\S)(ساعت )?($num)(?::([0-9]{2})| و (نیم|ربع))?(?: ($periods))?(?!\\S)")
+    private val offset = Regex("(?<!\\S)(?:از )?(نیم|ربع|$num) ?(ساعت|دقیقه) (?:قبل|زودتر)(?:ش)?(?: هم)?(?: (?:یادم بنداز|یادآوری کن|یاد اوری کن|یادآور بذار|خبرم کن))?")
+    private val remind = Regex("(?:بهم )?(?:یادم (?:بنداز|بندازی|بندازه)|یادآوری کن|یادآور (?:بذار|بگذار)|یاد آوری کن)(?: که)?")
+    private val repeatPattern = Regex("(?<!\\S)هر (دو هفته(?: یک بار)?|روز|هفته|ماه|سال|$weekdays)(?!\\S)")
+    private val priorityTerms = linkedMapOf(
+        "urgent" to "(?:خیلی )?فوری(?:ه| است)?|ضروری(?:ه)?|اولویت اول|p1",
+        "high" to "(?:خیلی )?مهم(?:ه)?|(?:با )?اولویت بالا(?:یی)?(?: داره)?|p2",
+        "low" to "(?:با )?اولویت پایین(?:ی)?(?: داره)?|کم اهمیت|p4",
+        "normal" to "(?:با )?اولویت (?:معمولی|متوسط)|p3"
+    ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
+    private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بگیرم|فوریه|داره)$")
+    private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
+    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|بعد)(?!\\S))\\s*")
+
+    private fun split(input: String): List<String> {
+        val parts = mutableListOf<String>()
+        val prepared = input.replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
+        for (chunk in prepared.split(separators)) {
+            val phrase = Persian.normalize(chunk).trim().removePrefix("و ")
+            if (phrase.isBlank()) continue
+            var current = ""
+            for (word in phrase.split(" و ")) {
+                val tail = word.trim()
+                val metadata = offset.containsMatchIn(tail) || remind.containsMatchIn(tail) || tail.startsWith("اولویت ") ||
+                    tail.startsWith("ساعت ") || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
+                if (current.isNotBlank() && !metadata && (verb.containsMatchIn(current) || newStart.containsMatchIn(tail))) {
+                    parts += current
+                    current = tail
+                } else current = if (current.isEmpty()) tail else "$current و $tail"
+            }
+            if (parts.isNotEmpty() && (offset.matches(current) || remind.matches(current) || priorityTerms.values.any { it.matches(current) })) {
+                parts[parts.lastIndex] += " $current"
+            } else if (current.isNotEmpty()) parts += current
+        }
+        return parts
+    }
+
+    private data class Hit(val id: String, val text: String, val explicit: Boolean, val score: Int)
+    private fun projectHits(text: String, projects: List<Vocabulary>): List<Hit> {
+        // Anchor to complete words so a project called «کار» never matches «کارخانه».
+        val words = text.replace("#", " # ").split(' ').filter(String::isNotBlank)
+        val spans = mutableMapOf<String,String>()
+        for (i in words.indices) {
+            var compact = ""
+            for (j in i..minOf(i + 6, words.lastIndex)) {
+                compact += words[j]
+                spans[compact] = words.subList(i,j+1).joinToString(" ")
+            }
+        }
+        return projects.mapNotNull { p ->
+            val names = p.names.mapNotNull { spans[Persian.key(it)] }
+            val best = names.maxByOrNull { it.length }
+            if (best != null) {
+                val marked = text.contains("#$best") || text.contains("پروژه $best") || text.contains("برای $best")
+                Hit(p.id,best,true,if (marked) 1000 else 500)
+            } else {
+                val keys = p.keywords.mapNotNull { spans[Persian.key(it)] }.distinct()
+                if (keys.isEmpty()) null else Hit(p.id,"",false,keys.size.coerceAtMost(100))
+            }
+        }.sortedWith(compareByDescending<Hit> { it.score }.thenByDescending { it.text.length })
+    }
+
+    fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
+              defaultDay: LocalDate? = null): List<Suggestion> {
+        var inherited: String? = null
+        return split(input).mapNotNull { original ->
+            var text = original
+            val warnings = mutableListOf<String>()
+            val hits = projectHits(text, projects)
+            val best = hits.firstOrNull()
+            val tied = best != null && hits.drop(1).any { it.score == best.score && !(it.text.isNotEmpty() && best.text != it.text && best.text.contains(it.text)) }
+            val unknown = (text.contains("پروژه ") || text.contains('#')) && best?.explicit != true
+            val owner = when {
+                tied || unknown -> null
+                else -> best?.id ?: inherited ?: currentProject
+            }
+            if (unknown || tied) { inherited = null; warnings += "پروژه را انتخاب کنید" }
+            if (!tied && best?.explicit == true) {
+                val name = Regex.escape(best.text)
+                val marker = Regex("(?<!\\S)(?:(?:برای|تو|توی|در|واسه|داخل) )?(?:پروژه(?: ی)? |#)?$name(?: هم)?(?!\\S)")
+                if (text.startsWith("برای ") || text.startsWith("پروژه ") || text.startsWith("تو پروژه ")) inherited = owner
+                text = text.replaceFirst(marker," ").trim()
+            }
+            val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toList()
+            text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
+            val priority = priorityTerms.entries.firstOrNull { it.value.containsMatchIn(text) }
+            if (priority != null) text = text.replace(priority.value," ")
+            val delta = offset.find(text)
+            val minutes = if (delta != null) {
+                text = text.replace(delta.value," ")
+                val amount = delta.groupValues[1]
+                -when (amount) {
+                    "نیم" -> 30
+                    "ربع" -> 15
+                    else -> (number(amount) ?: 0) * if (delta.groupValues[2] == "ساعت") 60 else 1
+                }
+            } else if (remind.containsMatchIn(text)) 0 else null
+            text = text.replace(remind," ").replace(Regex("\\s+")," ").trim()
+            val pattern = repeatPattern.find(text)
+            val freq = pattern?.groupValues?.get(1)
+            if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")
+            val dates = datePattern.findAll(text).toList()
+            val anchor = dates.lastOrNull()
+            val named = namedMonth.find(text)
+            var day = defaultDay
+            if (anchor != null) {
+                val resolved = RelativeDates.resolve(anchor.value,today)
+                day = if (resolved.through == null) resolved.day else null
+                resolved.question?.let { warnings += it }
+                if (day == null && resolved.question == null) warnings += "تاریخ را بررسی کنید"
+                text = text.replace(datePattern," ").replace("نه ببخشید", " ")
+            } else if (named != null) {
+                val (_,month,year) = named.destructured
+                val n = number(named.groupValues[1]) ?: 1
+                day = runCatching {
+                    val date = SolarDate(year.toIntOrNull() ?: SolarDate.from(today).year,SolarDate.months.indexOf(month)+1,n)
+                    if (year.isEmpty() && date.iso() < today) date.copy(year=date.year+1).iso() else date.iso()
+                }.getOrNull()
+                if (day == null) warnings += "تاریخ را بررسی کنید" else text = text.replace(named.value," ")
+            }
+            var at: LocalTime? = null
+            var ambiguous: Int? = null
+            val match = clock.findAll(text).firstOrNull { m -> listOf(1,3,4,5).any { m.groupValues[it].isNotBlank() } }
+            if (match != null) {
+                val (_,hour,digits,fraction,period) = match.destructured
+                var h = number(hour) ?: -1
+                val minute = digits.toIntOrNull() ?: when(fraction) { "نیم" -> 30; "ربع" -> 15; else -> 0 }
+                val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || anchor?.value == "امشب" || text.contains("عصر ")
+                val am = period == "صبح" || text.contains("صبح ")
+                if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
+                if (pm && h in 1..11) h += 12
+                if ((am || period == "شب") && h == 12) h = 0
+                at = runCatching { LocalTime.of(h,minute) }.getOrNull()
+                if (at != null) text = text.replaceFirst(match.value," ") else warnings += "ساعت را بررسی کنید"
+            }
+            if (day == null && (at != null || freq != null) && anchor == null && named == null) day = today
+            val repeat = when {
+                freq == null -> null
+                freq == "روز" -> "FREQ=DAILY"
+                freq == "ماه" -> "FREQ=MONTHLY;BYMONTHDAY=${day?.dayOfMonth ?: today.dayOfMonth}"
+                freq == "سال" -> "FREQ=YEARLY"
+                else -> "FREQ=WEEKLY;" + (if (freq.startsWith("دو هفته")) "INTERVAL=2;" else "") + "BYDAY=${Recurrence.weekday(day ?: today)}"
+            }
+            if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
+            val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("که ")
+                .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
+            if (title.isEmpty() && original.isBlank()) return@mapNotNull null
+            Suggestion(title.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
+                warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner != null) "پیشنهاد براساس کلیدواژه" else null)
+        }
+    }
+}

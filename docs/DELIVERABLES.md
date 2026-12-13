@@ -31,6 +31,7 @@
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
+- `android/app/src/main/java/ir/avayekar/QuickParser.kt`
 - `android/app/src/main/java/ir/avayekar/Records.kt`
 - `android/app/src/main/java/ir/avayekar/Recovery.kt`
 - `android/app/src/main/java/ir/avayekar/Recurrence.kt`
@@ -46,6 +47,7 @@
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
+- `android/app/src/test/java/ir/avayekar/QuickParserTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/avayekar/VoiceContractTest.kt`
 - `android/app/src/test/java/ir/avayekar/WavTest.kt`
