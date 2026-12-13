@@ -1,8 +1,8 @@
 # وضعیت — ۲۰۲۶-۱۲-۱۳
 
-## آخرین وضعیت — [نامزد انتشار ۱](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-1)
+## آخرین وضعیت — [نامزد انتشار ۲](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-2)
 
-VERIFIED روی `ec3dddb`: CI، آزمون‌های متن مصنوعی، Room و رابط روی API 28 و 34، Monkey و نصب APK امضاشده روی API 34. [اعداد و مرز آزمون](TEST_REPORT.md). نصب مستقل و نه نسخهٔ پایدار. امضای دائمی، گیت‌های main و برچسب، شواهد کامل بخش ۲۸ و [آزمون فیزیکی](MANUAL_TEST_CHECKLIST.md) باز هستند. بخش‌های زیر تاریخچه‌اند.
+VERIFIED روی `a93ea87`: CI، آزمون‌های متن مصنوعی، Room و رابط روی API 28 و 34، Monkey و نصب APK امضاشده روی API 28 و 34. [اعداد و مرز آزمون](TEST_REPORT.md). نصب مستقل و نه نسخهٔ پایدار. امضای دائمی، گیت‌های main و برچسب، شواهد کامل بخش ۲۸ و [آزمون فیزیکی](MANUAL_TEST_CHECKLIST.md) باز هستند. بخش‌های زیر تاریخچه‌اند.
 
 ## M0 — VERIFIED در شاخهٔ کاری
 [CI روی 74b24c8](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102069164): موفق. مخزن خصوصی Arena-PM، سند اصلی، اسکلت Gradle و Compose، سرویس سلامت FastAPI، Dockerfile، اسکن ایندکس و کنترل فهرست مرحله. CI روی main یا tag هنوز اجرا نشده است.
