@@ -7,6 +7,7 @@ plugins {
 }
 android {
     namespace = "ir.avayekar"
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
     compileSdk = 36
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -43,8 +44,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".daily"
-            versionNameSuffix = "-daily.2"
+            applicationIdSuffix = ".daily3"
+            versionNameSuffix = "-daily.3"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")

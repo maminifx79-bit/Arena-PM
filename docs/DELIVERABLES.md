@@ -15,8 +15,10 @@
 - `android/app/build.gradle.kts`
 - `android/app/proguard-rules.pro`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/NotificationTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/QuickAddTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/assets/fonts/OFL.txt`

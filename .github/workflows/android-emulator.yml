@@ -1,4 +1,4 @@
-name: Daily workspace checks
+name: Daily 3 Android tests
 on:
   workflow_dispatch:
   workflow_call:
