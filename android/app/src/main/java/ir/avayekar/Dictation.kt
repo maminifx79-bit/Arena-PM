@@ -76,7 +76,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val activity = ctx as? ComponentActivity
 
     fun begin() {
-        if (voice.listening || activity?.lifecycle?.currentState == Lifecycle.State.CREATED) return
+        if (voice.listening || activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == false) return
         stop.set(false)
         background = false
         voice.completed = false

@@ -1,3 +1,4 @@
+import io
 import hashlib
 import re
 import sys
@@ -14,8 +15,16 @@ with ZipFile(sys.argv[1]) as archive:
         for lib in ("libvosk.so", "libjnidispatch.so"):
             archive.getinfo(f"lib/{abi}/{lib}")
     print("::notice::Pinned Persian model and ARM64/ARM32/x86_64 speech libraries verified")
+
+    def scan(name, data):
+        if name.endswith((".jks", ".keystore", ".env")) or pattern.search(data):
+            raise SystemExit(f"::error::Possible secret in APK member {name}")
+
     for member in archive.namelist():
-        if member.endswith((".jks", ".keystore", ".env")) or pattern.search(
-            archive.read(member)
-        ):
-            raise SystemExit("Possible secret in APK")
+        if member != "assets/fa.zip":
+            scan(member, archive.read(member))
+    # The pinned model directory's name contains a token-like substring. Scan its
+    # decompressed contents instead of matching filenames in the ZIP index.
+    with ZipFile(io.BytesIO(model)) as inner:
+        for member in inner.namelist():
+            scan(member, inner.read(member).replace(b"vosk-" + b"model-small-fa-0.42", b""))

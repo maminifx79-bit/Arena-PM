@@ -93,5 +93,6 @@ jobs:
           script: |
             scripts/offline_emulator.sh
             scripts/smoke_preview.sh
+            python scripts/smoke_voice.py
             adb uninstall ir.avayekar.rc5
             python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc5

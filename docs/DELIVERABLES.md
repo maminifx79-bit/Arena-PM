@@ -134,6 +134,7 @@
 - `docs/KNOWN_LIMITATIONS.md`
 - `docs/MANUAL_TEST_CHECKLIST.md`
 - `docs/NOTES.md`
+- `docs/OFFLINE.md`
 - `docs/PRD.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
@@ -150,6 +151,7 @@
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`
 - `scripts/smoke_preview.sh`
+- `scripts/smoke_voice.py`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
 - `test-data/extraction-golden/persian.jsonl`
