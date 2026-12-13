@@ -1,0 +1,39 @@
+package ir.avayekar
+
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalTime
+import org.json.JSONArray
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class DatesTest {
+    @Test fun conversions() {
+        val rows = JSONArray(File(System.getProperty("testData"), "date-cases.json").readText())
+        require(rows.length() >= 120)
+        repeat(rows.length()) {
+            val row = rows.getJSONObject(it)
+            val date = LocalDate.parse(row.getString("iso"))
+            val text = row.getString("jalali").replace('-', '/')
+            assertEquals(text, SolarDate.from(date).numeric())
+            assertEquals(date, SolarDate.parse(text.faDigits()))
+        }
+        assertNull(SolarDate.parse("۱۴۰۴/۱۲/۳۰"))
+        assertNull(SolarDate.parse("۱۴۰۵/۰۷/۳۱"))
+    }
+
+    @Test fun relativeDates() {
+        val today = LocalDate.of(2026, 12, 13)
+        fun resolve(input: String) = RelativeDates.resolve(input, today)
+        assertEquals(DateHint(today, hint = "night"), resolve("امشب"))
+        assertEquals(today.plusDays(6), resolve("شنبه").day)
+        assertEquals(today.plusDays(9), resolve("اول ماه بعد").day)
+        assertEquals(today.plusDays(6), resolve("هفته آینده").day)
+        assertEquals(today.plusDays(12), resolve("هفته آینده").through)
+        assertNotNull(resolve("ساعت ۹").question)
+        assertNull(resolve("ساعت ۹").time)
+        assertEquals(LocalTime.of(21, 0), resolve("ساعت ۹ شب").time)
+        assertEquals(today.plusDays(2), resolve("پس‌فردا").day)
+        assertEquals(today.plusDays(3), resolve("بیست‌وپنجم ماه").day)
+    }
+}
