@@ -4,6 +4,7 @@ import hmac
 import io
 import math
 import os
+import struct
 import time
 import wave
 from collections import OrderedDict
@@ -98,7 +99,14 @@ def audio_duration(audio):
             ):
                 raise ValueError
             return math.ceil(frames / 16)
-    except (wave.Error, EOFError, ValueError):
+    except (
+        wave.Error,
+        EOFError,
+        ValueError,
+        struct.error,
+        RuntimeError,
+        OverflowError,
+    ):
         raise Problem(
             400, "AUDIO_CORRUPT", "فایل صوتی خراب است. دوباره ضبط کنید."
         ) from None
@@ -245,6 +253,13 @@ def create_app(env=None, provider=None):
                 duration_ms=duration,
             )
             cache[key] = (time.monotonic() + 86400, fingerprint, result)
+
+            # Also expire inactive entries when there is no subsequent request.
+            def expire():
+                if key in cache and cache[key][0] <= time.monotonic():
+                    cache.pop(key, None)
+
+            asyncio.get_running_loop().call_later(86401, expire)
             if len(cache) > 256:
                 cache.popitem(last=False)
             return result

@@ -7,6 +7,27 @@ on:
 permissions:
   contents: read
 jobs:
+  inspect-emulator-report:
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: emulator-reports
+          run-id: 49103308436
+          github-token: ${{ github.token }}
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('.').rglob('TEST-*.xml'):
+              for item in ET.parse(p).iter('testcase'):
+                  for f in item.iter('failure'):
+                      print('::notice::' + str(item.get('name')) + ' ' + ' '.join((f.text or '').splitlines()[:18])[:1800])
+          PY
   secret-scan:
     runs-on: ubuntu-latest
     steps:

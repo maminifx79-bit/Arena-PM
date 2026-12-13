@@ -19,6 +19,8 @@ class AvayeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         DailyWorker.schedule(this)
+        val started = System.currentTimeMillis()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { recoverVoice(store, started) }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             var previous = emptyList<Reminder>()
             store.records().alarms().collect { rows ->

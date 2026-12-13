@@ -48,7 +48,7 @@ class CaptureService : Service() {
             val path = File(noBackupFilesDir, "voice/$id")
             val dao = store.voice()
             try {
-                val config = applicationContext.cloudConfig()
+                val config = runCatching { applicationContext.cloudConfig() }.getOrDefault(CloudConfig())
                 dao.insert(VoiceRequest(id, path.path, processing_status = "RECORDING", retain_audio = config.retain))
                 require(path.mkdirs() && path.usableSpace >= 100_000_000)
                 capture(id, path, dao)

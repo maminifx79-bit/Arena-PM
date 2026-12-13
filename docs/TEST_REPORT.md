@@ -22,3 +22,7 @@ Backend محلی Python 3.11.2: ۷۴ تست pytest موفق در ۱٫۷۲ ثان
 [CI مدل داده](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102433039) و [CI رابط مدیریت دستی](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102594961) سبز بودند. ساخت تست ابزارمند به معنای اجرای آن نیست. ارزیابی شبیه‌ساز روی API 34 مجزاست.
 
 [CI Backend](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102852966) و [CI ضبط و صف](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103014181) سبز. اجرای محلی بعد از اضافه شدن مجموعهٔ مرجع: ۷۵ تست موفق، یک هشدار Starlette، Ruff موفق. آزمون جدید فقط ساختار و یکتایی ۱۲۴ ورودی فارسی را بررسی کرده، نه خروجی مدل. هدف‌های درصدی هنوز اندازه‌گیری نشده‌اند.
+
+اجرای محلی تکمیلی (Python 3.11.2، CI=true): ۸۹ موفق، ۱ تست پولی اجرا نشد و ۱ هشدار منسوخ‌شدن از Starlette، Ruff موفق. ۱۴ مورد جدید قواعد تاریخ در منبع تأییدشده را مستقل از مدل می‌سنجند. این ۱۴ مورد برآورد دقت مدل نیستند.
+
+[ساخت یکپارچه](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103258858) و [ساخت تقویم و بکاپ](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103462163) موفق. [نخستین اجرای شبیه‌ساز](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103308436) از سه آزمون ابزارمند یک شکست گزارش کرد؛ اجرای Monkey در این نوبت انجام نشد.

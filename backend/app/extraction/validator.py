@@ -2,6 +2,7 @@ import re
 from datetime import date
 
 from app.normalization import key, normalize
+from .calendar import apply_dates
 from .schema import Ambiguity, Match, Option, Question, Request, Result
 
 DAY = r"(?:MO|TU|WE|TH|FR|SA|SU)"
@@ -142,6 +143,8 @@ def validate(raw: str, data: Request) -> Result:
         ):
             task.due_time = None
             flag("due_time", "ساعت نامعتبر است")
+        if sourced:
+            apply_dates(task, data, span, flag)
         if not 0 <= task.confidence <= 1:
             task.confidence = 0.5
             flag("confidence", "اطمینان نامعتبر است")

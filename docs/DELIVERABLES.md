@@ -30,6 +30,7 @@
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
 - `android/app/src/main/java/ir/avayekar/Records.kt`
+- `android/app/src/main/java/ir/avayekar/Recovery.kt`
 - `android/app/src/main/java/ir/avayekar/Recurrence.kt`
 - `android/app/src/main/java/ir/avayekar/Review.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
@@ -55,6 +56,7 @@
 - `backend/Dockerfile`
 - `backend/app/__init__.py`
 - `backend/app/extraction/__init__.py`
+- `backend/app/extraction/calendar.py`
 - `backend/app/extraction/schema.py`
 - `backend/app/extraction/validator.py`
 - `backend/app/limits.py`
@@ -67,8 +69,10 @@
 - `backend/requirements.txt`
 - `backend/schema.json`
 - `backend/tests/test_api.py`
+- `backend/tests/test_calendar.py`
 - `backend/tests/test_golden.py`
 - `backend/tests/test_health.py`
+- `backend/tests/test_live.py`
 - `backend/tests/test_normalization.py`
 - `docs/AI_PROVIDERS.md`
 - `docs/API_SETUP.md`
