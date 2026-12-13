@@ -43,8 +43,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".preview"
-            versionNameSuffix = "-preview"
+            applicationIdSuffix = ".daily"
+            versionNameSuffix = "-daily.2"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
@@ -63,9 +63,6 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(libs.work)
-    implementation(libs.preferences)
-    implementation(libs.retrofit)
-    implementation(libs.okhttp)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

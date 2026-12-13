@@ -45,7 +45,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/verify.txt"
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -q "package: name='ir.avayekar.preview'" "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='ir.avayekar.daily'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           test "$(stat -c %s "$apk")" -lt 60000000
           python scripts/scan_apk.py "$apk"

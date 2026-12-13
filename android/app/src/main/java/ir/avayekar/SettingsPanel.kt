@@ -19,7 +19,6 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var theme by remember { mutableStateOf(prefs["theme"] ?: "system") }
     var zone by remember { mutableStateOf(prefs["timezone"] ?: "Asia/Tehran") }
     var digest by remember { mutableStateOf(prefs["digest"] != "false") }
-    var cloud by remember { mutableStateOf(false) }
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -45,14 +44,12 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digest,{ digest = it }); Text("خلاصهٔ روزانهٔ عقب‌افتاده‌ها از ساعت ۹") }
                 ReminderAccess()
                 HorizontalDivider()
-                OutlinedButton({ cloud = true },Modifier.fillMaxWidth()) { Text("پردازش صوتی و هزینه") }
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری، بازیابی و CSV") }
                 HorizontalDivider()
-                Text("دربارهٔ آوای کار • نسخهٔ توسعه",style = MaterialTheme.typography.titleMedium)
-                Text("کارها روی گوشی نگهداری می‌شوند. تبدیل گفتار نیاز به سرور شخصی دارد. کارهای حذف‌شده پس از ۳۰ روز از سطل پاک می‌شوند. محدودیت باتری دستگاه می‌تواند اعلان را به تأخیر بیندازد.")
+                Text("دربارهٔ آوای کار • نسخهٔ روزانه ۲",style = MaterialTheme.typography.titleMedium)
+                Text("کارها روی گوشی نگهداری می‌شوند. تبدیل صدا با سرویس گفتار اندروید است و ممکن است از اینترنت استفاده کند. دسته‌بندی کارها روی گوشی انجام می‌شود. کارهای حذف‌شده پس از ۳۰ روز از سطل پاک می‌شوند. محدودیت باتری دستگاه می‌تواند اعلان را به تأخیر بیندازد.")
             }
         }
-        if (cloud) CloudSettings { cloud = false }
         if (backup) BackupPanel { backup = false }
     }
 }

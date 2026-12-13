@@ -10,7 +10,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.Font
@@ -45,10 +54,14 @@ class MainActivity : ComponentActivity() {
             val rows by remember { store.records().preferences() }.collectAsState(emptyList())
             val prefs = rows.associate { it.key to it.value }
             val dark = when (prefs["theme"]) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-            val colors = if (dark) darkColorScheme(primary = Color(0xFF8FE4CD), background = Color(0xFF111B1C), surface = Color(0xFF1C292A))
-                else lightColorScheme(primary = Color(0xFF006956), onPrimary = Color.White, primaryContainer = Color(0xFFD9F4EC),
-                    secondaryContainer = Color(0xFFC9F3E7), onSecondaryContainer = Color(0xFF00493D),
-                    background = Color(0xFFF4F7F6), surface = Color.White, onSurface = Color(0xFF172F32))
+            val colors = if (dark) darkColorScheme(
+                primary = Color(0xFFFF9787), onPrimary = Color(0xFF541611), primaryContainer = Color(0xFF492525),
+                secondary = Color(0xFF9DD6C1), secondaryContainer = Color(0xFF3C2B2B), onSecondaryContainer = Color(0xFFFFAC9C),
+                surface = Color(0xFF201F21),background = Color(0xFF201F21),onSurfaceVariant = Color(0xFFBEB7B5),outlineVariant = Color(0xFF393739))
+            else lightColorScheme(primary = Color(0xFFC13729), onPrimary = Color.White, primaryContainer = Color(0xFFFFEAE6),
+                secondary = Color(0xFF20745A), secondaryContainer = Color(0xFFFFEEE9), onSecondaryContainer = Color(0xFFB63829),
+                background = Color.White,surface = Color.White,onBackground = Color(0xFF252326), onSurface = Color(0xFF252326),
+                onSurfaceVariant = Color(0xFF726D70),outlineVariant = Color(0xFFEDEBED),outline = Color(0xFFB6B1B1))
             val t = Typography()
             val type = Typography(bodyLarge = t.bodyLarge.copy(fontFamily = font), bodyMedium = t.bodyMedium.copy(fontFamily = font),
                 bodySmall = t.bodySmall.copy(fontFamily = font), labelLarge = t.labelLarge.copy(fontFamily = font),
@@ -64,210 +77,305 @@ class MainActivity : ComponentActivity() {
 
 val palette = listOf(0xFF00866C, 0xFF7563BB, 0xFFD47545, 0xFF3678BA, 0xFFC04D75).map { Color(it) }
 val priorities = linkedMapOf("none" to "بدون اولویت", "low" to "پایین", "normal" to "عادی", "high" to "بالا", "urgent" to "فوری")
-private val tabs = listOf("خانه", "امروز", "ورودی", "پروژه‌ها")
-private val symbols = listOf(Icons.Default.Home, Icons.Default.DateRange, Icons.Default.List, Icons.Default.Star)
+private enum class Page(val label: String,val glyph: ImageVector) {
+    TODAY("امروز",Icons.Rounded.Today), FUTURE("پیش رو",Icons.Rounded.DateRange), INBOX("ورودی",Icons.Rounded.Inbox),
+    SEARCH("جست‌وجو",Icons.Rounded.Search), PROJECTS("پروژه‌ها",Icons.Rounded.GridView),
+    ALL("همهٔ کارها",Icons.Rounded.List), FINISHED("انجام‌شده‌ها",Icons.Rounded.CheckCircleOutline), TRASH("سطل بازیابی",Icons.Rounded.DeleteOutline)
+}
+
+fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
+    today -> "امروز"
+    today.plusDays(1) -> "فردا"
+    today.minusDays(1) -> "دیروز"
+    else -> SolarDate.from(day).let { "${it.day} ${SolarDate.months[it.month-1]}".faDigits() }
+}
 
 @Composable
 fun Dashboard(dao: Records, prefs: Map<String,String>) {
     val projects by remember(dao) { dao.projects() }.collectAsState(emptyList())
+    val aliases by remember(dao) { dao.vocabulary() }.collectAsState(emptyList())
     val all by remember(dao) { dao.tasksIncludingTrash() }.collectAsState(emptyList())
     val zone = ZoneId.of(prefs["timezone"] ?: "Asia/Tehran")
     val today by produceState(LocalDate.now(zone),zone) {
-        value = LocalDate.now(zone)
-        while (true) { delay(30_000); value = LocalDate.now(zone) }
+        while (true) { value = LocalDate.now(zone); delay(30000) }
     }
     val iso = today.toString()
-    var calendar by rememberSaveable { mutableStateOf(iso) }
-    val active = all.filter { it.deleted_at == null }
-    val due = active.filter { it.due_date == iso }
-    val late = active.filter { !it.is_completed && it.due_date != null && it.due_date < iso }
-    var backupOpen by rememberSaveable { mutableStateOf(false) }
-    var voiceOpen by rememberSaveable { mutableStateOf(false) }
-    var screen by rememberSaveable { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableStateOf(Page.TODAY) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusDay by rememberSaveable(iso) { mutableStateOf(iso) }
+    val day = LocalDate.parse(focusDay)
+    var calendar by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var projectDraft by remember { mutableStateOf<Project?>(null) }
+    var showDone by rememberSaveable { mutableStateOf(false) }
+    var prioritySort by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<Task?>(null) }
+    var projectDraft by remember { mutableStateOf<Project?>(null) }
+    var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val project = projects.find { it.id == selected }
+    val browse = page == Page.PROJECTS && project == null
+    val active = all.filter { it.deleted_at == null }
+    val open = active.filter { !it.is_completed && it.status != "ARCHIVED" }
+    val late = open.filter { it.due_date != null && it.due_date < iso }
+    val names = projects.associateBy { it.id }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
-    fun write(action: suspend () -> Unit) {
-        scope.launch {
-            try { action() } catch (_: android.database.SQLException) { snack.showSnackbar("تغییر ذخیره نشد. دوباره تلاش کنید.") }
-        }
-    }
-    fun go(page: Int) { screen = page; selected = null; search = ""; searching = false }
-    BackHandler(screen != 0 || searching) {
-        when { searching -> { searching = false; search = "" }; selected != null -> selected = null; else -> go(0) }
-    }
-    val title = project?.name ?: tabs.getOrNull(screen) ?: if (screen == 5) "تقویم" else "سطل بازیابی"
-    val tasks = when (screen) {
-        1 -> late + due
-        2 -> active.filter { it.project_id == null || it.due_date == null }
-        3 -> active.filter { it.project_id == selected }
-        5 -> active.filter { it.due_date == calendar }
-        4 -> all.filter { it.deleted_at != null }
-        else -> active
-    }.filter { Persian.key(it.title + " " + it.description).contains(Persian.key(search)) }
     val colors = MaterialTheme.colorScheme
-    Scaffold(snackbarHost = { SnackbarHost(snack) }, bottomBar = {
-        NavigationBar(containerColor = colors.surface) {
-            tabs.forEachIndexed { index, name ->
-                if (index == 2) FilledIconButton(onClick = { voiceOpen = true }, modifier = Modifier.size(58.dp)) {
-                    Mic(Modifier.size(30.dp), colors.onPrimary)
-                }
-                NavigationBarItem(selected = index == screen, onClick = { go(index) },
-                    icon = { Icon(symbols[index], name) }, label = { Text(name) })
+    fun go(to: Page) {
+        page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
+    }
+    fun back() { go(if (selected != null || page.ordinal > 4) Page.PROJECTS else Page.TODAY) }
+    BackHandler(page != Page.TODAY || focusDay != iso) { back() }
+    val filtered = when (page) {
+        Page.TODAY -> active.filter { it.due_date == focusDay }
+        Page.FUTURE -> active.filter { t -> t.due_date?.let { if (calendar) it == focusDay else it > iso } == true }
+        Page.INBOX -> active.filter { it.project_id == null }
+        Page.PROJECTS -> active.filter { it.project_id == selected }
+        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty()).contains(Persian.key(search)) }
+        Page.TRASH -> all.filter { it.deleted_at != null }
+        Page.FINISHED -> active.filter { it.is_completed }.sortedByDescending { it.completed_at }
+        Page.ALL -> active
+    }
+    val progress = filtered.count { it.is_completed }
+    val visible = if (page == Page.TRASH || page == Page.FINISHED || page == Page.SEARCH) filtered else filtered.filter { it.status != "ARCHIVED" && (showDone || !it.is_completed) }
+    val list = if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorities.keys.indexOf(it.priority) } else visible
+    val count = filtered.count { !it.is_completed }
+    val title = project?.name ?: if (page == Page.TODAY && day != today) shortDate(day,today) else page.label
+    val tabs = Page.entries.take(5)
+    fun complete(task: Task) {
+        scope.launch {
+            dao.setCompleted(task.id,!task.is_completed)
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(if (task.is_completed) "کار دوباره باز شد" else "کار انجام شد", "برگردان",duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                dao.setCompleted(task.id,task.is_completed)
             }
         }
-    }, floatingActionButton = {
-        if (screen != 4) {
-            val createProject = screen == 3 && project == null
-            ExtendedFloatingActionButton(modifier = Modifier.testTag(if (createProject) "newProject" else "newTask"), containerColor = colors.primary, contentColor = colors.onPrimary,
-                text = { Text(if (createProject) "پروژهٔ جدید" else "کار جدید") },
-                icon = { Icon(Icons.Default.Add, null) }, onClick = {
-                    if (createProject) projectDraft = Project() else draft = Task(
-                        timezone = zone.id, project_id = selected ?: projects.find { it.is_default && screen != 2 }?.id,
-                        due_date = when (screen) { 1 -> iso; 5 -> calendar; else -> null })
-                })
+    }
+    Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
+        Column {
+            HorizontalDivider(color = colors.outlineVariant)
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { tab ->
+                    val selectedTab = tab == page || (tab == Page.PROJECTS && page.ordinal > 4)
+                    val color = if (selectedTab) colors.primary else colors.onSurfaceVariant
+                    Column(Modifier.weight(1f).fillMaxHeight().clickable { go(tab) },verticalArrangement = Arrangement.Center,horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(tab.glyph,null,Modifier.size(24.dp),tint = color)
+                        Spacer(Modifier.height(3.dp))
+                        Text(tab.label,color = color,fontSize = 12.sp,fontWeight = if (selectedTab) FontWeight.Bold else FontWeight.Normal,maxLines = 1)
+                    }
+                }
+            }
         }
-    }) { insets ->
-        Column(Modifier.padding(insets).fillMaxSize().padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (screen == 0) {
-                    val ink = colors.primary
-                    Canvas(Modifier.size(36.dp)) {
-                        listOf(0.26f, 0.58f, 0.94f, 0.44f, 0.7f, 0.28f).forEachIndexed { i, h ->
-                            val x = size.width * (i + 0.5f) / 6
-                            drawLine(ink, Offset(x, center.y * (1-h)), Offset(x, center.y * (1+h)), 3.dp.toPx(), StrokeCap.Round)
+    },floatingActionButton = {
+        if (page != Page.TRASH && page != Page.FINISHED) Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!browse) FloatingActionButton({ capture = true },modifier = Modifier.testTag("speak").size(56.dp),containerColor = colors.primaryContainer,
+                contentColor = colors.primary,shape = CircleShape,elevation = FloatingActionButtonDefaults.elevation(2.dp)) {
+                Icon(Icons.Rounded.GraphicEq,"ثبت با صدا",Modifier.size(30.dp))
+            }
+            FloatingActionButton({ if (browse) projectDraft = Project(color = projects.size % palette.size) else capture = false },
+                modifier = Modifier.testTag(if (browse) "newProject" else "newTask").size(60.dp),shape = CircleShape,containerColor = colors.primary,contentColor = colors.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(4.dp)) {
+                Icon(Icons.Rounded.Add,if (browse) "پروژهٔ جدید" else "کار جدید",Modifier.size(32.dp))
+            }
+        }
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
+                if (project != null || page.ordinal > 4) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,"بازگشت") }
+                Column(Modifier.weight(1f)) {
+                    Text(title,fontWeight = FontWeight.Bold,fontSize = 28.sp,lineHeight = 40.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                    if (page == Page.TODAY) Text("${RelativeDates.days[day.dayOfWeek.value-1]}، ${SolarDate.from(day).display()}",fontSize = 13.sp,color = colors.onSurfaceVariant)
+                    else if (project != null) Text("$count باز  ·  $progress انجام‌شده".faDigits(),color = colors.onSurfaceVariant, fontSize = 13.sp)
+                }
+                if (page == Page.TODAY && filtered.isNotEmpty()) {
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(progress = { progress.toFloat()/filtered.size },modifier = Modifier.size(38.dp),color = colors.secondary,trackColor = colors.outlineVariant,strokeWidth = 3.dp)
+                        Text("$progress/${filtered.size}".faDigits(),fontSize = 11.sp)
+                    }
+                }
+                if (page == Page.FUTURE) IconButton({ calendar = !calendar }) { Icon(if (calendar) Icons.Rounded.List else Icons.Rounded.CalendarMonth,"تغییر نمای تقویم") }
+                if (project != null) IconButton({ projectDraft = project }) { Icon(Icons.Rounded.Edit,"ویرایش پروژه") }
+                if (browse) IconButton({ settings = true }) { Icon(Icons.Rounded.Settings,"تنظیمات") }
+                else Box {
+                    IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz,"گزینه‌ها") }
+                    DropdownMenu(menu,{ menu = false },containerColor = colors.surface) {
+                        DropdownMenuItem(text = { Text(if (showDone) "پنهان کردن انجام‌شده‌ها" else "نمایش انجام‌شده‌ها") },onClick = { showDone = !showDone; menu = false })
+                        DropdownMenuItem(text = { Text(if (prioritySort) "مرتب‌سازی زمانی" else "مرتب‌سازی با اولویت") },onClick = { prioritySort = !prioritySort; menu = false })
+                        DropdownMenuItem(text = { Text("همهٔ کارها") },onClick = { go(Page.ALL) })
+                        DropdownMenuItem(text = { Text("تنظیمات و پشتیبان‌گیری") },onClick = { menu = false; settings = true })
+                    }
+                }
+            }
+            if (page == Page.TODAY) WeekStrip(today,day,open) { focusDay = it.toString() }
+            if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
+                leadingIcon = { Icon(Icons.Rounded.Search,null) },placeholder = { Text("عنوان، توضیح یا نام پروژه") },shape = RoundedCornerShape(16.dp))
+            key(page,selected,focusDay) {
+                LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(start = 20.dp,end = 20.dp,bottom = 116.dp)) {
+                    if (browse) {
+                        items(listOf(Page.ALL,Page.FINISHED,Page.TRASH)) { section ->
+                            Row(Modifier.fillMaxWidth().clickable { go(section) }.height(54.dp),verticalAlignment = Alignment.CenterVertically) {
+                                Icon(section.glyph,null,tint = colors.primary)
+                                Text(section.label,Modifier.padding(horizontal = 12.dp))
+                            }
                         }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                } else if (selected != null || screen >= 4) {
-                    IconButton(onClick = { go(if (selected == null) 0 else 3) }) { Icon(Icons.Default.Close, "بازگشت") }
-                }
-                Text(if (screen == 0) "آوای کار" else title, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (project != null) IconButton(onClick = { projectDraft = project }) { Icon(Icons.Default.Edit, "ویرایش پروژه") }
-                if (screen != 3 || project != null) IconButton(onClick = { searching = !searching; search = "" }) {
-                    Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "جست‌وجو")
-                }
-                if (screen == 0) IconButton(onClick = { calendar = iso; go(5) }) { Icon(Icons.Default.DateRange, "تقویم شمسی") }
-                if (screen == 0) IconButton(onClick = { backupOpen = true }) { Icon(Icons.Default.Settings, "تنظیمات و پشتیبان‌گیری") }
-                if (screen == 0) IconButton(onClick = { go(4) }) { Icon(Icons.Default.Delete, "سطل بازیابی") }
-            }
-            if (searching) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("جست‌وجوی کارها") }, singleLine = true)
-            key(screen, selected) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
-                    if (screen == 5) item { CalendarScreen(LocalDate.parse(calendar), active) { calendar = it.toString() } }
-                    if (screen == 0 && !searching) {
-                        if (!prefs["name"].isNullOrBlank()) item { Text("سلام، ${prefs["name"]}",fontSize = 18.sp) }
-                        item { Overview(today, due, late.size, projects.count { !it.is_archived }) { go(1) } }
-                        item { Heading("همهٔ کارها", active.size) }
-                    }
-                    if (screen == 3 && project == null) {
-                        if (projects.isEmpty()) item { Empty("اولین پروژه را با دکمهٔ «پروژهٔ جدید» بسازید.") }
-                        listOf(false, true).forEach { archive ->
+                        horizontalDividerItem()
+                        listOf(false,true).forEach { archive ->
                             val group = projects.filter { it.is_archived == archive }
-                            if (group.isNotEmpty()) item { Heading(if (archive) "بایگانی" else "پروژه‌های فعال", group.size) }
-                            items(group, key = { it.id }) { p ->
-                                ProjectCard(p, active.filter { it.project_id == p.id }) { selected = p.id }
-                            }
-                        }
-                    } else {
-                        if (project != null) item { ProjectCard(project, active.filter { it.project_id == project.id }) { projectDraft = project } }
-                        if (tasks.isEmpty()) item { Empty(if (search.isNotBlank()) "کاری با این عبارت پیدا نشد." else when (screen) {
-                            4 -> "سطل بازیابی خالی است."
-                            1 -> "برای امروز کاری باقی نمانده است."
-                            else -> "برای شروع، «کار جدید» را بزنید."
-                        }) }
-                        items(tasks, key = { it.id }) { task ->
-                            if (screen == 1 && task == tasks.firstOrNull { (it.due_date == iso) == (task.due_date == iso) }) {
-                                Heading(if (task.due_date == iso) "امروز" else "عقب‌افتاده", if (task.due_date == iso) due.size else late.size)
-                            }
-                            val owner = projects.find { it.id == task.project_id }
-                            Surface(onClick = { if (screen != 4) draft = task }, shape = RoundedCornerShape(18.dp)) {
-                                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (screen == 4) TextButton(onClick = { write { dao.trash(task.id, false) } }) { Text("بازیابی") }
-                                    else Checkbox(task.is_completed, { write { dao.setCompleted(task.id, it) } })
-                                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                        Text(task.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                            color = if (task.is_completed) colors.onSurfaceVariant else colors.onSurface)
-                                        val line = listOfNotNull(owner?.name, task.due_date?.let { SolarDate.from(LocalDate.parse(it)).display() },
-                                            task.due_time?.faDigits(), priorities[task.priority]?.takeUnless { task.priority == "none" }).joinToString("  ·  ")
-                                        if (line.isNotEmpty()) Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,
-                                            color = if (task in late) colors.error else colors.onSurfaceVariant)
-                                    }
-                                    owner?.let { Box(Modifier.padding(8.dp).size(10.dp).background(palette[it.color], CircleShape)) }
+                            if (group.isNotEmpty() || !archive) item { Header(if (archive) "بایگانی" else "پروژه‌های من",group.size) }
+                            items(group,key = { it.id }) { p ->
+                                val n = open.count { it.project_id == p.id }
+                                Row(Modifier.fillMaxWidth().clickable { selected = p.id }.heightIn(min = 58.dp),verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Tag,null,tint = palette[p.color])
+                                    Text(p.name,Modifier.weight(1f).padding(horizontal = 12.dp),maxLines = 1,overflow = TextOverflow.Ellipsis)
+                                    Text(n.toString().faDigits(),color = colors.onSurfaceVariant)
                                 }
                             }
                         }
+                        item { TextButton({ projectDraft = Project(color = projects.size % palette.size) }) { Icon(Icons.Rounded.Add,null); Text("افزودن پروژه") } }
+                        if (projects.isEmpty()) item { Text("به هر پروژه نام و چند کلیدواژه بدهید تا کارهای مرتبط هنگام گفتار به‌صورت خودکار پیشنهاد شوند.",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium) }
+                    } else {
+                        if (page == Page.FUTURE && calendar) item { CalendarScreen(day,active) { focusDay = it.toString() } }
+                        if (project != null && project.description.isNotBlank()) item { Text(project.description,color = colors.onSurfaceVariant) }
+                        val displayLate = page == Page.TODAY && today == day && late.isNotEmpty()
+                        if (displayLate) {
+                            item { Header("عقب‌افتاده",late.size,true) }
+                            items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],today,false,{ draft = task },{ complete(task) }) }
+                        }
+                        if (list.isNotEmpty()) {
+                            val groups = if (page == Page.FUTURE && !calendar) list.groupBy { it.due_date } else mapOf(null to list)
+                            groups.forEach { (group,rows) ->
+                                val heading = when {
+                                    group != null -> LocalDate.parse(group).let { "${RelativeDates.days[it.dayOfWeek.value-1]}  ·  ${shortDate(it,today)}" }
+                                    page == Page.TODAY -> if (today == day) "کارهای امروز" else "برنامهٔ روز"
+                                    page == Page.SEARCH -> "نتایج"
+                                    else -> "کارها"
+                                }
+                                item { Header(heading, rows.size) }
+                                items(rows,key = { it.id }) { task ->
+                                    TaskLine(task,names[task.project_id],today,page == Page.TRASH,{ if (page != Page.TRASH) draft = task },{
+                                        if (page == Page.TRASH) scope.launch { dao.trash(task.id,false) } else complete(task)
+                                    })
+                                }
+                            }
+                        } else item {
+                            val message = when (page) {
+                                Page.TRASH -> "سطل بازیابی خالی است"
+                                Page.SEARCH -> "چیزی پیدا نشد"
+                                Page.FUTURE -> "برنامه‌ای برای این بازه ندارید"
+                                Page.FINISHED -> "هنوز کاری تکمیل نشده"
+                                Page.INBOX -> "ورودی خالی است"
+                                Page.TODAY -> if (progress > 0) "همهٔ کارهای این روز انجام شد" else if (today == day) "امروز دستتان باز است" else "برنامه‌ای برای این روز ندارید"
+                                else -> "هنوز کاری اینجا نیست"
+                            }
+                            QuietState(message, if (page in listOf(Page.TODAY,Page.INBOX,Page.PROJECTS,Page.ALL)) ({ capture = true }) else null)
+                        }
+                        if (page == Page.TODAY && today == day && open.any { it.due_date == null }) item {
+                            TextButton({ go(Page.ALL) }) { Text("${open.count { it.due_date == null }} کار بدون تاریخ  ·  مشاهدهٔ همه".faDigits()) }
+                        }
                     }
                 }
             }
         }
     }
-    if (backupOpen) SettingsPanel(dao,prefs) { backupOpen = false }
-    if (voiceOpen) VoicePanel { voiceOpen = false }
-    draft?.let { item -> TaskEditor(item, projects, dao) { draft = null } }
-    projectDraft?.let { p -> ProjectEditor(p, projects, dao) { if (it) selected = null; projectDraft = null } }
-}
-
-@Composable
-private fun Heading(text: String, count: Int) {
-    Text("$text   ${count.toString().faDigits()}", Modifier.padding(top = 10.dp, bottom = 4.dp), fontWeight = FontWeight.Bold)
-}
-
-@Composable
-private fun Empty(text: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 46.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (settings) SettingsPanel(dao,prefs) { settings = false }
+    capture?.let { spoken ->
+        val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
+        QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
+            projects.filterNot { it.is_archived },aliases,open,{ capture = null }) { saved ->
+            capture = null
+            val singleProject = saved.map { it.project }.distinct().singleOrNull()
+            if (singleProject != null) { go(Page.PROJECTS); selected = singleProject }
+            else if (saved.all { it.date == today }) go(Page.TODAY) else go(Page.ALL)
+            scope.launch { snack.showSnackbar("${saved.size} کار ثبت شد".faDigits(),duration = SnackbarDuration.Short) }
+        }
     }
+    draft?.let { TaskEditor(it,projects,dao) { draft = null } }
+    projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.horizontalDividerItem() {
+    item { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
 }
 
 @Composable
-private fun Overview(today: LocalDate, due: List<Task>, overdue: Int, projects: Int, open: () -> Unit) {
-    val done = due.count { it.is_completed }
-    val mint = Color(0xFFACF4D2)
-    Surface(onClick = open, color = Color(0xFF103F40), contentColor = Color.White, shape = RoundedCornerShape(26.dp)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp)) {
-            Text("${RelativeDates.days[today.dayOfWeek.value - 1]}، ${SolarDate.from(today).display()}", color = mint, fontSize = 14.sp)
-            Row(Modifier.padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("کارهای امروز", fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                    Text("${due.size - done} کار باقی مانده".faDigits(), fontSize = 14.sp)
+private fun Header(text: String,n: Int,late: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(top = 23.dp,bottom = 12.dp),verticalAlignment = Alignment.CenterVertically) {
+        Text(text,fontWeight = FontWeight.Bold,color = if (late) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+        Text(n.toString().faDigits(),Modifier.padding(horizontal = 10.dp),fontSize = 13.sp,color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun TaskLine(task: Task,owner: Project?,today: LocalDate,restore: Boolean,edit: () -> Unit,toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = when (task.priority) { "urgent" -> colors.primary; "high" -> Color(0xFFD48026); "normal" -> Color(0xFF4482CE); else -> colors.outline }
+    Row(Modifier.fillMaxWidth().clickable(onClick = edit).heightIn(min = 66.dp),verticalAlignment = Alignment.CenterVertically) {
+        IconButton(toggle) {
+            if (restore) Icon(Icons.Rounded.Restore,"بازیابی")
+            else if (task.is_completed) Icon(Icons.Rounded.CheckCircle,"بازگشایی",tint = colors.secondary)
+            else Icon(Icons.Rounded.RadioButtonUnchecked,"تکمیل",tint = ink)
+        }
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            Text(task.title, textDecoration = if (task.is_completed) TextDecoration.LineThrough else null,color = if (task.is_completed) colors.onSurfaceVariant else colors.onSurface)
+            if (task.description.isNotBlank()) Text(task.description, maxLines = 1,overflow = TextOverflow.Ellipsis,fontSize = 13.sp,color = colors.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                task.due_date?.let { date ->
+                    val day = LocalDate.parse(date)
+                    val tint = when { day < today && !task.is_completed -> colors.primary; day == today -> colors.secondary; else -> colors.onSurfaceVariant }
+                    Icon(Icons.Rounded.CalendarToday,null,Modifier.size(13.dp),tint = tint)
+                    Text(shortDate(day,today) + (task.due_time?.let { "، ${it.faDigits()}" } ?: ""),color = tint,fontSize = 12.sp)
                 }
-                Box(contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(progress = { if (due.isEmpty()) 0f else done.toFloat()/due.size },
-                        modifier = Modifier.size(76.dp), color = mint, trackColor = Color(0xFF3A6260), strokeWidth = 7.dp)
-                    Text("$done از ${due.size}".faDigits())
-                }
-            }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("$overdue عقب‌افتاده".faDigits(), color = if (overdue > 0) Color(0xFFFFC6A9) else mint)
-                Text("$projects پروژهٔ فعال".faDigits())
+                if (task.recurrence_rule != null) Icon(Icons.Rounded.Repeat,"تکرارشونده",Modifier.size(15.dp),tint = colors.secondary)
+                Spacer(Modifier.weight(1f))
+                Text(owner?.name ?: "ورودی",Modifier.widthIn(max = 105.dp),overflow = TextOverflow.Ellipsis,maxLines = 1,fontSize = 12.sp,color = colors.onSurfaceVariant)
+                Icon(if (owner != null) Icons.Rounded.Tag else Icons.Rounded.Inbox,null,Modifier.size(15.dp),tint = if (owner != null) palette[owner.color] else colors.onSurfaceVariant)
             }
         }
     }
+    HorizontalDivider(Modifier.padding(start = 48.dp),color = colors.outlineVariant)
 }
 
 @Composable
-private fun ProjectCard(project: Project, tasks: List<Task>, click: () -> Unit) {
-    val done = tasks.count { it.is_completed }
-    val fraction = if (tasks.isEmpty()) 0f else done.toFloat()/tasks.size
-    val color = palette[project.color]
-    Surface(onClick = click, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).background(color, CircleShape))
-                Text(project.name, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-                Text("${(fraction * 100).toInt()}٪".faDigits())
+private fun WeekStrip(today: LocalDate,selected: LocalDate,tasks: List<Task>,onClick: (LocalDate)->Unit) {
+    val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY))
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp,vertical = 10.dp)) {
+        listOf("ش","ی","د","س","چ","پ","ج").forEachIndexed { i,label ->
+            val date = start.plusDays(i.toLong())
+            val chosen = date == selected
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onClick(date) }.padding(vertical = 4.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label,fontSize = 12.sp,color = if (date == today) colors.primary else colors.onSurfaceVariant)
+                Box(Modifier.size(36.dp).background(if (chosen) colors.primary else Color.Transparent,CircleShape),contentAlignment = Alignment.Center) {
+                    Text(SolarDate.from(date).day.toString().faDigits(),fontWeight = FontWeight.Bold,color = if (chosen) colors.onPrimary else if (date == today) colors.primary else colors.onSurface)
+                }
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.size(5.dp).background(if (tasks.any { it.due_date == date.toString() }) colors.primary else Color.Transparent,CircleShape))
             }
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = color)
-            Text("${tasks.size - done} باز  ·  $done تکمیل‌شده".faDigits(), fontSize = 13.sp)
-            if (project.description.isNotBlank()) Text(project.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    HorizontalDivider(color = colors.outlineVariant)
+}
+
+@Composable
+private fun QuietState(message: String,speak: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth().padding(top = 42.dp,bottom = 18.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(202.dp,126.dp)) {
+            val u = size.width/202
+            fun pt(x: Int,y: Int) = Offset(x*u,y*u)
+            drawCircle(Color(0xFFFFE2CB),40*u,pt(106,66))
+            drawCircle(Color(0xFFFF946D),19*u,pt(116,61))
+            drawPath(Path().apply { moveTo(13*u,96*u); cubicTo(58*u,48*u,78*u,68*u,157*u,103*u); close() },Color(0xFFB1D8C9))
+            drawPath(Path().apply { moveTo(39*u,104*u); cubicTo(133*u,106*u,120*u,54*u,194*u,96*u); quadraticBezierTo(140*u,115*u,39*u,104*u) },Color(0xFF4D9989))
+            drawPath(Path().apply { moveTo(25*u,60*u); cubicTo(2*u,4*u,92*u,55*u,61*u,60*u); cubicTo(39*u,63*u,49*u,30*u,127*u,31*u) },Color(0xFFA77667),style = Stroke(1.5f*u,pathEffect = PathEffect.dashPathEffect(floatArrayOf(4*u,4*u))))
+            drawPath(Path().apply { moveTo(111*u,24*u);lineTo(167*u,8*u);lineTo(143*u,45*u);lineTo(135*u,31*u);close() },Color(0xFFEA5844))
+            drawPath(Path().apply { moveTo(135*u,31*u);lineTo(167*u,8*u);lineTo(130*u,29*u);lineTo(130*u,41*u);close() },Color(0xFFA23C30))
+        }
+        Text(message,fontWeight = FontWeight.Bold,fontSize = 18.sp,textAlign = TextAlign.Center)
+        if (speak != null) {
+            Text("کارها را بگویید یا با + بنویسید",Modifier.padding(top = 6.dp),color = MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
+            TextButton(speak) { Icon(Icons.Rounded.MicNone,null,Modifier.size(21.dp)); Spacer(Modifier.width(5.dp)); Text("شروع با صدا") }
         }
     }
 }

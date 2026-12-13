@@ -1,0 +1,203 @@
+package ir.avayekar
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.room.withTransaction
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import kotlinx.coroutines.launch
+
+private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, index: Int): Task {
+    val due = if (date != null && time != null) date.atTime(time).atZone(zone).toInstant().toEpochMilli() else null
+    return Task(title = title.trim(), project_id = project, due_date = date?.toString(),due_time = time?.toString(),
+        due_at_utc = due, timezone = zone.id, priority = priority, recurrence_rule = repeat,
+        series_id = if (repeat == null) null else newId(), occurrence_date = if (repeat == null) null else date?.toString(),
+        source_type = if (spoken) "voice" else "manual", source_request_id = if (spoken) batch else null,
+        dedupe_key = "$batch:$index".toByteArray().sha256())
+}
+
+internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String) {
+    require(items.size in 1..30)
+    withTransaction {
+        items.forEachIndexed { index,row ->
+            require(row.ambiguousHour == null && (row.reminder == null || row.time != null && row.date != null))
+            val task = row.asTask(zone,spoken,batch,index)
+            records().save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
+             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, close: () -> Unit, saved: (List<Suggestion>) -> Unit) {
+    val db = LocalContext.current.db()
+    val scope = rememberCoroutineScope()
+    val vocabulary = remember(projects,aliases) {
+        val grouped = aliases.groupBy { it.project_id }
+        projects.map { p ->
+            val keys = grouped[p.id].orEmpty()
+            Vocabulary(p.id, listOf(p.name) + keys.filter { it.kind == "alias" }.map { it.alias },keys.filter { it.kind == "keyword" }.map { it.alias })
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    val batch = rememberSaveable { newId() }
+    var input by rememberSaveable { mutableStateOf("") }
+    var fromVoice by rememberSaveable { mutableStateOf(spoken) }
+    var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf("") }
+    var editing by remember { mutableIntStateOf(-1) }
+    val speech = rememberDictation { input = listOf(input,it).filter { it.isNotBlank() }.joinToString("\n"); fromVoice = true }
+    val typed = listOf(input,speech.partial).filter { it.isNotBlank() }.joinToString("\n")
+    val focus = remember { FocusRequester() }
+    var started by rememberSaveable { mutableStateOf(false) }
+    val parsed = remember(typed,vocabulary,defaultDay,current) {
+        QuickParser.parse(typed,today,vocabulary,current,defaultDay)
+    }
+    var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
+    val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
+    val ready = rows.size in 1..30 && rows.all { (_,r) -> r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
+    ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (speech.listening) "گوش می‌دهم…" else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
+                IconButton(close,enabled = !busy) { Icon(Icons.Rounded.Close,"بستن") }
+            }
+            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 3000) { input = it; failure = "" } },
+                Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
+                readOnly = speech.listening || busy, maxLines = 4,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
+                cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
+                    Box(Modifier.heightIn(min = 52.dp)) {
+                        if (typed.isEmpty()) Text(if (speech.listening) "مثلاً: فردا ساعت نه صبح برای پروژهٔ کار گزارش بفرستم" else "چه کاری می‌خواهید انجام دهید؟",color = colors.onSurfaceVariant)
+                        field()
+                    }
+                })
+            LaunchedEffect(Unit) {
+                if (!started) {
+                    started = true
+                    if (spoken) speech.start() else focus.requestFocus()
+                }
+            }
+            if (speech.listening) Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
+                repeat(34) { i ->
+                    val h = (4 + (i*17 % 13 + 2) * (0.45f + speech.level * 1.8f)).dp
+                    Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
+                }
+            }
+            if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
+            if (rows.isEmpty() && !speech.listening) {
+                Text("مثلاً: فردا ساعت ۹ صبح با علی تماس بگیرم و شنبه خرید کنم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
+                if (current != null) Text("# " + projects.find { it.id == current }?.name.orEmpty(),color = colors.primary)
+            }
+            if (rows.isNotEmpty()) {
+                HorizontalDivider(color = colors.outlineVariant)
+                Text("${rows.size} کار • برای ویرایش لمس کنید".faDigits(),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
+                LazyColumn(Modifier.weight(1f,fill = false)) {
+                    itemsIndexed(rows,key = { _,pair -> pair.first }) { _,(i,row) ->
+                        val p = projects.find { it.id == row.project }
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !speech.listening && !busy) { editing = i }.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(row.title,fontWeight = FontWeight.Medium,maxLines = 3,overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(p?.let { "# ${it.name}" } ?: "ورودی",row.date?.let { shortDate(it,today) },
+                                    row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
+                                    row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.projectHint).joinToString("  ·  "),
+                                    style = MaterialTheme.typography.bodyMedium,color = colors.primary)
+                                if (row.note.isNotEmpty()) Text(row.note,color = colors.error,style = MaterialTheme.typography.bodySmall)
+                                if (row.ambiguousHour != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (h in listOf(row.ambiguousHour%12,row.ambiguousHour%12+12)) {
+                                        val t = LocalTime.of(h,row.time?.minute ?: 0)
+                                        OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null)) }) { Text(t.toString().faDigits()) }
+                                    }
+                                }
+                                if (tasks.any { !it.is_completed && it.project_id == row.project && it.due_date == row.date?.toString() && Persian.key(it.title) == Persian.key(row.title) }) {
+                                    Text("کار مشابهی دارید؛ ثبت، نسخهٔ دیگری می‌سازد.",color = colors.error,style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            IconButton({ changes = changes + (i to null) },enabled = !speech.listening && !busy) { Icon(Icons.Rounded.Close,"حذف پیشنهاد",tint = colors.onSurfaceVariant) }
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
+                }
+            }
+            if (rows.size > 30) Text("حداکثر ۳۰ کار را یکجا وارد کنید.",color = colors.error)
+            if (rows.any { it.second.reminder != null }) ReminderAccess()
+            if (failure.isNotEmpty()) Text(failure,color = colors.error)
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalIconButton(onClick = { if (speech.listening) speech.finish() else speech.start() },enabled = !busy,modifier = Modifier.size(52.dp)) {
+                    Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,if (speech.listening) "پایان گفتار" else "گفتار فارسی")
+                }
+                Button(onClick = {
+                    if (busy) return@Button
+                    if (speech.listening) { speech.finish(); return@Button }
+                    val entries = rows.map { it.second }
+                    busy = true
+                    scope.launch {
+                        runCatching { db.saveSuggestions(entries,zone,fromVoice,batch) }
+                            .onSuccess { saved(entries) }.onFailure { failure = "ذخیره انجام نشد. پروژه و زمان را بررسی کنید."; busy = false }
+                    }
+                },enabled = !busy && (speech.listening || ready),modifier = Modifier.weight(1f).height(50.dp).testTag("confirmQuick"),shape = RoundedCornerShape(15.dp)) {
+                    Text(when { busy -> "در حال ثبت…"; speech.listening -> "پایان گفتار"; rows.size > 1 -> "ثبت ${rows.size} کار".faDigits(); else -> "ثبت کار" },fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    rows.firstOrNull { it.first == editing }?.let { (index,value) ->
+        SuggestionEditor(value,projects,today,{ editing = -1 }) { changes = changes + (index to it); editing = -1 }
+    }
+}
+
+@Composable
+private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: LocalDate,close: () -> Unit,save: (Suggestion) -> Unit) {
+    var row by remember { mutableStateOf(value) }
+    var date by remember { mutableStateOf(row.date?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
+    var hour by remember { mutableStateOf(row.time?.toString()?.faDigits().orEmpty()) }
+    val day = SolarDate.parse(date)
+    val time = runCatching { LocalTime.parse(Persian.normalize(hour)) }.getOrNull()
+    val valid = row.title.isNotBlank() && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
+    AlertDialog(onDismissRequest = close, title = { Text("ویرایش کار") },text = {
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field("عنوان",row.title) { row = row.copy(title = it) }
+            Choice("پروژه",row.project.orEmpty(),mapOf("" to "ورودی") + projects.associate { it.id to it.name }) { row = row.copy(project = it.ifEmpty { null }) }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                listOf(today,today.plusDays(1),null).forEach { d -> TextButton({ date = d?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty() }) { Text(d?.let { shortDate(it,today) } ?: "بدون تاریخ") } }
+            }
+            Field("تاریخ شمسی",date) { date = it }
+            Field("ساعت ۲۴ ساعته، مثلاً ۱۸:۳۰",hour) { hour = it }
+            Choice("اولویت",row.priority,priorities) { row = row.copy(priority = it) }
+            val options = linkedMapOf("" to "ندارد","0" to "سر موعد","-10" to "۱۰ دقیقه قبل","-30" to "نیم ساعت قبل","-60" to "یک ساعت قبل")
+            row.reminder?.let { options.putIfAbsent(it.toString(),"${-it} دقیقه قبل".faDigits()) }
+            Choice("یادآور",row.reminder?.toString().orEmpty(),options) { row = row.copy(reminder = it.toIntOrNull()) }
+            if (!valid) Text("عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد.")
+        }
+    },confirmButton = { Button({ save(row.copy(date = day,time = time,ambiguousHour = null,note = "",projectHint = null)) }, enabled = valid) { Text("تأیید") } },
+    dismissButton = { TextButton(close) { Text("لغو") } })
+}

@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.Flow
 abstract class Records {
     @Query("SELECT * FROM app_settings")
     abstract fun preferences(): Flow<List<Setting>>
+    @Query("SELECT * FROM project_aliases")
+    abstract fun vocabulary(): Flow<List<Alias>>
     @Upsert abstract suspend fun storeSettings(values: List<Setting>)
     @Query("SELECT value FROM app_settings WHERE `key` = :name")
     abstract suspend fun setting(name: String): String?
