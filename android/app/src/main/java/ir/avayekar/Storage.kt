@@ -10,10 +10,23 @@ import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.util.UUID
+import kotlinx.coroutines.launch
 import javax.inject.Singleton
 
 @HiltAndroidApp
-class AvayeApp : Application()
+class AvayeApp : Application() {
+    @javax.inject.Inject lateinit var store: Store
+    override fun onCreate() {
+        super.onCreate()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            var previous = emptyList<Reminder>()
+            store.records().alarms().collect { rows ->
+                if (previous != rows) reschedule(rows, previous)
+                previous = rows
+            }
+        }
+    }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)

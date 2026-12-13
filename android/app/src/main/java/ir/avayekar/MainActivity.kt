@@ -76,6 +76,7 @@ fun Dashboard(dao: Records) {
     val active = all.filter { it.deleted_at == null }
     val due = active.filter { it.due_date == iso }
     val late = active.filter { !it.is_completed && it.due_date != null && it.due_date < iso }
+    var voiceOpen by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -106,6 +107,9 @@ fun Dashboard(dao: Records) {
     Scaffold(snackbarHost = { SnackbarHost(snack) }, bottomBar = {
         NavigationBar(containerColor = colors.surface) {
             tabs.forEachIndexed { index, name ->
+                if (index == 2) FilledIconButton(onClick = { voiceOpen = true }, modifier = Modifier.size(58.dp)) {
+                    Mic(Modifier.size(30.dp), colors.onPrimary)
+                }
                 NavigationBarItem(selected = index == screen, onClick = { go(index) },
                     icon = { Icon(symbols[index], name) }, label = { Text(name) })
             }
@@ -193,6 +197,7 @@ fun Dashboard(dao: Records) {
             }
         }
     }
+    if (voiceOpen) VoicePanel { voiceOpen = false }
     draft?.let { item -> TaskEditor(item, projects, dao) { draft = null } }
     projectDraft?.let { p -> ProjectEditor(p, projects, dao) { if (it) selected = null; projectDraft = null } }
 }

@@ -71,12 +71,12 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
 }
 
 @Composable
-private fun Field(label: String, value: String, single: Boolean = true, change: (String) -> Unit) {
+fun Field(label: String, value: String, single: Boolean = true, change: (String) -> Unit) {
     OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = single)
 }
 
 @Composable
-private fun Choice(label: String, value: String, options: Map<String, String>, choose: (String) -> Unit) {
+fun Choice(label: String, value: String, options: Map<String, String>, choose: (String) -> Unit) {
     var visible by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { visible = true }, modifier = Modifier.fillMaxWidth()) {
@@ -152,6 +152,9 @@ fun ProjectEditor(original: Project, projects: List<Project>, dao: Records, clos
 @Composable
 fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () -> Unit) {
     var t by remember { mutableStateOf(original) }
+    var offsetText by remember { mutableStateOf("") }
+    val offsets = offsetText.replace('-', '−').let(Persian::normalize).replace('−','-').split(' ', ',').filter { it.isNotBlank() }
+    var repeat by remember { mutableStateOf(original.recurrence_rule.orEmpty()) }
     var tags by remember { mutableStateOf("") }
     var children by remember { mutableStateOf(listOf<Subtask>()) }
     var existing by remember { mutableStateOf(false) }
@@ -165,14 +168,18 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
     LaunchedEffect(original.id) {
         existing = dao.task(original.id) != null
         children = dao.steps(original.id)
+        offsetText = dao.reminders(original.id).mapNotNull { it.offset_minutes }.joinToString(",")
         tags = dao.labels(original.id).joinToString("، ")
         ready = true
     }
-    Form(if (existing) "ویرایش کار" else "کار جدید", ready && t.title.isNotBlank() && !dateError && !timeError,
+    Form(if (existing) "ویرایش کار" else "کار جدید", ready && t.title.isNotBlank() && !dateError && !timeError && (repeat.isBlank() || day != null) &&
+            (offsets.isEmpty() || (hour != null && offsets.all { (it.toIntOrNull() ?: Int.MAX_VALUE) in -525600..525600 })),
         { close() }, persist = { remove ->
             if (remove) dao.trash(t.id, true) else {
                 val utc = if (day != null && hour != null) day.atTime(hour).atZone(ZoneId.of(t.timezone)).toInstant().toEpochMilli() else null
-                dao.save(t.copy(due_date = day?.toString(), due_time = hour?.toString(), due_at_utc = utc), children, split(tags))
+                dao.save(t.copy(due_date = day?.toString(), due_time = hour?.toString(), due_at_utc = utc,
+                    recurrence_rule = repeat.ifBlank { null }, series_id = if (repeat.isBlank()) null else t.series_id ?: newId(),
+                    occurrence_date = if (repeat.isBlank()) null else day.toString()), children, split(tags), offsets.map { it.toInt() })
             }
         }, deletion = if (!existing) null else ({ Text("این کار به سطل بازیابی منتقل می‌شود.") })) {
         Field("عنوان کار", t.title) { t = t.copy(title = it) }
@@ -185,6 +192,17 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
         if (dateError) Text("تاریخ شمسی معتبر وارد کنید.", color = MaterialTheme.colorScheme.error)
         Field("ساعت، مانند ۱۶:۳۰", time) { time = it }
         if (timeError) Text("تاریخ و ساعت ۲۴ ساعته لازم است.", color = MaterialTheme.colorScheme.error)
+        if (ready) Field("یادآوری به دقیقه، مثلاً ‎-۳۰,۰", offsetText) { offsetText = it }
+        if (offsetText.isNotBlank()) {
+            Text("عدد منفی یعنی پیش از موعد. برای چند یادآور از ویرگول استفاده کنید. تاریخ و ساعت الزامی است.")
+            ReminderAccess()
+        }
+        if (day != null) {
+            val byDay = Recurrence.weekday(day)
+            Choice("تکرار",repeat,mapOf("" to "بدون تکرار", "FREQ=DAILY" to "روزانه",
+                "FREQ=WEEKLY;BYDAY=$byDay" to "هر هفته", "FREQ=WEEKLY;INTERVAL=2;BYDAY=$byDay" to "هر دو هفته",
+                "FREQ=MONTHLY;BYMONTHDAY=${day.dayOfMonth}" to "ماهانه (میلادی)", "FREQ=YEARLY" to "سالانه (میلادی)")) { repeat = it }
+        } else if (repeat.isNotEmpty()) TextButton({ repeat = "" }) { Text("حذف تکرار") }
         Choice("اولویت", t.priority, priorities) { t = t.copy(priority = it) }
         val states = mapOf("INBOX" to "خودکار", "NEXT" to "بعدی", "IN_PROGRESS" to "در حال انجام", "WAITING" to "در انتظار", "COMPLETED" to "تکمیل‌شده", "ARCHIVED" to "بایگانی‌شده")
         Choice("وضعیت", t.status, states) { t = t.copy(status = it, is_completed = it == "COMPLETED") }
@@ -205,5 +223,24 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
                 TextButton({ t = t.copy(status = "COMPLETED", is_completed = true) }) { Text("همهٔ زیرکارها انجام شدند؛ کار هم تکمیل شود؟") }
             }
         }
+    }
+}
+
+@Composable
+fun ReminderAccess() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var allowed by remember { mutableStateOf(ctx.notificationsAllowed()) }
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed = it }
+    if (android.os.Build.VERSION.SDK_INT >= 33 && !allowed) {
+        Text("برای دریافت یادآور اجازهٔ اعلان لازم است.")
+        TextButton({ request.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("اجازهٔ اعلان") }
+        TextButton({ ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) }) { Text("تنظیمات اعلان") }
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 31 && !ctx.exactAllowed()) {
+        Text("بدون اجازهٔ آلارم دقیق، اعلان ممکن است دیرتر برسد.")
+        TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            android.net.Uri.parse("package:${ctx.packageName}"))) } }) { Text("اجازهٔ آلارم دقیق") }
     }
 }

@@ -39,6 +39,24 @@ abstract class Records {
     @Insert protected abstract suspend fun link(tag: TaskTag)
     @Insert protected abstract suspend fun log(history: History)
 
+    @Query("SELECT * FROM reminders WHERE task_id=:id")
+    abstract suspend fun reminders(id: String): List<Reminder>
+    @Query("DELETE FROM reminders WHERE task_id=:id")
+    protected abstract suspend fun clearReminders(id: String)
+    @Insert protected abstract suspend fun addReminders(rows: List<Reminder>)
+    @Query("SELECT r.* FROM reminders r INNER JOIN tasks t ON t.id=r.task_id WHERE r.is_enabled=1 AND t.is_completed=0 AND t.deleted_at IS NULL")
+    abstract fun alarms(): Flow<List<Reminder>>
+    @Query("SELECT * FROM tasks WHERE series_id=:series AND occurrence_date=:date LIMIT 1")
+    protected abstract suspend fun occurrence(series: String, date: String): Task?
+
+    @Transaction
+    open suspend fun replaceReminders(task: Task, offsets: List<Int>) {
+        clearReminders(task.id)
+        val due = task.due_at_utc ?: return
+        addReminders(offsets.distinct().map { offset -> Reminder(task_id = task.id,
+            reminder_at_utc = due + offset * 60_000L, reminder_type = if (offset == 0) "at_time" else "before", offset_minutes = offset) })
+    }
+
     @Transaction
     open suspend fun saveProject(p: Project, aliases: List<Alias>) {
         require(p.name.isNotBlank() && aliases.all { it.project_id == p.id })
@@ -62,7 +80,7 @@ abstract class Records {
     }
 
     @Transaction
-    open suspend fun save(item: Task, children: List<Subtask>, tags: List<String>) {
+    open suspend fun save(item: Task, children: List<Subtask>, tags: List<String>, offsets: List<Int>? = null) {
         require(item.title.isNotBlank() && children.all { it.task_id == item.id })
         require(item.project_id == null || project(item.project_id) != null)
         val now = System.currentTimeMillis()
@@ -83,6 +101,19 @@ abstract class Records {
         for (name in tags.map(Persian::normalize).filter(String::isNotBlank).distinct()) {
             val tag = tagId(name) ?: Tag(name = name).also { addTag(it) }.id
             link(TaskTag(item.id, tag))
+        }
+        val minutes = offsets ?: reminders(item.id).mapNotNull { it.offset_minutes }
+        if (offsets != null || old?.due_at_utc != item.due_at_utc) replaceReminders(item, minutes)
+        if (item.is_completed && old?.is_completed != true && item.recurrence_rule != null && item.due_date != null && item.series_id != null) {
+            val following = Recurrence.next(java.time.LocalDate.parse(item.due_date),item.recurrence_rule)
+            if (following != null && occurrence(item.series_id, following.first.toString()) == null) {
+                val date = following.first
+                val utc = item.due_time?.let { date.atTime(java.time.LocalTime.parse(it)).atZone(java.time.ZoneId.of(item.timezone)).toInstant().toEpochMilli() }
+                val next = item.copy(id = newId(), is_completed = false, completed_at = null, status = "NEXT", due_date = date.toString(),
+                    recurrence_rule = following.second, occurrence_date = date.toString(), due_at_utc = utc, created_at = now,
+                    updated_at = now, dedupe_key = null)
+                save(next, keep.map { it.copy(id = newId(), task_id = next.id, is_completed = false) },tags,minutes)
+            }
         }
         log(History(task_id = item.id, action = if (old == null) "create" else "edit", old_value = old?.status, new_value = state))
     }
