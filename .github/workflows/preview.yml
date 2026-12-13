@@ -1,4 +1,4 @@
-name: Installable Avaye Kar time and reminder preview
+name: Installable Avaye Kar reminder preview
 on:
   workflow_dispatch:
   push:

@@ -43,6 +43,26 @@ class SpokenClockTest {
         assertEquals(8,parse("فردا یک ربع به نه تماس بگیرم").single().ambiguousHour)
     }
 
+    @Test fun everyMinuteOfADayAndRotatingReminders() {
+        // Generate from a separate numeric oracle, never from the parser's lexicon.
+        val small = "صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده".split(' ')
+        val tens = listOf("بیست","سی","چهل","پنجاه")
+        fun word(n: Int): String = if (n < 20) small[n] else tens[n/10-2] + if (n%10 == 0) "" else " و ${small[n%10]}"
+        for (hour in 0..23) for (minute in 0..59) {
+            val suffix = when (hour) { 0 -> " شب"; in 1..11 -> " صبح"; 12 -> " ظهر"; else -> "" }
+            val clock = "${word(if (hour == 0) 12 else hour)} و ${word(minute)} دقیقه$suffix"
+            val offset = (hour + minute)%59 + 1
+            val text = "پروژه کاری فردا ساعت $clock با علی تماس بگیرم و ${word(offset)} دقیقه قبل بهم یادآوری کن"
+            val row = parse(text).single()
+            assertEquals(LocalTime.of(hour,minute),row.time,text)
+            assertEquals(-offset,row.reminder,text)
+            assertEquals("تماس با علی",row.title,text)
+            assertEquals("office",row.project,text)
+            assertEquals(today.plusDays(1),row.date,text)
+        }
+        println("GOLDEN full day 1440/1440 synthetic minute cases")
+    }
+
     @Test fun twoCallsKeepDayButNotPurposeTimeOrReminder() {
         val rows = parse("پروژه کاری فردا ساعت نه و نیم صبح به علی زنگ بزنم و بگم شنبه ساعت دو بیاد و ساعت ده و ربع صبح به مریم زنگ بزنم و دو ساعت قبل بهم یادآوری کن")
         assertEquals(listOf("09:30","10:15"),rows.map { it.time.toString() })

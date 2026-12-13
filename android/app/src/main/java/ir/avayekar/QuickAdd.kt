@@ -35,6 +35,20 @@ import java.time.ZoneId
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 
+/** Match Room's instant-based offset, including midnight and daylight-saving transitions. */
+internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
+    val offset = reminder ?: return null
+    if (offset == 0) return "یادآور سر موعد"
+    if (time == null || date == null || ambiguousHour != null) return "${-offset} دقیقه قبل".faDigits()
+    val alert = date.atTime(time).atZone(zone).plusMinutes(offset.toLong())
+    val day = when (alert.toLocalDate()) {
+        date -> ""
+        date.minusDays(1) -> "روز قبل، "
+        else -> SolarDate.from(alert.toLocalDate()).display() + "، "
+    }
+    return "یادآور $day${alert.toLocalTime().withSecond(0).withNano(0)}".faDigits()
+}
+
 private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, index: Int): Task {
     val due = if (date != null && time != null) date.atTime(time).atZone(zone).toInstant().toEpochMilli() else null
     return Task(title = title.trim(), section_id = section, description = if (spoken) detail else "", project_id = project, due_date = date?.toString(),due_time = time?.toString(),
@@ -300,7 +314,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = if (rows.size == 1) Int.MAX_VALUE else 3,overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(p?.let { "# ${it.name}" } ?: row.newProject?.let { "پروژهٔ جدید: $it" } ?: "ورودی",sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
-                                    row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
+                                    row.reminderPreview(zone),row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
                                 if (row.note.isNotEmpty()) Text(row.note,color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.ambiguousHour != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

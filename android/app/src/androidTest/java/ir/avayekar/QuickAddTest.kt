@@ -32,6 +32,21 @@ class QuickAddTest {
         assertEquals(next.atTime(16,0).atZone(zone).toInstant().toEpochMilli(),runBlocking { dao.reminders(t.id).single().reminder_at_utc })
     }
 
+    @Test fun invalidClockBlocksSaveAndMidnightPreviewShowsPreviousDay() {
+        val dao = rule.activity.store.records()
+        rule.onNodeWithTag("newTask").performClick()
+        val input = rule.onNodeWithTag("quickInput")
+        input.performTextInput("فردا ساعت ۲۵:۶۰ گزارش جلسه بنویسم")
+        rule.onNodeWithTag("confirmQuick").assertIsNotEnabled()
+        input.performTextReplacement("فردا ساعت ۰۰:۱۰ گزارش جلسه بنویسم و نیم ساعت قبل بهم یادآوری کن")
+        rule.onNodeWithText("یادآور روز قبل، ۲۳:۴۰",substring=true,useUnmergedTree=true).assertExists()
+        rule.onNodeWithTag("confirmQuick").assertIsEnabled().performClick()
+        rule.waitUntil(8000) { runBlocking { dao.tasksIncludingTrash().first().any { it.title == "گزارش جلسه بنویسم" } } }
+        val task = runBlocking { dao.tasksIncludingTrash().first().first { it.title == "گزارش جلسه بنویسم" } }
+        val alarm = runBlocking { dao.reminders(task.id).single() }
+        assertEquals(task.due_at_utc!! - 1800000L,alarm.reminder_at_utc)
+    }
+
     @Test fun quickInputRequiresConfirmation() {
         val dao = rule.activity.store.records()
         val initial = runBlocking { dao.tasksIncludingTrash().first().size }

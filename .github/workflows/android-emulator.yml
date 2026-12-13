@@ -1,4 +1,4 @@
-name: Android compatibility and reminder regression checks
+name: Android compatibility and midnight reminder checks
 on:
   workflow_dispatch:
   workflow_call:

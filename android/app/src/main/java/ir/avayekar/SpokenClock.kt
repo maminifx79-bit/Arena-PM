@@ -9,8 +9,10 @@ internal object SpokenClock {
     val num = "(?:[0-9]{1,2}|$words)"
     private const val periods = "(?:صبح|قبل از ظهر|بعد از ظهر|بعدازظهر|عصر|شب|ظهر)"
     private val part = "(?:نیم|ربع|$num دقیقه)"
-    val expression = "(?:ساعت )?$num(?::[0-9]{2}| و $part)?(?: $periods)?"
-    val clock = Regex("(?<!\\S)(ساعت )?($num)(?::([0-9]{2})| و ($part))?(?: ($periods))?(?!\\S)")
+    // In «بیست و دو دقیقه» the unit belongs to the minutes, but «بیست و دو و پنج دقیقه» is 22:05.
+    private val hour = "(?:بیست(?= و (?:$units) دقیقه)|$num)"
+    val expression = "(?:ساعت )?$hour(?::[0-9]{2}| و $part)?(?: $periods)?"
+    val clock = Regex("(?<!\\S)(ساعت )?($hour)(?::([0-9]{2})| و ($part))?(?: ($periods))?(?!\\S)")
     private val raw = expression.replace("[0-9]","[0-9۰-۹٠-٩]")
     private val correction = Regex("(?<!\\p{L})($raw)[،,\\s]+نه(?:[،,\\s]+(?:ببخشید|منظورم|اشتباه گفتم))?[،,\\s]+($raw)(?![\\p{L}\\p{N}:])")
     private val period = Regex(" $periods$")

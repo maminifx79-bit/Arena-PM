@@ -62,7 +62,7 @@ fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: St
     val builder = NotificationCompat.Builder(this,channel).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setCategory(NotificationCompat.CATEGORY_REMINDER).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setContentTitle(task?.title ?: "یادآورها فعال‌اند").setContentText(content)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(task?.title,content.takeIf { it.isNotEmpty() }).joinToString("\n"))).setContentIntent(openReminder(task?.id)).setAutoCancel(true)
+        .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(if (task == null) "یادآورها فعال‌اند" else content.ifBlank { "یادآور کار" }).bigText(task?.title ?: content)).setContentIntent(openReminder(task?.id)).setAutoCancel(true)
     if (row != null) builder.addAction(0,"انجام شد",action(row,"complete"))
         .addAction(0,"$snooze دقیقه بعد".faDigits(),action(row,"snooze"))
     return try { notifications.notify(row?.id ?: "sample",1,builder.build()); true } catch (_: SecurityException) { false }
