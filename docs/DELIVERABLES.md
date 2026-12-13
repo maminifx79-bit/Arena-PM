@@ -5,6 +5,7 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
+- `.github/workflows/monkey-report.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -143,6 +144,7 @@
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
+- `docs/REMINDERS.md`
 - `docs/SECURITY.md`
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`

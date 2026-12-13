@@ -1,0 +1,27 @@
+name: Read Android 14 test failure
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/monkey-report.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49143558073
+          name: emulator-reports-34
+          github-token: ${{ github.token }}
+          path: reports
+      - run: |
+          python - <<'PY'
+          import pathlib
+          log=next(pathlib.Path('reports').rglob('monkey.txt')).read_text(errors='replace').splitlines()
+          for i,line in enumerate(log):
+              if any(v in line for v in ('CRASH:', 'Exception:', 'NOT RESPONDING:', 'ANR in ', 'Error:')):
+                  print('::notice::'+' '.join(log[i:i+40])[:4300])
+          print('::notice::'+' '.join(log[-12:])[:1800])
+          PY
