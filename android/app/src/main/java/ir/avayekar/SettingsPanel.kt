@@ -23,6 +23,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var automatic by remember { mutableStateOf(prefs["automatic"] ?: "0") }
     var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
+    var autoFile by remember { mutableStateOf(prefs["autoFile"] != "false") }
     var compact by remember { mutableStateOf(prefs["compact"] != "false") }
     var continuous by remember { mutableStateOf(prefs["continuous"] != "false") }
     var backup by remember { mutableStateOf(false) }
@@ -38,7 +39,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess { close() }
+                                dao.storeSettings(listOf(Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess { close() }
                                 .onFailure { busy = false; message = "ذخیره ممکن نشد." }
                         }
                     }, enabled = !busy) { Text("ذخیره") }
@@ -50,6 +51,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Text("با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود.")
                 HorizontalDivider()
                 Text("گفتار و ثبت سریع",style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("ثبت خودکار گفتار و ساخت پروژهٔ نام‌برده",Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه",Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("خلاصه‌سازی عنوان‌ها",Modifier.weight(1f)); Switch(compact,{ compact = it }) }
                 HorizontalDivider()
@@ -64,7 +66,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 HorizontalDivider()
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری، بازیابی و CSV") }
                 HorizontalDivider()
-                Text("دربارهٔ آوای کار • نسخهٔ روزانه ۳",style = MaterialTheme.typography.titleMedium)
+                Text("دربارهٔ آوای کار",style = MaterialTheme.typography.titleMedium)
                 Text("کارها روی گوشی نگهداری می‌شوند. تبدیل صدا با سرویس گفتار اندروید است و ممکن است از اینترنت استفاده کند. دسته‌بندی کارها روی گوشی انجام می‌شود. کارهای حذف‌شده پس از ۳۰ روز از سطل پاک می‌شوند. محدودیت باتری دستگاه می‌تواند اعلان را به تأخیر بیندازد.")
             }
         }

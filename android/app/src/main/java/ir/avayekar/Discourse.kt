@@ -5,6 +5,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                          private val current: String?, initial: String?) {
     private val available = sections.filter { s -> !s.archived && projects.any { it.id == s.project_id } }
     private val projectNames = projects.flatMap { p -> p.names.map { Persian.key(it) to p.id } }.groupBy({it.first},{it.second})
+    private var proposed: String? = null
+    private var uncertain = false
     private var owner = current
     private var section = available.find { it.id == initial && it.project_id == current }?.id
     private var locked = section != null
@@ -12,16 +14,34 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     private val header = Regex("^(?:(?:حالا|خب|بریم سراغ|بریم روی|بعدی|و|برای|واسه|داخل|در|تو|توی|روی) )*(پروژه(?: ی)? +|# *|سکشن +|section +|بخش +|/ *|قسمت +)")
     private val filler = Regex("^(?:(?:خب|خوب|لطفا|حالا|اولا|اول از همه|در واقع|من|باید|می خوام|میخوام|می خواهم|میخواهم|یادم باشه|یادم نره|حتما|اینکه|که|یه کاری که باید انجام بدم اینه که|بعدش هم|کار اول|کار دوم|کار سوم|هم) )+")
     private val ending = Regex(" (?:رو هم)?(?:برام )?(?:ثبت کن|اضافه کن|توی لیست بذار)$")
-    data class Route(val text: String,val project: String?,val section: String?,val pinned: Boolean,val warning: String)
+    data class Route(val text: String,val project: String?,val section: String?,val pinned: Boolean,val warning: String,val proposed: String?,val explicit: Boolean)
 
     private fun prefix(text: String, keys: Set<String>): String? {
         val words = text.split(' ').take(12)
         return words.indices.reversed().map { words.take(it+1).joinToString(" ") }.firstOrNull { Persian.key(it) in keys }
     }
 
+    // Explicit project markers only. Keep a multiword name up to a spoken task boundary.
+    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|طراحی|تسک|میخوام|من|[0-9]+:[0-9]+)$")
+    private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی")
+    private fun candidate(rest: String): String? {
+        val words = rest.split(' ')
+        val boundary = (1 until words.size).firstOrNull { taskStart.matches(words[it]) }
+        val end = when {
+            boundary != null -> boundary
+            words.size == 1 -> 1
+            words.size <= 5 && !Regex("(?:کنم|کن|بخرم|بدم|بزنم|بگیرم|برم|بفرستم|دارم|بذارم|بده|کنیم|بشه)$").containsMatchIn(rest) -> words.size
+            else -> { uncertain = true; 1 }
+        }
+        val name = words.take(end).joinToString(" ")
+        return name.takeIf { it.length in 1..80 && end <= 6 && it.any(Char::isLetterOrDigit) && it !in reserved }
+    }
+
     // Handle destinations spoken after the task when the clause ends with a known name.
     fun prepare(input: String): String {
-        val normalized = input.replace(Regex("(پروژه|سکشن|بخش|section)[:：] *"),"$1 ")
+        val normalized = input.replace(Regex("(پروژه(?:ٔ|‌ی)? +|#)«([^»]+)» *"),"$1$2؛")
+            .replace(Regex("(پروژه +[^،؛:\\n]{1,60}):(?=\\s)"),"$1؛")
+            .replace(Regex("(پروژه|سکشن|بخش|section)[:：] *"),"$1 ")
             .replace(Regex("(?<![0-9۰-۹])[:：](?![0-9۰-۹])")," ")
             .replace(Regex("(پروژه|سکشن|بخش|برای|توی|ساعت|به|با) *\\n+"),"$1 ")
             .replace(Regex("(?i)(?:سکشن های|سکشنِ|سِکشن|سکشن ی|سکشن‌ِ|سکشنه) "),"سکشن ")
@@ -33,8 +53,9 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             val marker = m.groupValues[2]
             val last = marker.substringAfterLast("سکشن ").substringAfterLast("بخش ").substringAfterLast("پروژه ").substringAfterLast('/').substringAfterLast('#')
             val known = Persian.key(last) in projectNames || available.any { Persian.key(last) == Persian.key(it.name) }
-            if (!known || header.containsMatchIn(text) || body.endsWith(" و") || body in listOf("خب","حالا","من","لطفا","بعدش","بریم سراغ")) text
-            else "$marker $body"
+            val newSuffix = marker.contains("پروژه ") && last.split(' ').size <= 4 && !last.contains(" کنم") && !last.contains(" بدم") && !last.contains(" بگیرم")
+            if ((!known && !newSuffix) || header.containsMatchIn(text) || body.endsWith(" و") || body in listOf("خب","حالا","من","لطفا","بعدش","بریم سراغ")) text
+            else "$marker؛$body"
         }
     }
 
@@ -51,12 +72,14 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                 if (h == null && (match == null || (plain == null && match != rest &&
                         (match in listOf("خرید","کار","خانه","شخصی","کاری") || text != input.trim())))) break
                 val id = match?.let { projectNames[Persian.key(it)]?.distinct()?.singleOrNull() }
+                uncertain = false
+                proposed = if (match == null && h != null) candidate(rest) else null
                 owner = id
                 locked = true
                 section = null
-                problem = if (id == null) "پروژه را انتخاب کنید" else ""
-                if (id == null) break
-                text = rest.removePrefix(match!!)
+                problem = if ((id == null && proposed == null) || uncertain) "پروژه را انتخاب کنید" else ""
+                val destination = match ?: proposed ?: break
+                text = rest.removePrefix(destination).trimStart().removePrefix("تسک ").removePrefix("کار ")
             } else {
                 val candidates = available.filter { owner == null || it.project_id == owner }
                 val name = prefix(rest,candidates.map { Persian.key(it.name) }.toSet())
@@ -78,9 +101,9 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             section = null; problem = ""; text = text.removePrefix("بدون سکشن").trim()
         }
         if (text.startsWith("بدون پروژه")) {
-            owner = null; section = null; locked = true; problem = ""; text = text.removePrefix("بدون پروژه").trim()
+            proposed = null; owner = null; section = null; locked = true; problem = ""; text = text.removePrefix("بدون پروژه").trim()
         }
-        return Route(text,owner,section,locked,problem)
+        return Route(text,owner,section,locked,problem,proposed,locked && (owner != null || proposed != null))
     }
 
     fun summarize(value: String): String {

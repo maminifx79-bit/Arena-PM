@@ -21,6 +21,8 @@ data class Suggestion(
     val section: String? = null,
     val detail: String = "",
     val needsReview: Boolean = false,
+    val newProject: String? = null,
+    val namedProject: Boolean = false,
 )
 
 object QuickParser {
@@ -194,7 +196,7 @@ object QuickParser {
             val summary = if (compact) discourse.summarize(title) else title
             Suggestion(summary.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (compact && summary != original) original else "",tied || route.warning.isNotEmpty())
+                route.section,if (compact && summary != original) original else "",tied || route.warning.isNotEmpty(),route.proposed,route.explicit || best?.explicit == true)
         }
     }
 }

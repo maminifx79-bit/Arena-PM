@@ -1,4 +1,4 @@
-name: Daily 3 section and alarm tests
+name: Voice project filing and Android tests
 on:
   workflow_dispatch:
   workflow_call:

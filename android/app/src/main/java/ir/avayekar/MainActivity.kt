@@ -98,6 +98,7 @@ fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
 
 @Composable
 fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consumed: () -> Unit) {
+    val database = androidx.compose.ui.platform.LocalContext.current.db()
     val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
     var sectionDraft by remember { mutableStateOf<Pair<Section,Boolean>?>(null) }
     var initial by rememberSaveable { mutableStateOf<String?>(null) }
@@ -327,13 +328,21 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
-            projects.filterNot { it.is_archived },aliases,active,sections,initial,prefs,{ capture = null; initial = null }) { saved ->
+            projects.filterNot { it.is_archived },aliases,active,sections,initial,prefs,{ capture = null; initial = null }) { receipt ->
+            val saved = receipt.rows
             capture = null
             initial = null
             val singleProject = saved.map { it.project }.distinct().singleOrNull()
             if (singleProject != null) { go(Page.PROJECTS); selected = singleProject }
             else if (saved.all { it.date == today }) go(Page.TODAY) else go(Page.ALL)
-            scope.launch { snack.showSnackbar("${saved.size} کار ثبت شد".faDigits(),duration = SnackbarDuration.Short) }
+            scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                val message = "${saved.size} کار ثبت شد" + if (receipt.created.isEmpty()) "" else " · ${receipt.created.size} پروژه ساخته شد"
+                if (snack.showSnackbar(message.faDigits(),"برگردان",duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                    database.undoCapture(receipt)
+                    if (receipt.created.any { it.id == selected }) go(Page.TODAY)
+                }
+            }
         }
     }
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }

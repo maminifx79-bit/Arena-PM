@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.avayekar.daily3
+pkg=ir.avayekar.daily4
 (cd delivery && sha256sum -c SHA256SUMS.txt)
-adb install delivery/Avaye-Kar-Daily3.apk
+adb install delivery/Avaye-Kar.apk
 adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch.txt"
 grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
 grep 'TotalTime:' "$RUNNER_TEMP/launch.txt" | sed 's/^/::notice::/'

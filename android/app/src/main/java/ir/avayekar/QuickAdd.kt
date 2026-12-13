@@ -33,6 +33,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, index: Int): Task {
     val due = if (date != null && time != null) date.atTime(time).atZone(zone).toInstant().toEpochMilli() else null
@@ -43,21 +44,64 @@ private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, inde
         dedupe_key = "$batch:$index".toByteArray().sha256())
 }
 
-internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String) {
+internal data class Receipt(val rows: List<Suggestion>,val tasks: List<String>,val created: List<Project>)
+
+internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
+    val seen = mutableSetOf<Triple<String?,String?,String>>()
+    return rows.size in 1..30 && rows.all { r ->
+        val destination = r.project ?: r.newProject?.let(Persian::key)
+        val key = Persian.key(r.title)
+        r.namedProject && destination != null && key.isNotEmpty() && r.note.isBlank() && !r.needsReview &&
+            r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) &&
+            seen.add(Triple(destination,r.date?.toString(),key)) && tasks.none {
+                r.project != null && it.project_id == r.project && !it.is_completed && it.deleted_at == null &&
+                    it.due_date == r.date?.toString() && Persian.key(it.title) == key
+            }
+    }
+}
+
+internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String): Receipt = withTransaction {
     require(items.size in 1..30)
-    withTransaction {
-        items.forEachIndexed { index,row ->
-            require(!row.needsReview && row.ambiguousHour == null && (row.reminder == null || row.time != null && row.date != null))
-            val task = row.asTask(zone,spoken,batch,index)
-            records().save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
-        }
+    val dao = records()
+    val created = mutableListOf<Project>()
+    val taskIds = mutableListOf<String>()
+    val known = dao.projects().first().toMutableList()
+    val aliases = dao.vocabulary().first().filter { it.kind == "alias" }.groupBy { it.project_id }
+    val rows = items.mapIndexed { index,item ->
+        require(!item.needsReview && item.ambiguousHour == null && (item.reminder == null || item.time != null && item.date != null))
+        val id = item.newProject?.let { name ->
+            val key = Persian.key(name)
+            require(key.isNotBlank() && item.project == null && name.length <= 80)
+            val matches = known.filter { p -> Persian.key(p.name) == key || aliases[p.id].orEmpty().any { Persian.key(it.alias) == key } }
+            require(matches.size <= 1)
+            val project = matches.singleOrNull() ?: Project(name = name.trim(),color = known.size % 5).also {
+                dao.saveProject(it,emptyList()); known += it; created += it
+            }
+            project.id
+        } ?: item.project
+        if (id != null) require(known.any { it.id == id && !it.is_archived })
+        val row = item.copy(project = id,newProject = null)
+        val task = row.asTask(zone,spoken,batch,index)
+        dao.save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
+        taskIds += task.id
+        row
+    }
+    Receipt(rows,taskIds,created)
+}
+
+internal suspend fun Store.undoCapture(receipt: Receipt) = withTransaction {
+    val dao = records()
+    receipt.tasks.forEach { dao.trash(it,true) }
+    val remaining = dao.tasksIncludingTrash().first().filter { it.deleted_at == null }
+    for (p in receipt.created) {
+        if (remaining.none { it.project_id == p.id } && dao.sectionsOf(p.id).isEmpty() && dao.project(p.id)?.name == p.name) dao.removeProject(p.id,null)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
-             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit, saved: (List<Suggestion>) -> Unit) {
+internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
+             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit, saved: (Receipt) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
     val vocabulary = remember(projects,aliases,tasks) { ProjectVocabulary.build(projects,aliases,tasks) }
@@ -81,6 +125,21 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
     var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
     val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
+    fun submit() {
+        if (busy || !ready) return
+        val entries = rows.map { it.second }
+        busy = true
+        scope.launch {
+            runCatching { db.saveSuggestions(entries,zone,fromVoice,batch) }
+                .onSuccess { saved(it) }.onFailure { failure = "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."; busy = false }
+        }
+    }
+    LaunchedEffect(speech.completed) {
+        if (speech.completed && !speech.listening) {
+            speech.completed = false
+            if (spoken && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
+        }
+    }
     ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
@@ -117,7 +176,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
             }
             if (rows.isNotEmpty()) {
                 HorizontalDivider(color = colors.outlineVariant)
-                val destinations = rows.mapNotNull { it.second.project }.distinct().size
+                val destinations = rows.mapNotNull { it.second.project ?: it.second.newProject }.distinct().size
                 val summary = if (destinations > 1) "${rows.size} کار در $destinations پروژه" else "${rows.size} کار"
                 Text("$summary • برای ویرایش لمس کنید".faDigits(),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
                 LazyColumn(Modifier.weight(1f,fill = false)) {
@@ -126,7 +185,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                         Row(Modifier.fillMaxWidth().clickable(enabled = !speech.listening && !busy) { editing = i }.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = 3,overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(p?.let { "# ${it.name}" } ?: "ورودی",sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
+                                Text(listOfNotNull(p?.let { "# ${it.name}" } ?: row.newProject?.let { "پروژهٔ جدید: $it" } ?: "ورودی",sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
                                     row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
@@ -160,12 +219,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                 Button(onClick = {
                     if (busy) return@Button
                     if (speech.listening) { speech.finish(); return@Button }
-                    val entries = rows.map { it.second }
-                    busy = true
-                    scope.launch {
-                        runCatching { db.saveSuggestions(entries,zone,fromVoice,batch) }
-                            .onSuccess { saved(entries) }.onFailure { failure = "ذخیره انجام نشد. پروژه و زمان را بررسی کنید."; busy = false }
-                    }
+                    submit()
                 },enabled = !busy && (speech.listening || ready),modifier = Modifier.weight(1f).height(50.dp).testTag("confirmQuick"),shape = RoundedCornerShape(15.dp)) {
                     Text(when { busy -> "در حال ثبت…"; speech.listening -> "پایان گفتار"; rows.size > 1 -> "ثبت ${rows.size} کار".faDigits(); else -> "ثبت کار" },fontWeight = FontWeight.Bold)
                 }
@@ -185,11 +239,15 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
     var hour by remember { mutableStateOf(row.time?.toString()?.faDigits().orEmpty()) }
     val day = SolarDate.parse(date)
     val time = runCatching { LocalTime.parse(Persian.normalize(hour)) }.getOrNull()
-    val valid = row.title.isNotBlank() && (row.repeat == null || day != null) && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
+    val valid = row.title.isNotBlank() && row.newProject?.isBlank() != true && (row.repeat == null || day != null) && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
     AlertDialog(onDismissRequest = close, title = { Text("ویرایش کار") },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Field("عنوان",row.title) { row = row.copy(title = it) }
-            Choice("پروژه",row.project.orEmpty(),mapOf("" to "ورودی") + projects.associate { it.id to it.name }) { row = row.copy(project = it.ifEmpty { null },section = null) }
+            if (row.newProject != null) Field("نام پروژهٔ جدید",row.newProject.orEmpty()) { row = row.copy(newProject = it.take(80)) }
+            val choices = mapOf("" to "ورودی") + projects.associate { it.id to it.name } + if (row.newProject != null) mapOf("new" to "ساخت پروژه") else emptyMap()
+            Choice("پروژه",if (row.newProject != null) "new" else row.project.orEmpty(),choices) {
+                if (it != "new") row = row.copy(project = it.ifEmpty { null },section = null,newProject = null)
+            }
             SectionChoice(sections,row.project,row.section) { row = row.copy(section = it) }
             if (row.detail.isNotBlank()) Text("عبارت اولیه: ${row.detail}",style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {

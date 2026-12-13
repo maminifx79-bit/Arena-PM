@@ -89,4 +89,16 @@ class QuickParserTest {
             assertTrue(rows.all { it.date == today.plusDays(1) && it.time == LocalTime.of(14,30) })
         }
     }
+    @Test fun newAndExistingMixed() {
+        val rows = talk("پروژه آسمان آبی فردا گزارش بفرستم و با سارا تماس بگیرم بعدش پروژه سان فال پوستر رو بررسی کنم")
+        assertEquals(listOf("آسمان آبی","آسمان آبی",null),rows.map { it.newProject })
+        assertEquals("sun",rows.last().project)
+        assertTrue(canAutoFile(rows,emptyList()))
+        assertFalse(canAutoFile(rows, listOf(Task(project_id = "sun",title = rows.last().title))))
+        assertFalse(canAutoFile(talk("پروژه سان فال ساعت نه با سارا تماس بگیرم"),emptyList()))
+        assertFalse(canAutoFile(talk("نان بخرم"),emptyList()))
+        assertEquals("باران",talk("گزارش بفرستم برای پروژه باران").single().newProject)
+        assertEquals("کویر سبز",talk("پروژه کویر سبز، خرید میز").single().newProject)
+        assertTrue(talk("پروژه کویر سبز").isEmpty())
+    }
 }
