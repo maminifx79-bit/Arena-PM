@@ -5,7 +5,6 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
-- `.github/workflows/files-install.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`

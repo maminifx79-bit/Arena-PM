@@ -1,4 +1,4 @@
-name: APK installation compatibility
+name: Offline APK and Android Files installation checks
 on:
   workflow_dispatch:
   push:
@@ -92,7 +92,7 @@ jobs:
         with:
           name: Avaye-Kar
           path: delivery
-      - name: Fetch hash-pinned RC1 for same-emulator comparison
+      - name: Fetch hash-pinned RC1, RC5 and RC6 for compatibility tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -67,6 +67,7 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" verify --print-certs "$apk"
           test "$(stat -c %s "$apk")" -le 60000000
+          python scripts/check_native.py "$apk"
           python scripts/scan_apk.py "$apk"
           sha256sum "$apk" > SHA256SUMS.txt
           cat SHA256SUMS.txt >> "$RUNNER_TEMP/notes.md"

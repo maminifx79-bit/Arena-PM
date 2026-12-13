@@ -25,3 +25,8 @@ install -r "$apk"
 for n in 5 6 7; do adb shell pm path "ir.avayekar.rc$n" | grep -q base.apk; done
 echo '::notice::Local RC5 + RC6 + RC7 installation and streamed same-signature RC7 reinstall succeeded'
 adb uninstall "$pkg"
+if [[ "$api" == 34 ]]; then
+    python scripts/files_install.py
+    python scripts/smoke_voice.py
+    adb uninstall "$pkg"
+fi
