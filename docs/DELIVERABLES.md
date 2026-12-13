@@ -35,3 +35,5 @@
 - `scripts/check_secrets.sh`
 - `scripts/verify_repo_complete.sh`
 - `.github/workflows/ci.yml`
+- `docs/IMPLEMENTATION_PLAN.md`
+- `docs/ARCHITECTURE.md`
