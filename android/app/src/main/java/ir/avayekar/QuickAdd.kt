@@ -94,7 +94,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
                 cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                     Box(Modifier.heightIn(min = 52.dp)) {
-                        if (typed.isEmpty()) Text(if (speech.listening) "مثلاً: فردا ساعت نه صبح برای پروژهٔ کار گزارش بفرستم" else "چه کاری می‌خواهید انجام دهید؟",color = colors.onSurfaceVariant)
+                        if (typed.isEmpty()) Text(if (speech.listening) "مثلاً: پروژه کاری فردا ساعت نه صبح گزارش بفرستم" else "چه کاری می‌خواهید انجام دهید؟",color = colors.onSurfaceVariant)
                         field()
                     }
                 })
@@ -112,12 +112,14 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
             }
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (rows.isEmpty() && !speech.listening) {
-                Text("مثلاً: فردا ساعت ۹ صبح با علی تماس بگیرم و شنبه خرید کنم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
+                Text(if (initial != null) "سکشن: ${sections.find { it.id == initial }?.name.orEmpty()}" else "مثلاً: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
                 if (current != null) Text("# " + projects.find { it.id == current }?.name.orEmpty(),color = colors.primary)
             }
             if (rows.isNotEmpty()) {
                 HorizontalDivider(color = colors.outlineVariant)
-                Text("${rows.size} کار • برای ویرایش لمس کنید".faDigits(),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
+                val destinations = rows.mapNotNull { it.second.project }.distinct().size
+                val summary = if (destinations > 1) "${rows.size} کار در $destinations پروژه" else "${rows.size} کار"
+                Text("$summary • برای ویرایش لمس کنید".faDigits(),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
                 LazyColumn(Modifier.weight(1f,fill = false)) {
                     itemsIndexed(rows,key = { _,pair -> pair.first }) { _,(i,row) ->
                         val p = projects.find { it.id == row.project }
@@ -147,7 +149,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
             }
             if (rows.any { it.second.needsReview }) Text("برای تأیید مقصد، کارت‌های علامت‌دار را لمس کنید.",color = colors.error)
             if (rows.size > 30) Text("حداکثر ۳۰ کار را یکجا وارد کنید.",color = colors.error)
-            if (rows.any { it.second.reminder != null }) {
+            if (!speech.listening && rows.any { it.second.reminder != null }) {
                 Column(Modifier.heightIn(max = 105.dp).verticalScroll(rememberScrollState())) { ReminderAccess() }
             }
             if (failure.isNotEmpty()) Text(failure,color = colors.error)

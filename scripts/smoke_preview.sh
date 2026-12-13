@@ -9,7 +9,7 @@ grep 'TotalTime:' "$RUNNER_TEMP/launch.txt" | sed 's/^/::notice::/'
 for attempt in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
     adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/window.xml"
-    if grep -q 'امروز' "$RUNNER_TEMP/window.xml" && grep -q 'ثبت با صدا' "$RUNNER_TEMP/window.xml" && grep -q 'کار جدید' "$RUNNER_TEMP/window.xml"; then
+    if grep -q 'یادآورها' "$RUNNER_TEMP/window.xml" && grep -q 'امروز' "$RUNNER_TEMP/window.xml" && grep -q 'ثبت با صدا' "$RUNNER_TEMP/window.xml" && grep -q 'کار جدید' "$RUNNER_TEMP/window.xml"; then
         adb shell pidof "$pkg"
         echo '::notice::Persian dashboard and new task action visible on API 34'
         exit 0

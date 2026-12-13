@@ -134,6 +134,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             consumed()
         }
     }
+    val bySection = remember(sections) { sections.associateBy { it.id } }
+    val withReminder = remember(alarms) { alarms.map { it.task_id }.toSet() }
     val mySections = sections.filter { it.project_id == selected }
     val archived = sections.filter { it.archived }.map { it.id }.toSet()
     val active = all.filter { it.deleted_at == null && (it.section_id !in archived || (project != null && showArchive)) }
@@ -153,7 +155,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
         Page.FUTURE -> active.filter { t -> t.due_date?.let { if (calendar) it == focusDay else it > iso } == true }
         Page.INBOX -> active.filter { it.project_id == null }
         Page.PROJECTS -> active.filter { it.project_id == selected }
-        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty() + " " + sections.find { s -> s.id == it.section_id }?.name.orEmpty()).contains(Persian.key(search)) }
+        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty() + " " + bySection[it.section_id]?.name.orEmpty()).contains(Persian.key(search)) }
         Page.TRASH -> all.filter { it.deleted_at != null }
         Page.FINISHED -> active.filter { it.is_completed }.sortedByDescending { it.completed_at }
         Page.ALL -> active
@@ -265,12 +267,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                         val displayLate = page == Page.TODAY && today == day && late.isNotEmpty()
                         if (displayLate) {
                             item { Header("عقب‌افتاده",late.size,true) }
-                            items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],today,false,{ draft = task },{ complete(task) }) }
+                            items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                         }
                         if (project != null) {
                             val loose = list.filter { it.section_id == null }
                             if (loose.isNotEmpty()) item { Header(if (mySections.isEmpty()) "کارها" else "بدون سکشن",loose.size) }
-                            items(loose,key = { it.id }) { task -> TaskLine(task,project,today,false,{ draft = task },{ complete(task) }) }
+                            items(loose,key = { it.id }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                             for (s in mySections.filter { !it.archived || showArchive }) {
                                 val rows = list.filter { it.section_id == s.id }
                                 item(key = "s:${s.id}") {
@@ -278,7 +280,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                                         folded = if (s.id in folded) folded - s.id else folded + s.id
                                     },{ initial = s.id; capture = false },{ sectionDraft = s to it },dao)
                                 }
-                                if (s.id !in folded) items(rows,key = { it.id }) { task -> TaskLine(task,project,today,false,{ draft = task },{ complete(task) }) }
+                                if (s.id !in folded) items(rows,key = { it.id }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                             }
                             if (!project.is_archived) item {
                                 TextButton({ sectionDraft = Section(project_id = project.id,name = "") to false },Modifier.testTag("addSection")) {
@@ -296,7 +298,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                                 }
                                 item { Header(heading, rows.size) }
                                 items(rows,key = { it.id }) { task ->
-                                    TaskLine(task,names[task.project_id],today,page == Page.TRASH,{ if (page != Page.TRASH) draft = task },{
+                                    TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,page == Page.TRASH,{ if (page != Page.TRASH) draft = task },{
                                         if (page == Page.TRASH) scope.launch { dao.trash(task.id,false) } else complete(task)
                                     })
                                 }
@@ -354,7 +356,7 @@ private fun Header(text: String,n: Int,late: Boolean = false) {
 }
 
 @Composable
-private fun TaskLine(task: Task,owner: Project?,today: LocalDate,restore: Boolean,edit: () -> Unit,toggle: () -> Unit) {
+private fun TaskLine(task: Task,owner: Project?,section: String?,alarm: Boolean,today: LocalDate,restore: Boolean,edit: () -> Unit,toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val ink = when (task.priority) { "urgent" -> colors.primary; "high" -> Color(0xFFD48026); "normal" -> Color(0xFF4482CE); else -> colors.outline }
     Row(Modifier.fillMaxWidth().clickable(onClick = edit).heightIn(min = 66.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -365,7 +367,7 @@ private fun TaskLine(task: Task,owner: Project?,today: LocalDate,restore: Boolea
         }
         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
             Text(task.title, textDecoration = if (task.is_completed) TextDecoration.LineThrough else null,color = if (task.is_completed) colors.onSurfaceVariant else colors.onSurface)
-            if (task.description.isNotBlank()) Text(task.description, maxLines = 1,overflow = TextOverflow.Ellipsis,fontSize = 13.sp,color = colors.onSurfaceVariant)
+            if (task.description.isNotBlank() && task.source_type != "voice") Text(task.description, maxLines = 1,overflow = TextOverflow.Ellipsis,fontSize = 13.sp,color = colors.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 task.due_date?.let { date ->
                     val day = LocalDate.parse(date)
@@ -373,9 +375,10 @@ private fun TaskLine(task: Task,owner: Project?,today: LocalDate,restore: Boolea
                     Icon(Icons.Rounded.CalendarToday,null,Modifier.size(13.dp),tint = tint)
                     Text(shortDate(day,today) + (task.due_time?.let { "، ${it.faDigits()}" } ?: ""),color = tint,fontSize = 12.sp)
                 }
+                if (alarm) Icon(Icons.Rounded.NotificationsNone,"دارای یادآور",Modifier.size(15.dp),tint = colors.onSurfaceVariant)
                 if (task.recurrence_rule != null) Icon(Icons.Rounded.Repeat,"تکرارشونده",Modifier.size(15.dp),tint = colors.secondary)
                 Spacer(Modifier.weight(1f))
-                Text(owner?.name ?: "ورودی",Modifier.widthIn(max = 105.dp),overflow = TextOverflow.Ellipsis,maxLines = 1,fontSize = 12.sp,color = colors.onSurfaceVariant)
+                Text(listOfNotNull(owner?.name ?: "ورودی",section).joinToString(" / "),Modifier.widthIn(max = 140.dp),overflow = TextOverflow.Ellipsis,maxLines = 1,fontSize = 12.sp,color = colors.onSurfaceVariant)
                 Icon(if (owner != null) Icons.Rounded.Tag else Icons.Rounded.Inbox,null,Modifier.size(15.dp),tint = if (owner != null) palette[owner.color] else colors.onSurfaceVariant)
             }
         }

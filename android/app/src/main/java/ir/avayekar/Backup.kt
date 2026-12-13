@@ -177,7 +177,7 @@ object Backup {
         val items = rows(db.openHelper.readableDatabase, if (projects) "projects" else "tasks")
         output.bufferedWriter(Charsets.UTF_8).use { out ->
             out.write("\uFEFF")
-            out.write(if (projects) "نام,توضیحات,تاریخ ایجاد,تاریخ شمسی\r\n" else "عنوان,پروژه,وضعیت,اولویت,تاریخ میلادی,تاریخ شمسی,ساعت\r\n")
+            out.write(if (projects) "نام,توضیحات,تاریخ ایجاد,تاریخ شمسی\r\n" else "عنوان,پروژه,سکشن,وضعیت,اولویت,تاریخ میلادی,تاریخ شمسی,ساعت\r\n")
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 if (!item.isNull("deleted_at")) continue
@@ -186,7 +186,7 @@ object Backup {
                     else field("due_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
                 val dates = listOf(date?.toString().orEmpty(),date?.let { SolarDate.from(it).numeric() }.orEmpty())
                 val fields = if (projects) listOf(field("name"),field("description")) + dates else
-                    listOf(field("title"),field("project_id"),field("status"),field("priority")) + dates + field("due_time")
+                    listOf(field("title"),field("project_id"),field("section_id"),field("status"),field("priority")) + dates + field("due_time")
                 out.write(fields.joinToString(",") { quote(it) } + "\r\n")
             }
         }

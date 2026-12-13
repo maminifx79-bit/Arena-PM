@@ -153,6 +153,7 @@ fun ProjectEditor(original: Project, projects: List<Project>, dao: Records, clos
 fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () -> Unit) {
     var t by remember { mutableStateOf(original) }
     val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
+    var defaultOffset by remember { mutableStateOf("") }
     var offsetText by remember { mutableStateOf("") }
     val offsets = offsetText.replace('-', '−').let(Persian::normalize).replace('−','-').split(' ', ',').filter { it.isNotBlank() }
     var repeat by remember { mutableStateOf(original.recurrence_rule.orEmpty()) }
@@ -168,6 +169,7 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
     val timeError = time.isNotBlank() && (day == null || hour == null || time.trim().length != 5)
     LaunchedEffect(original.id) {
         existing = dao.task(original.id) != null
+        defaultOffset = (dao.setting("automatic") ?: "0").toIntOrNull()?.toString().orEmpty()
         children = dao.steps(original.id)
         offsetText = dao.reminders(original.id).mapNotNull { it.offset_minutes }.joinToString(",")
         tags = dao.labels(original.id).joinToString("، ")
@@ -192,11 +194,23 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
         SectionChoice(sections,t.project_id,t.section_id) { t = t.copy(section_id = it) }
         Field("تاریخ شمسی، مانند ۱۴۰۵/۰۹/۲۲", date) { date = it }
         if (dateError) Text("تاریخ شمسی معتبر وارد کنید.", color = MaterialTheme.colorScheme.error)
-        Field("ساعت، مانند ۱۶:۳۰", time) { time = it }
+        Field("ساعت، مانند ۱۶:۳۰", time) {
+            if (time.isBlank() && it.isNotBlank() && offsetText.isBlank()) offsetText = defaultOffset
+            if (it.isBlank()) offsetText = ""
+            time = it
+        }
         if (timeError) Text("تاریخ و ساعت ۲۴ ساعته لازم است.", color = MaterialTheme.colorScheme.error)
-        if (ready) Field("یادآوری به دقیقه، مثلاً ‎-۳۰,۰", offsetText) { offsetText = it }
+        if (ready && hour != null) {
+            val presets = linkedMapOf("" to "خاموش","0" to "سر موعد","-10" to "۱۰ دقیقه قبل","-30" to "نیم ساعت قبل","-60" to "یک ساعت قبل","-1440" to "یک روز قبل","-30,0" to "نیم ساعت قبل و سر موعد")
+            var custom by remember { mutableStateOf(offsetText !in presets) }
+            Choice("یادآور",if (custom) "custom" else offsetText,presets + ("custom" to "زمان‌های دلخواه")) {
+                custom = it == "custom"
+                if (!custom) offsetText = it
+            }
+            if (custom) Field("یادآوری به دقیقه، مثلاً ‎-۳۰,۰", offsetText) { offsetText = it }
+        }
         if (offsetText.isNotBlank()) {
-            Text("عدد منفی یعنی پیش از موعد. برای چند یادآور از ویرگول استفاده کنید. تاریخ و ساعت الزامی است.")
+            if (offsetText.contains(',')) Text("عدد منفی یعنی پیش از موعد. برای چند یادآور از ویرگول استفاده کنید. تاریخ و ساعت الزامی است.")
             ReminderAccess()
         }
         if (day != null) {

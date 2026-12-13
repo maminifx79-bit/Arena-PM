@@ -19,6 +19,25 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
         return words.indices.reversed().map { words.take(it+1).joinToString(" ") }.firstOrNull { Persian.key(it) in keys }
     }
 
+    // Handle destinations spoken after the task when the clause ends with a known name.
+    fun prepare(input: String): String {
+        val normalized = input.replace(Regex("(پروژه|سکشن|بخش|section)[:：] *"),"$1 ")
+            .replace(Regex("(?<![0-9۰-۹])[:：](?![0-9۰-۹])")," ")
+            .replace(Regex("(پروژه|سکشن|بخش|برای|توی|ساعت|به|با) *\\n+"),"$1 ")
+            .replace(Regex("(?i)(?:سکشن های|سکشنِ|سِکشن|سکشن ی|سکشن‌ِ|سکشنه) "),"سکشن ")
+        val suffix = Regex("^(.+?) (?:رو |را )?(?:بذار |بگذار )?((?:(?:برای|توی|تو|در|داخل|واسه) )?(?:پروژه |سکشن |بخش |#|/).+?)(?: بذار| بگذار| ثبت کن| اضافه کن)?$")
+        return normalized.split(Regex("[؛;،,\\n.!؟]+")).joinToString("؛") { chunk ->
+            val text = chunk.trim()
+            val m = suffix.matchEntire(text) ?: return@joinToString text
+            val body = m.groupValues[1]
+            val marker = m.groupValues[2]
+            val last = marker.substringAfterLast("سکشن ").substringAfterLast("بخش ").substringAfterLast("پروژه ").substringAfterLast('/').substringAfterLast('#')
+            val known = Persian.key(last) in projectNames || available.any { Persian.key(last) == Persian.key(it.name) }
+            if (!known || header.containsMatchIn(text) || body.endsWith(" و") || body in listOf("خب","حالا","من","لطفا","بعدش","بریم سراغ")) text
+            else "$marker $body"
+        }
+    }
+
     fun route(input: String): Route {
         var text = input.trim().replace(filler,"")
         while (text.isNotBlank()) {
@@ -29,7 +48,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             val project = kind.startsWith("پروژه") || kind == "#" || h == null
             if (project) {
                 val match = prefix(rest,projectNames.keys)
-                if (h == null && (match == null || (plain == null && match != rest))) break
+                if (h == null && (match == null || (plain == null && match != rest &&
+                        (match in listOf("خرید","کار","خانه","شخصی","کاری") || text != input.trim())))) break
                 val id = match?.let { projectNames[Persian.key(it)]?.distinct()?.singleOrNull() }
                 owner = id
                 locked = true

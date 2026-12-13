@@ -50,7 +50,7 @@ object QuickParser {
     private fun split(input: String): List<String> {
         val parts = mutableListOf<String>()
         val prepared = input.replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
-            .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |/[^0-9]))"),"؛$1")
+            .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |قسمت |/[^0-9]))"),"؛$1")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
@@ -110,7 +110,7 @@ object QuickParser {
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        return split(input).mapNotNull { original ->
+        return split(discourse.prepare(input)).mapNotNull { original ->
             val inline = Regex("^(.+?) (#[^ ]+)(.*)$").matchEntire(original)
             val route = discourse.route(inline?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: original)
             var text = route.text

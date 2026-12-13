@@ -18,6 +18,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/NotificationTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/QuickAddTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
@@ -63,6 +64,7 @@
 - `android/gradlew`
 - `android/gradlew.bat`
 - `android/schemas/ir.avayekar.Store/1.json`
+- `android/schemas/ir.avayekar.Store/2.json`
 - `android/settings.gradle.kts`
 - `backend/.dockerignore`
 - `backend/Dockerfile`

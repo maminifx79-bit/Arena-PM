@@ -1,4 +1,4 @@
-name: Daily 3 Android tests
+name: Daily 3 section and alarm tests
 on:
   workflow_dispatch:
   workflow_call:

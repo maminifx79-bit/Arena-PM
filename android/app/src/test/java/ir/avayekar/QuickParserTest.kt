@@ -70,4 +70,23 @@ class QuickParserTest {
         assertEquals(20,rows.size)
         rows.forEachIndexed { i,row -> assertEquals(if (i%2==0) "art" else "pay",row.section) }
     }
+    @Test fun destinationAfterTitleAndPauseWithinHeader() {
+        val suffix = talk("پوستر رو بذار توی پروژه سان فال سکشن طراحی").single()
+        assertEquals("art",suffix.section)
+        assertEquals("پوستر",suffix.title)
+        val pause = talk("پروژه\nسان فال\nسکشن\nطراحی\nپوستر بفرستم").single()
+        assertEquals("art",pause.section)
+        assertEquals("ارسال پوستر",pause.title)
+        assertEquals("art",talk("پروژه: سان فال، سکشن: طراحی، مرور طرح").single().section)
+    }
+    @Test fun repeatedTitlesAndDatesAcrossManyProjects() {
+        val owners = (1..10).map { Vocabulary("p$it",listOf("تیم $it")) }
+        val groups = owners.map { Section("s${it.id}",it.id,"تحویل") }
+        for (separator in listOf("، "," بعدش ","\n"," و ")) {
+            val input = owners.joinToString(separator) { "پروژه ${it.names.first()} سکشن تحویل فردا ساعت ۱۴:۳۰ گزارش بفرستم" }
+            val rows = QuickParser.parse(input,today,owners,sections = groups)
+            assertEquals(groups.map { it.id },rows.map { it.section })
+            assertTrue(rows.all { it.date == today.plusDays(1) && it.time == LocalTime.of(14,30) })
+        }
+    }
 }
