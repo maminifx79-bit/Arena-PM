@@ -1,0 +1,36 @@
+name: Verify offline install from Android Files
+on:
+  push:
+    branches: [arena/a8999d28-arena-pm]
+    paths: ['.github/workflows/files-install.yml', 'scripts/files_install.py']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49156019996
+          name: Avaye-Kar
+          github-token: ${{ github.token }}
+          path: delivery
+      - run: |
+          echo '1d0f869c296b9533c01e4e97e6e68412bca9cb985f20caf438433bbb6b8396f8  delivery/Avaye-Kar-RC7.apk' | sha256sum -c -
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            python scripts/files_install.py
+            python scripts/smoke_voice.py

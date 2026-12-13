@@ -5,6 +5,7 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
+- `.github/workflows/files-install.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -150,6 +151,7 @@
 - `docs/TEST_REPORT.md`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
+- `scripts/files_install.py`
 - `scripts/gen_json_schema.py`
 - `scripts/install_matrix.sh`
 - `scripts/offline_emulator.sh`
