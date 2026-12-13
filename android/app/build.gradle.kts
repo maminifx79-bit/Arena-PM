@@ -2,11 +2,14 @@ plugins {
     alias(libs.plugins.android.app)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 android {
     namespace = "ir.avayekar"
     compileSdk = 36
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "ir.avayekar"
         minSdk = 28
         targetSdk = 36
@@ -25,6 +28,15 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.icons)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.android.test)
+    androidTestImplementation(libs.compose.test)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material)
     implementation(libs.activity)
@@ -32,3 +44,4 @@ dependencies {
     testImplementation(libs.json)
     testRuntimeOnly(libs.launcher)
 }
+ksp { arg("room.schemaLocation", rootProject.file("schemas").absolutePath) }

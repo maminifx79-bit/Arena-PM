@@ -44,11 +44,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name != 'push' }}
       - name: Build, test and lint with the runner SDK
         working-directory: android
         run: |
           test -d "$ANDROID_HOME"
-          if ! ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain > "$RUNNER_TEMP/build.log" 2>&1; then
+          if ! ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain > "$RUNNER_TEMP/build.log" 2>&1; then
             grep -E '^e: |^> |^Error: |^.*: Error: |^Could not |^Execution failed|^.*[.]gradle[.]kts.*line:' "$RUNNER_TEMP/build.log" | tail -25 | while IFS= read -r line; do
               echo "::error::${line:0:500}"
             done
@@ -59,4 +62,6 @@ jobs:
         if: always()
         with:
           name: android-reports
-          path: android/app/build/reports/
+          path: |
+            android/app/build/reports/
+            android/schemas/

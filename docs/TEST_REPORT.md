@@ -10,3 +10,5 @@
 [CI اول](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49101998711): اسکن، کنترل ۳۵ فایل و کار backend شامل Python 3.12 و ساخت Docker موفق. نصب مجدد SDK در `setup-android` شکست خورد و Gradle در این اجرا شروع نشد. در اجرای بعدی از SDK نصب‌شده روی runner استفاده می‌شود.
 
 اجرای تکمیلی محلی: ۶۴ تست موفق (۶۳ ورودی نرمال‌سازی فارسی و یک سلامت)، همان هشدار. Ruff موفق. اجرای Kotlin به CI واگذار شد؛ این موارد فقط تبدیل نویسه و کلید مقایسه را پوشش می‌دهند و سنجش تشخیص پروژه یا گفتار نیستند.
+
+[CI اصلاح‌شدهٔ زیرساخت](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102069164): اسکن، کامل بودن مرحله، Python 3.12 و Docker، Gradle با lintDebug و assembleDebug موفق. در این commit هنوز تست JVM تعریف نشده بود.
