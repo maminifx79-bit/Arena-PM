@@ -32,6 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Failed at line $LINENO"' ERR
           cd "$RUNNER_TEMP/preview"
           apk=Avaye-Kar-preview.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -42,17 +43,9 @@ jobs:
           }
           verify
           test "$(gh api "repos/$GH_REPO/actions/runs/49106995122" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
-          if gh release view "$TAG" >/dev/null 2>&1; then exit 1; fi
-          cat > notes.md <<'NOTES'
-          برای نصب روی Android 9 یا بالاتر از بخش **Assets** فایل **Avaye-Kar-preview.apk** را دانلود کنید. فایل‌های Source code برای نصب نیستند.
-
-          این پیش‌نمایش امضاشده مستقل از نسخهٔ نهایی نصب می‌شود. مدیریت دستی وظایف و پروژه‌ها آفلاین است. پردازش گفتار به سرور پیکربندی‌شده نیاز دارد. پیش از حذف برنامه برای انتقال داده‌ها پشتیبان بگیرید.
-
-          [گزارش بررسی امضا و نصب روی Android 14](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49106995122) · [راهنمای سرور](https://github.com/maminifx79-bit/Arena-PM/blob/preview-1.0.0/docs/BACKEND_SETUP.md)
-
-          SHA-256: `9f9d08f0fbc6c2a45190a087236a6854187d2323deeeddd647f3b91c97ced5af`
-          NOTES
-          gh release create "$TAG" "$apk" SHA256SUMS.txt --target "$BUILD_SHA" --prerelease --latest=false --title 'آوای کار — پیش‌نمایش 1.0.0' --notes-file notes.md
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
+          test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
+          gh release upload "$TAG" "$apk" SHA256SUMS.txt
           gh release download "$TAG" --dir downloaded -p "$apk" -p SHA256SUMS.txt
           cd downloaded
           verify
