@@ -60,13 +60,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, close: () -> Unit, saved: (List<Suggestion>) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
-    val vocabulary = remember(projects,aliases) {
-        val grouped = aliases.groupBy { it.project_id }
-        projects.map { p ->
-            val keys = grouped[p.id].orEmpty()
-            Vocabulary(p.id, listOf(p.name) + keys.filter { it.kind == "alias" }.map { it.alias },keys.filter { it.kind == "keyword" }.map { it.alias })
-        }
-    }
+    val vocabulary = remember(projects,aliases,tasks) { ProjectVocabulary.build(projects,aliases,tasks) }
     val colors = MaterialTheme.colorScheme
     val batch = rememberSaveable { newId() }
     var input by rememberSaveable { mutableStateOf("") }

@@ -53,12 +53,22 @@ jobs:
         run: |
           test -d "$ANDROID_HOME"
           if ! ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --console=plain > "$RUNNER_TEMP/build.log" 2>&1; then
-            grep -E '^e: |^> |^Error: |^.*: Error: |^Could not |^Execution failed|^.*[.]gradle[.]kts.*line:' "$RUNNER_TEMP/build.log" | tail -25 | while IFS= read -r line; do
+            grep -E '^e: |^> [^T]|^Error: |^.*: Error: |^Could not |^Execution failed|^.*[.]gradle[.]kts.*line:| FAILED$|^FAILURE:|^.*AssertionFailedError'  "$RUNNER_TEMP/build.log" | head -9 | while IFS= read -r line; do
               echo "::error::${line:0:500}"
             done
             tail -60 "$RUNNER_TEMP/build.log"
             exit 1
           fi
+      - name: Report JVM failures
+        if: failure()
+        run: |
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          for path in pathlib.Path('android/app/build/test-results').rglob('TEST-*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  for f in case.iter('failure'):
+                      print('::notice::',case.get('name'), ' '.join((f.text or '').splitlines()[:12])[:1000])
+          PY
       - name: Check exported Room schema
         if: always()
         run: |

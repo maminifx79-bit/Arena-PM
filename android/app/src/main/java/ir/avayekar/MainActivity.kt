@@ -282,7 +282,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
-            projects.filterNot { it.is_archived },aliases,open,{ capture = null }) { saved ->
+            projects.filterNot { it.is_archived },aliases,active,{ capture = null }) { saved ->
             capture = null
             val singleProject = saved.map { it.project }.distinct().singleOrNull()
             if (singleProject != null) { go(Page.PROJECTS); selected = singleProject }

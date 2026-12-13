@@ -1,4 +1,4 @@
-name: Android instrumented tests
+name: Android daily instrumented tests
 on:
   workflow_dispatch:
   workflow_call:

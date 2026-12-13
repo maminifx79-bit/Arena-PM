@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /** A project and its private vocabulary. No titles or project names leave the device. */
-data class Vocabulary(val id: String, val names: List<String>, val keywords: List<String> = emptyList())
+data class Vocabulary(val id: String, val names: List<String>, val keywords: List<String> = emptyList(), val inferred: List<String> = emptyList())
 
 data class Suggestion(
     val title: String,
@@ -46,14 +46,15 @@ object QuickParser {
 
     private fun split(input: String): List<String> {
         val parts = mutableListOf<String>()
-        val prepared = input.replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
+        val prepared = input.replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
+            .replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
             val phrase = Persian.normalize(chunk).trim().removePrefix("و ")
             if (phrase.isBlank()) continue
             var current = ""
             for (word in phrase.split(" و ")) {
                 val tail = word.trim()
-                val metadata = offset.containsMatchIn(tail) || remind.containsMatchIn(tail) || tail.startsWith("اولویت ") ||
+                val metadata = offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
                     tail.startsWith("ساعت ") || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
                 if (current.isNotBlank() && !metadata && (verb.containsMatchIn(current) || newStart.containsMatchIn(tail))) {
                     parts += current
@@ -87,7 +88,12 @@ object QuickParser {
                 Hit(p.id,best,true,if (marked) 1000 else 500)
             } else {
                 val keys = p.keywords.mapNotNull { spans[Persian.key(it)] }.distinct()
-                if (keys.isEmpty()) null else Hit(p.id,"",false,keys.size.coerceAtMost(100))
+                val inferred = p.inferred.mapNotNull { spans[Persian.key(it)] }.distinct()
+                when {
+                    keys.isNotEmpty() -> Hit(p.id,"",false,100 + keys.size.coerceAtMost(100))
+                    inferred.isNotEmpty() -> Hit(p.id,"",false,inferred.size.coerceAtMost(50))
+                    else -> null
+                }
             }
         }.sortedWith(compareByDescending<Hit> { it.score }.thenByDescending { it.text.length })
     }
@@ -104,7 +110,8 @@ object QuickParser {
             val unknown = (text.contains("پروژه ") || text.contains('#')) && best?.explicit != true
             val owner = when {
                 tied || unknown -> null
-                else -> best?.id ?: inherited ?: currentProject
+                best?.explicit == true -> best.id
+                else -> inherited ?: currentProject ?: best?.id
             }
             if (unknown || tied) { inherited = null; warnings += "پروژه را انتخاب کنید" }
             if (!tied && best?.explicit == true) {
@@ -174,11 +181,11 @@ object QuickParser {
                 else -> "FREQ=WEEKLY;" + (if (freq.startsWith("دو هفته")) "INTERVAL=2;" else "") + "BYDAY=${Recurrence.weekday(day ?: today)}"
             }
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
-            val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("که ")
+            val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.isEmpty() && original.isBlank()) return@mapNotNull null
             Suggestion(title.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
-                warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner != null) "پیشنهاد براساس کلیدواژه" else null)
+                warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null)
         }
     }
 }

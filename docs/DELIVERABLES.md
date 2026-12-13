@@ -16,6 +16,7 @@
 - `android/app/proguard-rules.pro`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ProjectUiTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/QuickAddTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/assets/fonts/OFL.txt`
@@ -30,6 +31,7 @@
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
+- `android/app/src/main/java/ir/avayekar/ProjectVocabulary.kt`
 - `android/app/src/main/java/ir/avayekar/QuickAdd.kt`
 - `android/app/src/main/java/ir/avayekar/QuickParser.kt`
 - `android/app/src/main/java/ir/avayekar/Records.kt`
