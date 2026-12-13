@@ -16,6 +16,7 @@
 - `android/app/proguard-rules.pro`
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NoteUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotesTest.kt`
@@ -37,6 +38,7 @@
 - `android/app/src/main/java/ir/avayekar/Dictation.kt`
 - `android/app/src/main/java/ir/avayekar/Discourse.kt`
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
+- `android/app/src/main/java/ir/avayekar/LocalCommand.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
 - `android/app/src/main/java/ir/avayekar/NoteAlerts.kt`
 - `android/app/src/main/java/ir/avayekar/NoteSpace.kt`
@@ -59,6 +61,7 @@
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
+- `android/app/src/test/java/ir/avayekar/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
 - `android/app/src/test/java/ir/avayekar/QuickParserTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`

@@ -121,7 +121,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val typed = listOf(input,speech.partial).filter { it.isNotBlank() }.joinToString("\n")
     val focus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
-    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial) {
+    val command = remember(typed,today) { LocalCommand.parse(typed,today) }
+    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial,today) {
+        if (command != null) return@remember emptyList<Suggestion>()
         QuickParser.parse(typed,today,vocabulary,current,defaultDay,sections,initial,prefs["compact"] != "false").map { row ->
             val auto = (prefs["automatic"] ?: "0").toIntOrNull()
             if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
@@ -182,7 +184,39 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text("بخشی از صدا نامطمئن بود؛ پیش از ثبت متن را بررسی کنید.",color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
-            if (rows.isEmpty() && !speech.listening) {
+            if (command != null && !speech.listening) {
+                val targets = command.matches(tasks)
+                val date = command.date?.let { SolarDate.from(it).display() }
+                val label = when (command.intent) {
+                    "query_tasks" -> "کارهای $date"
+                    "complete_task" -> "برای تکمیل، کار را انتخاب کنید"
+                    "update_task" -> "تغییر موعد به $date؛ کار را انتخاب کنید"
+                    else -> "نام پروژه یا روز دقیق را در متن مشخص کنید."
+                }
+                Text(label,color = colors.primary)
+                if (targets.isEmpty() && command.intent != "needs_clarification") Text("کار بازی پیدا نشد.")
+                LazyColumn(Modifier.weight(1f,fill = false)) {
+                    itemsIndexed(targets,key = { _,task -> task.id }) { _,task ->
+                        ListItem(headlineContent = { Text(task.title) },supportingContent = {
+                            Text(listOfNotNull(projects.find { it.id == task.project_id }?.name ?: "ورودی",
+                                task.due_date?.let { SolarDate.from(LocalDate.parse(it)).display() },task.due_time?.faDigits()).joinToString(" · "))
+                        },trailingContent = {
+                            if (command.intent != "query_tasks") TextButton({
+                                if (!busy) {
+                                    busy = true
+                                    scope.launch {
+                                        runCatching { db.confirmCommand(command,task) }.onSuccess { close() }
+                                            .onFailure { busy = false; failure = "کار تغییر کرده یا این موعد قابل ثبت نیست." }
+                                    }
+                                }
+                            },enabled = !busy,modifier = Modifier.testTag("confirmCommand")) {
+                                Text(if (command.intent == "complete_task") "تکمیل" else "تغییر موعد")
+                            }
+                        })
+                    }
+                }
+            }
+            if (command == null && rows.isEmpty() && !speech.listening) {
                 Text(if (initial != null) "سکشن: ${sections.find { it.id == initial }?.name.orEmpty()}" else "مثلاً: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
                 if (current != null) Text("# " + projects.find { it.id == current }?.name.orEmpty(),color = colors.primary)
             }
@@ -228,7 +262,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 FilledTonalIconButton(onClick = { if (speech.listening) speech.finish() else speech.start() },enabled = !busy,modifier = Modifier.size(52.dp)) {
                     Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,if (speech.listening) "پایان گفتار" else "گفتار فارسی")
                 }
-                Button(onClick = {
+                if (command != null && !speech.listening) TextButton(close,enabled = !busy) { Text("بستن") }
+                else Button(onClick = {
                     if (busy) return@Button
                     if (speech.listening) { speech.finish(); return@Button }
                     submit()

@@ -118,6 +118,7 @@ object QuickParser {
             var text = route.text
             if (text.isBlank() || text in listOf("خب","خوب","بدون","حالا","بریم سراغ","بعدش","و")) return@mapNotNull null
             val warnings = mutableListOf<String>()
+            if (text.contains("بعدا") || text.contains("باهاش")) warnings += "زمان یا مخاطب را بررسی کنید"
             val hits = if (route.pinned) emptyList() else projectHits(text,projects)
             val best = hits.firstOrNull()
             val tied = best != null && hits.drop(1).any { it.score == best.score && !(it.text.isNotEmpty() && best.text != it.text && best.text.contains(it.text)) }

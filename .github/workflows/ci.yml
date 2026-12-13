@@ -59,13 +59,17 @@ jobs:
             tail -60 "$RUNNER_TEMP/build.log"
             exit 1
           fi
-      - name: Report JVM failures
-        if: failure()
+      - name: Report JVM results and local parser metrics
+        if: always()
         run: |
           python - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           for path in pathlib.Path('android/app/build/test-results').rglob('TEST-*.xml'):
-              for case in ET.parse(path).iter('testcase'):
+              root = ET.parse(path).getroot()
+              for output in root.iter('system-out'):
+                  for line in (output.text or '').splitlines():
+                      if line.startswith('GOLDEN '): print('::notice::' + line)
+              for case in root.iter('testcase'):
                   for f in case.iter('failure'):
                       print('::notice::',case.get('name'), ' '.join((f.text or '').splitlines()[:12])[:1000])
           PY
