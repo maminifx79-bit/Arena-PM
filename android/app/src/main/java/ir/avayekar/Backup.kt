@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 object Backup {
     private const val MAX = 50 * 1024 * 1024
-    private val tables = listOf("projects", "project_aliases", "sections", "tasks", "subtasks", "reminders", "tags", "task_tags", "task_history")
+    private val tables = listOf("projects", "project_aliases", "sections", "tasks", "subtasks", "reminders", "tags", "task_tags", "task_history", "notebooks", "notes")
     private fun rows(sql: SupportSQLiteDatabase, table: String): JSONArray {
         require(table in tables)
         return sql.query("SELECT * FROM `$table`").use { cursor ->
@@ -53,7 +53,7 @@ object Backup {
             }
             root
         }.toString().toByteArray()
-        val manifest = JSONObject().put("format_version",2).put("app_version","1.0.0")
+        val manifest = JSONObject().put("format_version",3).put("app_version","1.0.0")
             .put("created_at", Instant.now().toString()).put("timezone","Asia/Tehran").put("counts",counts)
             .put("checksums",JSONObject().put("data.json",data.sha256())).toString().toByteArray()
         require(data.size + manifest.size <= MAX)
@@ -86,7 +86,8 @@ object Backup {
         val manifest = JSONObject(String(entries.getValue("manifest.json"), Charsets.UTF_8))
         val bytes = entries.getValue("data.json")
         val legacy = manifest.getInt("format_version") == 1
-        require(legacy || manifest.getInt("format_version") == 2)
+        require(manifest.getInt("format_version") in 1..3)
+
         require(manifest.getJSONObject("checksums").getString("data.json") == bytes.sha256())
         val data = JSONObject(String(bytes,Charsets.UTF_8))
         if (legacy) {
@@ -94,6 +95,10 @@ object Backup {
             manifest.getJSONObject("counts").put("sections",0)
             val tasks = data.getJSONArray("tasks")
             for (i in 0 until tasks.length()) tasks.getJSONObject(i).put("section_id",JSONObject.NULL)
+        }
+        if (manifest.getInt("format_version") < 3) for (name in listOf("notebooks","notes")) {
+            data.put(name,JSONArray())
+            manifest.getJSONObject("counts").put(name,0)
         }
         require(data.length() == tables.size)
         for (table in tables) {
@@ -103,6 +108,8 @@ object Backup {
                 val row = items.getJSONObject(index)
                 when (table) {
                     "projects" -> require(row.getString("name").isNotBlank() && row.getInt("color") in 0..4)
+                    "notebooks" -> require(row.getString("name").isNotBlank())
+                    "notes" -> require(row.getString("body").length <= 250000 && row.getString("title").length <= 200)
                     "sections" -> require(row.getString("name").isNotBlank())
                     "tasks" -> {
                         require(row.getString("title").isNotBlank())

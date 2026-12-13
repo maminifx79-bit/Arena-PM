@@ -17,7 +17,7 @@ class SectionsTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     @Test fun migrateExistingV1Database() = runBlocking {
         val name = "migration-${newId()}.db"
-        val db = Room.databaseBuilder(ctx,Store::class.java,name).addMigrations(migrateSections).build()
+        val db = Room.databaseBuilder(ctx,Store::class.java,name).addMigrations(migrateSections,migrateNotes).build()
         try {
             val json = InstrumentationRegistry.getInstrumentation().context.assets.open("ir.avayekar.Store/1.json").bufferedReader().use { it.readText() }
             val entities = JSONObject(json).getJSONObject("database").getJSONArray("entities")

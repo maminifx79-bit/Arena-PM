@@ -35,7 +35,7 @@ object StorageModule {
     @Provides @Singleton
     fun store(@ApplicationContext context: Context): Store =
         Room.databaseBuilder(context, Store::class.java, "avaye.db")
-            .addMigrations(migrateSections)
+            .addMigrations(migrateSections,migrateNotes)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     // Seed only on first creation; deleting or restoring never reintroduces these.
@@ -162,10 +162,11 @@ data class History(
 data class Setting(@PrimaryKey val key: String, val value: String, val updated_at: Long = System.currentTimeMillis())
 
 @Database(entities = [Project::class, Alias::class, Section::class, Task::class, Subtask::class, Reminder::class, Tag::class,
-    TaskTag::class, VoiceRequest::class, Segment::class, Extraction::class, History::class, Setting::class],
-    version = 2, exportSchema = true)
+    TaskTag::class, VoiceRequest::class, Segment::class, Extraction::class, History::class, Setting::class, Notebook::class, Note::class],
+    version = 3, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun records(): Records
+    abstract fun notes(): Notes
     abstract fun voice(): VoiceDao
 }
 

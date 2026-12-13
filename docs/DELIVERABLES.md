@@ -35,6 +35,7 @@
 - `android/app/src/main/java/ir/avayekar/Discourse.kt`
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
+- `android/app/src/main/java/ir/avayekar/Notes.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
 - `android/app/src/main/java/ir/avayekar/ProjectVocabulary.kt`
 - `android/app/src/main/java/ir/avayekar/QuickAdd.kt`

@@ -55,7 +55,7 @@ fun BackupPanel(close: () -> Unit) {
     }
     AlertDialog(onDismissRequest = { if (!busy) close() },title = { Text("پشتیبان‌گیری و خروجی") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("پشتیبان شامل پروژه‌ها، سکشن‌ها، کارها، زیرکارها، برچسب‌ها و یادآورهاست. تنظیمات شخصی منتقل نمی‌شوند. فایل رمزگذاری نشده است؛ آن را در محل امن نگه دارید.")
+            Text("پشتیبان شامل یادداشت‌ها و پروژه‌هایشان، پروژه‌ها، سکشن‌ها، کارها، زیرکارها، برچسب‌ها و یادآورهاست. تنظیمات شخصی منتقل نمی‌شوند. فایل رمزگذاری نشده است؛ آن را در محل امن نگه دارید.")
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if (pending == null) {
                 Button({ kind = "backup"; save.launch("avaye-${LocalDate.now()}.avayekar") }) { Text("تهیهٔ پشتیبان") }
@@ -63,7 +63,7 @@ fun BackupPanel(close: () -> Unit) {
                 TextButton({ kind = "tasks"; save.launch("tasks.csv") }) { Text("خروجی CSV کارها") }
                 TextButton({ kind = "projects"; save.launch("projects.csv") }) { Text("خروجی CSV پروژه‌ها") }
             } else pending?.let { data ->
-                Text("${data.getJSONArray("projects").length()} پروژه، ${data.getJSONArray("sections").length()} سکشن و ${data.getJSONArray("tasks").length()} کار".faDigits())
+                Text("${data.getJSONArray("projects").length()} پروژه، ${data.getJSONArray("sections").length()} سکشن و ${data.getJSONArray("tasks").length()} کار و ${data.getJSONArray("notes").length()} یادداشت".faDigits())
                 if (!replacing) {
                     Button({ run { Backup.restore(ctx,db,data,false); null } }) { Text("ادغام با داده‌های کنونی") }
                     TextButton({ replacing = true }) { Text("جایگزینی کامل") }
