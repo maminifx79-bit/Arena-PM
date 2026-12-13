@@ -1,4 +1,4 @@
-name: Android offline alarm recovery and voice checks
+name: Android alarm recovery, multi-reminder and offline voice tests
 on:
   workflow_dispatch:
   workflow_call:

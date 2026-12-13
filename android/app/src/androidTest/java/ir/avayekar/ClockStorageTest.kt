@@ -31,6 +31,20 @@ class ClockStorageTest {
         assertEquals(listOf("تماس با علی","تماس با سارا"),receipt.tasks.map { dao.task(it)?.title })
     }
 
+    @Test fun multipleSpokenRemindersSurviveStorageAndPreview() = databaseTest { db ->
+        val zone = ZoneId.of("Asia/Tehran")
+        val today = LocalDate.of(2026,12,13)
+        val text = "فردا ساعت هشت صبح جلسه دارم و یک ساعت قبل و ده دقیقه قبل و سر موعد یادم بنداز"
+        val rows = QuickParser.parse(SpeechText.clean(text,true),today,emptyList())
+        val preview = rows.single().reminderPreview(zone)!!
+        assertTrue(preview.contains("۰۷:۰۰") && preview.contains("۰۷:۵۰") && preview.contains("سر موعد"))
+        val id = db.saveSuggestions(rows,zone,true,newId()).tasks.single()
+        val due = today.plusDays(1).atTime(8,0).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(listOf(due-3600000L,due-600000L,due),db.records().reminders(id).map { it.reminder_at_utc }.sorted())
+        assertTrue(rows.single().hasPastAlert(zone,due-3599999L))
+        assertFalse(rows.single().hasPastAlert(zone,due-3600001L))
+    }
+
     @Test fun changingZoneAndAddingAlarmDoNotResetSnooze() = databaseTest { db ->
         val dao = db.records()
         val date = LocalDate.of(2027,2,10)

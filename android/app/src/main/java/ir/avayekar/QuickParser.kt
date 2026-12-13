@@ -23,7 +23,10 @@ data class Suggestion(
     val needsReview: Boolean = false,
     val newProject: String? = null,
     val namedProject: Boolean = false,
-)
+    val extraReminders: List<Int> = emptyList(),
+) {
+    val offsets get() = reminder?.let { (listOf(it) + extraReminders).distinct() }.orEmpty()
+}
 
 object QuickParser {
     private fun number(text: String) = SpokenClock.number(text)
@@ -33,8 +36,8 @@ object QuickParser {
     private val datePattern = Regex("(?<!\\S)$relative(?!\\S)")
     private val namedMonth = Regex("(?<!\\S)($num|اول) (${SolarDate.months.joinToString("|")})(?: (1[34][0-9]{2}))?(?!\\S)")
     private val clock = SpokenClock.clock
-    private val offset = Regex("(?<!\\S)(?:از )?(نیم|ربع|$num) ?(ساعت|دقیقه) (?:قبل|زودتر)(?:ش)?(?: هم)?(?: (?:بهم )?(?:یادم بنداز|یادآوری کن|یاد اوری کن|یادآور بذار|خبرم کن))?")
-    private val remind = Regex("(?:بهم )?(?:یادم (?:بنداز|بندازی|بندازه)|یادآوری کن|یادآور (?:بذار|بگذار)|یاد آوری کن)(?: که)?")
+    private val offset = SpokenAlert.offset
+    private val remind = SpokenAlert.remind
     private val repeatPattern = Regex("(?<!\\S)هر (دو هفته(?: یک بار)?|روز|هفته|ماه|سال|$weekdays)(?!\\S)")
     private val priorityTerms = linkedMapOf(
         "urgent" to "(?:خیلی )?فوری(?:ه| است)?|ضروری(?:ه)?|اولویت اول|p1",
@@ -155,17 +158,12 @@ object QuickParser {
             text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
             val priority = priorityTerms.entries.firstOrNull { it.value.containsMatchIn(text) }
             if (priority != null) text = text.replace(priority.value," ")
-            val delta = offset.find(text)
-            val minutes = if (delta != null) {
-                text = text.replace(delta.value," ")
-                val amount = delta.groupValues[1]
-                -when (amount) {
-                    "نیم" -> 30
-                    "ربع" -> 15
-                    else -> (number(amount) ?: 0) * if (delta.groupValues[2] == "ساعت") 60 else 1
-                }
-            } else if (remind.containsMatchIn(text)) 0 else null
+            val leads = offset.findAll(text).map { SpokenAlert.minutes(it) }.distinct().toMutableList()
+            text = text.replace(offset," ")
+            if ((leads.isEmpty() && remind.containsMatchIn(text)) || SpokenAlert.atDue.containsMatchIn(text)) leads.add(0)
+            val minutes = leads.firstOrNull()
             text = text.replace(remind," ").replace(Regex("\\s+")," ").trim()
+                .replace(Regex("(?: و)+$"),"")
             val pattern = repeatPattern.find(text)
             val freq = pattern?.groupValues?.get(1)
             if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")
@@ -233,7 +231,7 @@ object QuickParser {
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (linked || compact && summary != source) source else "",tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank())
+                route.section,if (linked || compact && summary != source) source else "",tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1))
         }
     }
 }

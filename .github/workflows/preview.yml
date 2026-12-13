@@ -1,4 +1,4 @@
-name: Installable offline reminder preview
+name: Installable offline multi-reminder preview
 on:
   workflow_dispatch:
   push:

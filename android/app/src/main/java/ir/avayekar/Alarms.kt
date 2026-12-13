@@ -58,12 +58,13 @@ class AlarmReceiver : BroadcastReceiver() {
                     val db = context.db()
                     // Re-read in the same transaction as the mutation. Old buttons must not
                     // complete an edited, deleted, rescheduled or already snoozed task.
-                    db.withTransaction {
+                    db.withTransaction<Unit> {
                         val dao = db.records()
                         val row = dao.activeReminders().find { it.id == id && it.reminder_at_utc == at } ?: return@withTransaction
                         when (intent.action) {
                             "complete" -> dao.setCompleted(row.task_id,true)
                             "snooze" -> if (minutes in 1..1440) dao.snooze(id,at,System.currentTimeMillis()+minutes*60000L)
+                            else -> Unit
                         }
                     }
                 }

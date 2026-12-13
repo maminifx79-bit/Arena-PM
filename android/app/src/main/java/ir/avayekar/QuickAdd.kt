@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.first
 
 /** Match Room's instant-based offset, including midnight and daylight-saving transitions. */
 internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
+    if (extraReminders.isNotEmpty()) return offsets.joinToString("  ·  ") {
+        copy(reminder = it,extraReminders = emptyList()).reminderPreview(zone).orEmpty()
+    }
     val offset = reminder ?: return null
     if (offset == 0) return "یادآور سر موعد"
     if (time == null || date == null || ambiguousHour != null) return "${-offset} دقیقه قبل".faDigits()
@@ -47,6 +50,12 @@ internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
         else -> SolarDate.from(alert.toLocalDate()).display() + "، "
     }
     return "یادآور $day${alert.toLocalTime().withSecond(0).withNano(0)}".faDigits()
+}
+
+internal fun Suggestion.hasPastAlert(zone: ZoneId,now: Long = System.currentTimeMillis()): Boolean {
+    if (date == null || time == null || ambiguousHour != null) return false
+    val due = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    return offsets.any { due + it * 60000L <= now }
 }
 
 private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, index: Int): Task {
@@ -65,7 +74,7 @@ internal fun Suggestion.joinWith(next: Suggestion): Suggestion? {
     if (project != next.project || section != next.section || newProject != next.newProject ||
         listOf(this,next).any { it.needsReview || it.ambiguousHour != null || it.note.isNotBlank() }) return null
     if (date != next.date && next.date != null || time != next.time && next.time != null ||
-        reminder != next.reminder && next.reminder != null || repeat != next.repeat && next.repeat != null ||
+        offsets.toSet() != next.offsets.toSet() && next.reminder != null || repeat != next.repeat && next.repeat != null ||
         priority != next.priority && next.priority != "none" && priority != "none") return null
     return copy(title = "$title و ${next.title}",
         detail = detail.ifBlank { title } + " و " + next.detail.ifBlank { next.title },
@@ -119,7 +128,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         val row = item.copy(project = id,newProject = null)
         val task = row.asTask(zone,spoken,batch,index)
         if (automatic) require(openKeys.add(Triple(task.project_id,task.due_date,Persian.key(task.title))))
-        dao.save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
+        dao.save(task,emptyList(),row.tags,row.offsets)
         taskIds += task.id
         row
     }
@@ -211,7 +220,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     LaunchedEffect(speech.completed) {
         if (speech.completed && !speech.listening) {
             speech.completed = false
-            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit(automatic = true)
+            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && canAutoFile(parsed,tasks)) submit(automatic = true)
         }
     }
     ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -315,6 +324,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
                                     row.reminderPreview(zone),row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
+                                if (row.hasPastAlert(zone)) Text("زمان یکی از هشدارها گذشته است؛ برای دریافت آن، زمان را تغییر دهید.",color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.note.isNotEmpty()) Text(row.note,color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.ambiguousHour != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for (h in listOf(row.ambiguousHour%12,row.ambiguousHour%12+12)) {
@@ -390,7 +400,12 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
             Choice("تکرار",row.repeat.orEmpty(),repeats) { row = row.copy(repeat = it.ifEmpty { null }) }
             val options = linkedMapOf("" to "ندارد","0" to "سر موعد","-10" to "۱۰ دقیقه قبل","-30" to "نیم ساعت قبل","-60" to "یک ساعت قبل")
             row.reminder?.let { options.putIfAbsent(it.toString(),"${-it} دقیقه قبل".faDigits()) }
-            Choice("یادآور",row.reminder?.toString().orEmpty(),options) { row = row.copy(reminder = it.toIntOrNull()) }
+            if (row.extraReminders.isNotEmpty()) options["multiple"] = row.offsets.joinToString(" و ") {
+                if (it == 0) "سر موعد" else "${-it} دقیقه قبل".faDigits()
+            }
+            Choice("یادآور",if (row.extraReminders.isNotEmpty()) "multiple" else row.reminder?.toString().orEmpty(),options) {
+                if (it != "multiple") row = row.copy(reminder = it.toIntOrNull(),extraReminders = emptyList())
+            }
             if (!valid) Text("عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد.")
         }
     },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text("تأیید") } },

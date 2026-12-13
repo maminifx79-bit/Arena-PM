@@ -84,5 +84,4 @@ internal suspend fun Context.refreshAlerts() = queueLock.withLock {
         edit.commit()
     }
     armNext(next)
-    Unit
 }

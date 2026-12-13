@@ -9,6 +9,21 @@ import org.junit.Test
 
 class NoteUiTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @Test fun openNoteFromCombinedReminderCenter() {
+        val dao = rule.activity.store.notes()
+        val item = Note(title = "بررسی یادآور مشترک",remind = System.currentTimeMillis()+120000)
+        runBlocking { dao.save(item) }
+        try {
+            rule.onNodeWithContentDescription("یادآورها").performClick()
+            rule.waitUntil(7000) { rule.onAllNodesWithText(item.title,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(item.title,useUnmergedTree=true).performClick()
+            rule.waitUntil(7000) { rule.onAllNodesWithTag("noteTitle").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("noteTitle").assertTextContains(item.title)
+            rule.onNodeWithTag("saveNote").performClick()
+            rule.waitUntil(7000) { rule.onAllNodesWithTag("noteTitle").fetchSemanticsNodes().isEmpty() }
+        } finally { runBlocking { dao.remove(item.id) } }
+    }
+
     @Test fun independentProjectAndAutosave() {
         val dao = rule.activity.store.notes()
         rule.onNodeWithText("یادداشت").performClick()

@@ -18,14 +18,13 @@ internal object SpokenClock {
     private val period = Regex(" $periods$")
     private val timedAction = Regex("^$expression (?=\\S)")
     private val quarterTo = Regex("(?<!\\S)(?:ساعت )?(?:(?:یک|یه) )?ربع به ($num)(?: ($periods))?(?!\\S)")
-    private val duration = Regex("(?<!\\S)$num (?:دقیقه|ساعت) (?:قبل|زودتر)")
     private val conjunction = Regex(" و ")
 
     /** Do not split a time or reminder at the conjunction inside a compound number. */
     fun clauses(text: String): List<String> {
         if (" و " !in text) return listOf(text)
         val internal = hashSetOf<Int>()
-        for (pattern in listOf(clock,duration)) for (span in pattern.findAll(text)) {
+        for (pattern in listOf(clock,SpokenAlert.offset)) for (span in pattern.findAll(text)) {
             if (pattern === clock && !span.value.startsWith("ساعت ") && span.groupValues[4].isEmpty() && span.groupValues[5].isEmpty()) continue
             for (join in conjunction.findAll(span.value)) internal += span.range.first + join.range.first
         }

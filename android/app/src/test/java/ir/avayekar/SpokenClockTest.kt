@@ -10,6 +10,33 @@ class SpokenClockTest {
     private val projects = listOf(Vocabulary("office",listOf("کاری")),Vocabulary("house",listOf("خانه")))
     private fun parse(text: String) = QuickParser.parse(SpeechText.clean(text,true),today,projects)
 
+    @Test fun explicitAlertsRemainAttachedToOneTask() {
+        val cases = mapOf("یک ساعت و نیم قبل یادم بنداز" to -90,"یک ساعت و ربع قبل بهم یادآوری کن" to -75,
+            "یک روز قبل یادم بنداز" to -1440,"سر موعد یادم بنداز" to 0,"سر ساعت بهم یادآوری کن" to 0,
+            "سی دقیقه زودتر بهم خبر بده" to -30,"پنج دقیقه قبل به من یادآوری کن" to -5)
+        for ((phrase,minutes) in cases) {
+            val row = parse("فردا ساعت هشت صبح جلسه دارم و $phrase").single()
+            assertEquals(listOf(minutes),row.offsets,phrase)
+            assertEquals("جلسه دارم",row.title,phrase)
+        }
+        val row = parse("فردا ساعت هشت صبح جلسه دارم و یک ساعت قبل و ده دقیقه قبل و سر موعد یادم بنداز").single()
+        assertEquals(listOf(-60,-10,0),row.offsets)
+        assertEquals("جلسه دارم",row.title)
+        assertNull(parse("فردا ساعت نه صبح به علی خبر بده").single().reminder)
+        assertNull(parse("یک ساعت قبل از سفر پاسپورت رو بردارم").single().reminder)
+        println("GOLDEN reminder phrases 7/7 and three distinct alerts on one task")
+    }
+
+    @Test fun nestedTopicKeepsTheActualReminder() {
+        val row = parse("پروژه کاری فردا ساعت نه و نیم صبح با علی تماس بگیرم و نیم ساعت قبل یادم بنداز که درباره پروژه خانه شنبه ساعت هشت صحبت کنم").single()
+        assertTrue(row.title.contains("درباره پروژه خانه شنبه ساعت هشت"))
+        assertEquals("office",row.project)
+        assertEquals(today.plusDays(1),row.date)
+        assertEquals("09:30",row.time.toString())
+        assertEquals(-30,row.reminder)
+        assertEquals(2,parse("فردا ساعت نه صبح به سارا زنگ بزنم و یادم بنداز که نان بخرم").size)
+    }
+
     @Test fun correctedTimeWinsEvenAcrossRecognitionBreaks() {
         val cases = mapOf("ساعت نه صبح نه ساعت ده صبح" to "10:00", "ساعت نه نه ده صبح" to "10:00",
             "ساعت چهار عصر، نه ببخشید، پنج" to "17:00", "ساعت ۱۴:۳۰ نه ببخشید ۱۵:۴۵" to "15:45",

@@ -67,6 +67,7 @@
 - `android/app/src/main/java/ir/avayekar/Sections.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
 - `android/app/src/main/java/ir/avayekar/SpeechText.kt`
+- `android/app/src/main/java/ir/avayekar/SpokenAlert.kt`
 - `android/app/src/main/java/ir/avayekar/SpokenClock.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
 - `android/app/src/main/java/ir/avayekar/TaskIndex.kt`

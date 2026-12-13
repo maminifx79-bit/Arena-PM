@@ -57,6 +57,7 @@ internal class Communication(input: String, private val destinations: Set<String
     }
 
     private fun belongs(part: String, continuing: Boolean, complete: Boolean): Boolean {
+        if (SpokenAlert.remind.matches(part) || SpokenAlert.offset.matches(part)) return false
         if (part.isEmpty() || metadata.containsMatchIn(part) || destination.containsMatchIn(part)) return false
         if (part.startsWith("برای ") || part.startsWith("واسه ")) {
             val words = part.substringAfter(' ').split(' ',limit=7)
@@ -87,9 +88,14 @@ internal class Communication(input: String, private val destinations: Set<String
             val limit = boundary?.range?.first ?: text.length
             var end = start
             var complete = false
+            var reminder: MatchResult? = null
             while (end < limit) {
                 val join = delimiter.matchAt(text,end)
-                val from = join?.range?.last?.plus(1) ?: end
+                val afterJoin = join?.range?.last?.plus(1) ?: end
+                // «تماس بگیرم و یادم بنداز که درباره ...» is a single contact.
+                // Move just the instruction outside the protected purpose; never a second errand.
+                val instruction = if (reminder == null) SpokenAlert.topic.matchAt(text,afterJoin) else null
+                val from = instruction?.range?.last?.plus(1) ?: afterJoin
                 val until = minOf(limit,delimiter.find(text,from)?.range?.first ?: limit)
                 if (until <= from) break
                 val chunk = text.substring(from,until)
@@ -99,13 +105,17 @@ internal class Communication(input: String, private val destinations: Set<String
                 val part = Persian.normalize(chunk.take(stop))
                 val postposed = end == start && join == null && recipient.matches(part)
                 if (!postposed && !belongs(part,end != start,complete)) break
+                if (instruction != null) reminder = instruction
                 complete = finished.containsMatchIn(part)
                 end = from + stop
                 if (stop < chunk.length) break
             }
             if (end == start) continue
             result.append(text,cursor,start).append(prefix).append(content.size).append('\uE001')
-            val tail = text.substring(start,end).replace(white," ").trimEnd()
+            val rawTail = text.substring(start,end)
+            val tail = (reminder?.let { rawTail.removeRange(it.range.first-start,it.range.last+1-start) } ?: rawTail)
+                .replace(white," ").trimEnd()
+            reminder?.let { result.append(' ').append(it.value.trim().removeSuffix(" که")) }
             content += if (tail.startsWith(' ') || tail.startsWith('،') || tail.startsWith(',')) tail else " $tail"
             if (end < text.length) result.append(if (text.startsWith("ساعت ",end)) " " else " ؛ ")
             cursor = end
