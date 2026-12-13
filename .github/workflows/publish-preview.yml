@@ -1,4 +1,4 @@
-name: Publish verified Avaye Kar RC6
+name: Publish verified Avaye Kar RC7
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: 38fbb087b4663ac5a396ade22c2238399eab7a8f
-      APK_SHA: 765a446a688812ffc732c35df66a38c2f651a0c9d278e5c54e7479efe333a776
-      TAG: rc-6
+      BUILD_SHA: ba0bf9935e455f35531f8e46bdb5273e4bcda2ce
+      APK_SHA: f8ed1f6b7d6f58f2fa69b353732c6cc3105beb50e7b4a3f6246c665e6e207175
+      TAG: rc-7
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49143558100
+          run-id: 49157158074
           name: Avaye-Kar
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -34,7 +34,8 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line $LINENO"' ERR
           cd "$RUNNER_TEMP/preview"
-          apk=Avaye-Kar.apk
+          apk=Avaye-Kar-RC7.apk
+          bundle=Avaye-Kar-RC7.zip
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           verify() {
             printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -
@@ -42,11 +43,15 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49143558100" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49157158074" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
-          gh release upload "$TAG" "$apk" SHA256SUMS.txt
-          gh release download "$TAG" --dir downloaded -p "$apk" -p SHA256SUMS.txt
+          zip -0 "$bundle" "$apk" SHA256SUMS.txt
+          gh release upload "$TAG" "$apk" "$bundle" SHA256SUMS.txt
+          gh release download "$TAG" --dir downloaded -p "$apk" -p "$bundle" -p SHA256SUMS.txt
           cd downloaded
           verify
-          echo "::notice::Downloaded release verified: $APK_SHA"
+          unzip -t "$bundle"
+          unzip -p "$bundle" "$apk" | cmp - "$apk"
+          unzip -p "$bundle" SHA256SUMS.txt | cmp - SHA256SUMS.txt
+          echo "::notice::Downloaded APK and archived copy verified: $APK_SHA"
