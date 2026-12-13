@@ -1,5 +1,8 @@
 package ir.avayekar
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import android.os.SystemClock
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -19,13 +22,18 @@ class Dictation {
     var listening by mutableStateOf(false)
     var partial by mutableStateOf("")
     var error by mutableStateOf("")
+    var elapsed by mutableIntStateOf(0)
     var level by mutableFloatStateOf(0f)
 }
 
 @Composable
-fun rememberDictation(onWords: (String) -> Unit): Dictation {
+fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
+    val scope = rememberCoroutineScope()
+    var since by remember { mutableLongStateOf(0L) }
+    var stopping by remember { mutableStateOf(false) }
+    var between by remember { mutableStateOf(false) }
     val receive by rememberUpdatedState(onWords)
     val intent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -36,9 +44,10 @@ fun rememberDictation(onWords: (String) -> Unit): Dictation {
             putExtra(RecognizerIntent.EXTRA_PROMPT,"کارها را به فارسی بگویید")
         }
     }
-    fun deliver(result: String?) {
+    fun deliver(result: String?, restart: Boolean = false) {
         val words = result?.takeIf { it.isNotBlank() } ?: voice.partial
-        voice.listening = false
+        between = restart && !stopping && continuous && words.isNotBlank() && voice.elapsed < 90
+        voice.listening = between
         voice.partial = ""
         if (words.isNotBlank()) receive(words) else voice.error = "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید."
     }
@@ -52,6 +61,7 @@ fun rememberDictation(onWords: (String) -> Unit): Dictation {
         runCatching { dialog.launch(intent) }.onFailure { voice.error = "تشخیص گفتار فارسی روی این دستگاه در دسترس نیست. از میکروفون صفحه‌کلید یا تایپ استفاده کنید." }
     }
     fun begin() {
+        between = false
         voice.error = ""
         voice.partial = ""
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) return alternative()
@@ -71,11 +81,18 @@ fun rememberDictation(onWords: (String) -> Unit): Dictation {
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { voice.partial = it }
                 }
                 override fun onResults(results: Bundle?) {
-                    if (engine === speech && voice.listening) deliver(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                    if (engine !== speech || !voice.listening) return
+                    engine = null
+                    speech.destroy()
+                    deliver(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(),true)
+                    if (between) scope.launch {
+                        delay(200)
+                        if (between && voice.listening && !stopping) begin()
+                    }
                 }
                 override fun onError(error: Int) {
                     if (engine !== speech || !voice.listening) return
-                    if (voice.partial.isNotBlank()) return deliver(null)
+                    if (stopping || voice.partial.isNotBlank()) return deliver(null)
                     voice.listening = false
                     when (error) {
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> voice.error = "سرویس گفتار گوشی به اینترنت نیاز دارد. متن را هم می‌توانید تایپ کنید."
@@ -91,14 +108,41 @@ fun rememberDictation(onWords: (String) -> Unit): Dictation {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) begin() else alternative()
     }
+    LaunchedEffect(voice.listening,since) {
+        while (voice.listening) {
+            voice.elapsed = ((SystemClock.elapsedRealtime()-since)/1000).toInt()
+            if (voice.elapsed >= 90 && !stopping) voice.finish()
+            delay(250)
+        }
+    }
     DisposableEffect(Unit) {
         voice.start = {
+            stopping = false
+            voice.elapsed = 0
+            since = SystemClock.elapsedRealtime()
             if (!SpeechRecognizer.isRecognitionAvailable(ctx)) alternative()
             else if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
             else permission.launch(Manifest.permission.RECORD_AUDIO)
         }
-        voice.finish = { engine?.stopListening() }
+        voice.finish = {
+            stopping = true
+            if (between) { between = false; voice.listening = false }
+            else {
+                val active = engine
+                active?.stopListening()
+                scope.launch {
+                    delay(1600)
+                    if (active === engine && stopping && voice.listening) deliver(null)
+                }
+            }
+        }
+        val activity = ctx as? androidx.activity.ComponentActivity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && voice.listening) voice.finish()
+        }
+        activity?.lifecycle?.addObserver(observer)
         onDispose {
+            activity?.lifecycle?.removeObserver(observer)
             voice.listening = false
             engine?.cancel()
             engine?.destroy()

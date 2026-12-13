@@ -16,7 +16,7 @@ abstract class Records {
     abstract suspend fun purgeExpiredTasks(cutoff: Long)
     @Query("DELETE FROM task_history WHERE task_id NOT IN (SELECT id FROM tasks)")
     abstract suspend fun purgeOrphanHistory()
-    @Query("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND status!='ARCHIVED' AND due_date < :day")
+    @Query("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND status!='ARCHIVED' AND due_date < :day AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=tasks.section_id AND s.archived=1)")
     abstract suspend fun overdue(day: String): Int
     @Query("SELECT * FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND due_date IS NOT NULL AND due_time IS NOT NULL")
     protected abstract suspend fun timedTasks(): List<Task>
@@ -70,6 +70,8 @@ abstract class Records {
     @Insert protected abstract suspend fun link(tag: TaskTag)
     @Insert protected abstract suspend fun log(history: History)
 
+    @Query("UPDATE reminders SET reminder_at_utc=:next WHERE id=:id AND reminder_at_utc=:previous AND is_enabled=1")
+    abstract suspend fun snooze(id: String, previous: Long, next: Long): Int
     @Query("SELECT * FROM reminders WHERE task_id=:id")
     abstract suspend fun reminders(id: String): List<Reminder>
     @Query("DELETE FROM reminders WHERE task_id=:id")
@@ -162,7 +164,7 @@ abstract class Records {
         val current = task(id) ?: return
         val now = System.currentTimeMillis()
         val projectId = current.project_id?.takeIf { project(it) != null }
-        writeTask(current.copy(project_id = projectId, deleted_at = if (deleted) now else null, updated_at = now))
+        writeTask(current.copy(project_id = projectId,section_id = current.section_id.takeIf { projectId != null }, deleted_at = if (deleted) now else null, updated_at = now))
         log(History(task_id = id, action = if (deleted) "trash" else "restore", old_value = null, new_value = null))
     }
     @Query("SELECT * FROM sections ORDER BY position,name")
@@ -185,7 +187,7 @@ abstract class Records {
         val old = section(row.id)
         val append = duplicate || old?.project_id != row.project_id
         val result = row.copy(id = if (duplicate) newId() else row.id,name = row.name.trim(),
-            position = if (append) others.size else row.position,updated_at = System.currentTimeMillis())
+            position = if (append) (others.maxOfOrNull { it.position } ?: -1) + 1 else row.position,updated_at = System.currentTimeMillis())
         writeSection(result)
         if (old != null && append) for (task in members(old.id)) {
             if (!duplicate) writeTask(task.copy(project_id = result.project_id,updated_at = result.updated_at))

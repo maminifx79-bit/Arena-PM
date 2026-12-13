@@ -19,6 +19,12 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var theme by remember { mutableStateOf(prefs["theme"] ?: "system") }
     var zone by remember { mutableStateOf(prefs["timezone"] ?: "Asia/Tehran") }
     var digest by remember { mutableStateOf(prefs["digest"] != "false") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var automatic by remember { mutableStateOf(prefs["automatic"] ?: "0") }
+    var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
+    var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
+    var compact by remember { mutableStateOf(prefs["compact"] != "false") }
+    var continuous by remember { mutableStateOf(prefs["continuous"] != "false") }
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -31,7 +37,8 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                     Button({
                         busy = true
                         scope.launch {
-                            runCatching { dao.configure(theme,zone,digest,name.trim()) }.onSuccess { close() }
+                            runCatching { dao.configure(theme,zone,digest,name.trim())
+                                dao.storeSettings(listOf(Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess { close() }
                                 .onFailure { busy = false; message = "ذخیره ممکن نشد." }
                         }
                     }, enabled = !busy) { Text("ذخیره") }
@@ -41,12 +48,23 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Choice("ظاهر",theme,mapOf("system" to "سیستم", "light" to "روشن", "dark" to "تاریک")) { theme = it }
                 Choice("منطقهٔ زمانی",zone,mapOf("Asia/Tehran" to "تهران", "Europe/Istanbul" to "استانبول", "Asia/Dubai" to "دبی", "Europe/London" to "لندن", "UTC" to "UTC")) { zone = it }
                 Text("با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود.")
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digest,{ digest = it }); Text("خلاصهٔ روزانهٔ عقب‌افتاده‌ها از ساعت ۹") }
+                HorizontalDivider()
+                Text("گفتار و ثبت سریع",style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه",Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("خلاصه‌سازی عنوان‌ها",Modifier.weight(1f)); Switch(compact,{ compact = it }) }
+                HorizontalDivider()
+                Text("اعلان‌ها",style = MaterialTheme.typography.titleMedium)
+                Choice("یادآور خودکار برای کار زمان‌دار",automatic,mapOf("off" to "خاموش","0" to "سر موعد","-10" to "۱۰ دقیقه قبل","-30" to "نیم ساعت قبل","-60" to "یک ساعت قبل","-1440" to "یک روز قبل")) { automatic = it }
+                Choice("تعویق",snooze,listOf(5,10,15,30,60,120).associate { it.toString() to "$it دقیقه".faDigits() }) { snooze = it }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("خلاصهٔ عقب‌افتاده‌ها",Modifier.weight(1f)); Switch(digest,{ digest = it }) }
+                if (digest) Choice("از ساعت",digestHour,(0..23).associate { it.toString() to "$it:00".faDigits() }) { digestHour = it }
+                TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder()) "اعلان آزمایشی ارسال شد" else "اجازهٔ اعلان و کانال یادآورها را بررسی کنید",android.widget.Toast.LENGTH_LONG).show() }) { Text("ارسال اعلان آزمایشی") }
+                TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text("صدا و کانال‌های اعلان گوشی") }
                 ReminderAccess()
                 HorizontalDivider()
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری، بازیابی و CSV") }
                 HorizontalDivider()
-                Text("دربارهٔ آوای کار • نسخهٔ روزانه ۲",style = MaterialTheme.typography.titleMedium)
+                Text("دربارهٔ آوای کار • نسخهٔ روزانه ۳",style = MaterialTheme.typography.titleMedium)
                 Text("کارها روی گوشی نگهداری می‌شوند. تبدیل صدا با سرویس گفتار اندروید است و ممکن است از اینترنت استفاده کند. دسته‌بندی کارها روی گوشی انجام می‌شود. کارهای حذف‌شده پس از ۳۰ روز از سطل پاک می‌شوند. محدودیت باتری دستگاه می‌تواند اعلان را به تأخیر بیندازد.")
             }
         }

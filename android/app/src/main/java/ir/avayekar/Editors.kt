@@ -152,6 +152,7 @@ fun ProjectEditor(original: Project, projects: List<Project>, dao: Records, clos
 @Composable
 fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () -> Unit) {
     var t by remember { mutableStateOf(original) }
+    val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
     var offsetText by remember { mutableStateOf("") }
     val offsets = offsetText.replace('-', '−').let(Persian::normalize).replace('−','-').split(' ', ',').filter { it.isNotBlank() }
     var repeat by remember { mutableStateOf(original.recurrence_rule.orEmpty()) }
@@ -186,8 +187,9 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
         Field("توضیحات", t.description, false) { t = t.copy(description = it) }
         val available = projects.filter { !it.is_archived || it.id == original.project_id }
         Choice("پروژه", t.project_id.orEmpty(), mapOf("" to "بدون پروژه") + available.associate { it.id to it.name }) {
-            t = t.copy(project_id = it.ifEmpty { null })
+            t = t.copy(project_id = it.ifEmpty { null },section_id = null)
         }
+        SectionChoice(sections,t.project_id,t.section_id) { t = t.copy(section_id = it) }
         Field("تاریخ شمسی، مانند ۱۴۰۵/۰۹/۲۲", date) { date = it }
         if (dateError) Text("تاریخ شمسی معتبر وارد کنید.", color = MaterialTheme.colorScheme.error)
         Field("ساعت، مانند ۱۶:۳۰", time) { time = it }

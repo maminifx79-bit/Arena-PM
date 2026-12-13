@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, index: Int): Task {
     val due = if (date != null && time != null) date.atTime(time).atZone(zone).toInstant().toEpochMilli() else null
-    return Task(title = title.trim(), project_id = project, due_date = date?.toString(),due_time = time?.toString(),
+    return Task(title = title.trim(), section_id = section, description = if (spoken) detail else "", project_id = project, due_date = date?.toString(),due_time = time?.toString(),
         due_at_utc = due, timezone = zone.id, priority = priority, recurrence_rule = repeat,
         series_id = if (repeat == null) null else newId(), occurrence_date = if (repeat == null) null else date?.toString(),
         source_type = if (spoken) "voice" else "manual", source_request_id = if (spoken) batch else null,
@@ -47,7 +47,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
     require(items.size in 1..30)
     withTransaction {
         items.forEachIndexed { index,row ->
-            require(row.ambiguousHour == null && (row.reminder == null || row.time != null && row.date != null))
+            require(!row.needsReview && row.ambiguousHour == null && (row.reminder == null || row.time != null && row.date != null))
             val task = row.asTask(zone,spoken,batch,index)
             records().save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
         }
@@ -57,7 +57,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
-             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, close: () -> Unit, saved: (List<Suggestion>) -> Unit) {
+             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit, saved: (List<Suggestion>) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
     val vocabulary = remember(projects,aliases,tasks) { ProjectVocabulary.build(projects,aliases,tasks) }
@@ -68,24 +68,27 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
-    val speech = rememberDictation { input = listOf(input,it).filter { it.isNotBlank() }.joinToString("\n"); fromVoice = true }
+    val speech = rememberDictation(prefs["continuous"] != "false") { input = listOf(input,it).filter { it.isNotBlank() }.joinToString("\n"); fromVoice = true }
     val typed = listOf(input,speech.partial).filter { it.isNotBlank() }.joinToString("\n")
     val focus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
-    val parsed = remember(typed,vocabulary,defaultDay,current) {
-        QuickParser.parse(typed,today,vocabulary,current,defaultDay)
+    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial) {
+        QuickParser.parse(typed,today,vocabulary,current,defaultDay,sections,initial,prefs["compact"] != "false").map { row ->
+            val auto = (prefs["automatic"] ?: "0").toIntOrNull()
+            if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
+        }
     }
     var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
-    val ready = rows.size in 1..30 && rows.all { (_,r) -> r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
+    val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
     ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (speech.listening) "گوش می‌دهم…" else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
+                Text(if (speech.listening) "گوش می‌دهم…  ${speech.elapsed} ثانیه".faDigits() else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton(close,enabled = !busy) { Icon(Icons.Rounded.Close,"بستن") }
             }
-            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 3000) { input = it; failure = "" } },
+            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; failure = "" } },
                 Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
                 readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
@@ -121,7 +124,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                         Row(Modifier.fillMaxWidth().clickable(enabled = !speech.listening && !busy) { editing = i }.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = 3,overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(p?.let { "# ${it.name}" } ?: "ورودی",row.date?.let { shortDate(it,today) },
+                                Text(listOfNotNull(p?.let { "# ${it.name}" } ?: "ورودی",sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
                                     row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
@@ -142,6 +145,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                     }
                 }
             }
+            if (rows.any { it.second.needsReview }) Text("برای تأیید مقصد، کارت‌های علامت‌دار را لمس کنید.",color = colors.error)
             if (rows.size > 30) Text("حداکثر ۳۰ کار را یکجا وارد کنید.",color = colors.error)
             if (rows.any { it.second.reminder != null }) {
                 Column(Modifier.heightIn(max = 105.dp).verticalScroll(rememberScrollState())) { ReminderAccess() }
@@ -167,12 +171,12 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
         }
     }
     rows.firstOrNull { it.first == editing }?.let { (index,value) ->
-        SuggestionEditor(value,projects,today,{ editing = -1 }) { changes = changes + (index to it); editing = -1 }
+        SuggestionEditor(value,projects,sections,today,{ editing = -1 }) { changes = changes + (index to it); editing = -1 }
     }
 }
 
 @Composable
-private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: LocalDate,close: () -> Unit,save: (Suggestion) -> Unit) {
+private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections: List<Section>,today: LocalDate,close: () -> Unit,save: (Suggestion) -> Unit) {
     var row by remember { mutableStateOf(value) }
     var labels by remember { mutableStateOf(row.tags.joinToString("، ")) }
     var date by remember { mutableStateOf(row.date?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
@@ -183,7 +187,9 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: Lo
     AlertDialog(onDismissRequest = close, title = { Text("ویرایش کار") },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Field("عنوان",row.title) { row = row.copy(title = it) }
-            Choice("پروژه",row.project.orEmpty(),mapOf("" to "ورودی") + projects.associate { it.id to it.name }) { row = row.copy(project = it.ifEmpty { null }) }
+            Choice("پروژه",row.project.orEmpty(),mapOf("" to "ورودی") + projects.associate { it.id to it.name }) { row = row.copy(project = it.ifEmpty { null },section = null) }
+            SectionChoice(sections,row.project,row.section) { row = row.copy(section = it) }
+            if (row.detail.isNotBlank()) Text("عبارت اولیه: ${row.detail}",style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 listOf(today,today.plusDays(1),null).forEach { d -> TextButton({ date = d?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty() }) { Text(d?.let { shortDate(it,today) } ?: "بدون تاریخ") } }
             }
@@ -200,6 +206,6 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: Lo
             Choice("یادآور",row.reminder?.toString().orEmpty(),options) { row = row.copy(reminder = it.toIntOrNull()) }
             if (!valid) Text("عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد.")
         }
-    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,ambiguousHour = null,note = "",projectHint = null)) }, enabled = valid) { Text("تأیید") } },
+    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text("تأیید") } },
     dismissButton = { TextButton(close) { Text("لغو") } })
 }

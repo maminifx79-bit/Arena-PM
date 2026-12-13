@@ -46,9 +46,15 @@ import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private var notificationTask by mutableStateOf<String?>(null)
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        notificationTask = intent.getStringExtra("openTask")
+    }
     @Inject lateinit var store: Store
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) notificationTask = intent.getStringExtra("openTask")
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
             val rows by remember { store.records().preferences() }.collectAsState(emptyList())
@@ -69,7 +75,7 @@ class MainActivity : ComponentActivity() {
                 titleMedium = t.titleMedium.copy(fontFamily = font), titleLarge = t.titleLarge.copy(fontFamily = font),
                 headlineSmall = t.headlineSmall.copy(fontFamily = font))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records(), prefs) }
+                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records(), prefs,notificationTask) { notificationTask = null } }
             }
         }
     }
@@ -91,7 +97,14 @@ fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
 }
 
 @Composable
-fun Dashboard(dao: Records, prefs: Map<String,String>) {
+fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consumed: () -> Unit) {
+    val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
+    var sectionDraft by remember { mutableStateOf<Pair<Section,Boolean>?>(null) }
+    var initial by rememberSaveable { mutableStateOf<String?>(null) }
+    var folded by remember { mutableStateOf(setOf<String>()) }
+    var showArchive by remember { mutableStateOf(false) }
+    var alerts by remember { mutableStateOf(false) }
+    val alarms by remember(dao) { dao.alarms() }.collectAsState(emptyList())
     val projects by remember(dao) { dao.projects() }.collectAsState(emptyList())
     val aliases by remember(dao) { dao.vocabulary() }.collectAsState(emptyList())
     val all by remember(dao) { dao.tasksIncludingTrash() }.collectAsState(emptyList())
@@ -115,15 +128,23 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
     var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val project = projects.find { it.id == selected }
     val browse = page == Page.PROJECTS && project == null
-    val active = all.filter { it.deleted_at == null }
-    val open = active.filter { !it.is_completed && it.status != "ARCHIVED" }
+    LaunchedEffect(openTask) {
+        if (openTask != null) {
+            draft = dao.task(openTask)?.takeIf { it.deleted_at == null }
+            consumed()
+        }
+    }
+    val mySections = sections.filter { it.project_id == selected }
+    val archived = sections.filter { it.archived }.map { it.id }.toSet()
+    val active = all.filter { it.deleted_at == null && (it.section_id !in archived || (project != null && showArchive)) }
+    val open = active.filter { it.section_id !in archived && !it.is_completed && it.status != "ARCHIVED" }
     val late = open.filter { it.due_date != null && it.due_date < iso }
     val names = projects.associateBy { it.id }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
     fun go(to: Page) {
-        page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
+        initial = null; showArchive = false; page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
     }
     fun back() { go(if (selected != null || page.ordinal > 4) Page.PROJECTS else Page.TODAY) }
     BackHandler(page != Page.TODAY || focusDay != iso) { back() }
@@ -132,7 +153,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
         Page.FUTURE -> active.filter { t -> t.due_date?.let { if (calendar) it == focusDay else it > iso } == true }
         Page.INBOX -> active.filter { it.project_id == null }
         Page.PROJECTS -> active.filter { it.project_id == selected }
-        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty()).contains(Persian.key(search)) }
+        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty() + " " + sections.find { s -> s.id == it.section_id }?.name.orEmpty()).contains(Persian.key(search)) }
         Page.TRASH -> all.filter { it.deleted_at != null }
         Page.FINISHED -> active.filter { it.is_completed }.sortedByDescending { it.completed_at }
         Page.ALL -> active
@@ -195,11 +216,15 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
                     }
                 }
                 if (page == Page.FUTURE) IconButton({ calendar = !calendar }) { Icon(if (calendar) Icons.Rounded.List else Icons.Rounded.CalendarMonth,"تغییر نمای تقویم") }
+                if (page == Page.TODAY) IconButton({ alerts = true }) {
+                    Icon(if (alarms.isEmpty()) Icons.Rounded.NotificationsNone else Icons.Rounded.NotificationsActive,"یادآورها")
+                }
                 if (project != null) IconButton({ projectDraft = project }) { Icon(Icons.Rounded.Edit,"ویرایش پروژه") }
                 if (browse) IconButton({ settings = true }) { Icon(Icons.Rounded.Settings,"تنظیمات") }
                 else Box {
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz,"گزینه‌ها") }
                     DropdownMenu(menu,{ menu = false },containerColor = colors.surface) {
+                        if (project != null && mySections.any { it.archived }) DropdownMenuItem(text = { Text(if (showArchive) "مخفی کردن بایگانی" else "سکشن‌های بایگانی") },onClick = { showArchive = !showArchive; menu = false })
                         DropdownMenuItem(text = { Text(if (showDone) "پنهان کردن انجام‌شده‌ها" else "نمایش انجام‌شده‌ها") },onClick = { showDone = !showDone; menu = false })
                         DropdownMenuItem(text = { Text(if (prioritySort) "مرتب‌سازی زمانی" else "مرتب‌سازی با اولویت") },onClick = { prioritySort = !prioritySort; menu = false })
                         DropdownMenuItem(text = { Text("همهٔ کارها") },onClick = { go(Page.ALL) })
@@ -242,7 +267,25 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
                             item { Header("عقب‌افتاده",late.size,true) }
                             items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],today,false,{ draft = task },{ complete(task) }) }
                         }
-                        if (list.isNotEmpty()) {
+                        if (project != null) {
+                            val loose = list.filter { it.section_id == null }
+                            if (loose.isNotEmpty()) item { Header(if (mySections.isEmpty()) "کارها" else "بدون سکشن",loose.size) }
+                            items(loose,key = { it.id }) { task -> TaskLine(task,project,today,false,{ draft = task },{ complete(task) }) }
+                            for (s in mySections.filter { !it.archived || showArchive }) {
+                                val rows = list.filter { it.section_id == s.id }
+                                item(key = "s:${s.id}") {
+                                    SectionTitle(s,rows.size,s.id in folded,{
+                                        folded = if (s.id in folded) folded - s.id else folded + s.id
+                                    },{ initial = s.id; capture = false },{ sectionDraft = s to it },dao)
+                                }
+                                if (s.id !in folded) items(rows,key = { it.id }) { task -> TaskLine(task,project,today,false,{ draft = task },{ complete(task) }) }
+                            }
+                            if (!project.is_archived) item {
+                                TextButton({ sectionDraft = Section(project_id = project.id,name = "") to false },Modifier.testTag("addSection")) {
+                                    Icon(Icons.Rounded.Add,null); Text("افزودن سکشن")
+                                }
+                            }
+                        } else if (list.isNotEmpty()) {
                             val groups = if (page == Page.FUTURE && !calendar) list.groupBy { it.due_date } else mapOf(null to list)
                             groups.forEach { (group,rows) ->
                                 val heading = when {
@@ -282,14 +325,17 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
-            projects.filterNot { it.is_archived },aliases,active,{ capture = null }) { saved ->
+            projects.filterNot { it.is_archived },aliases,active,sections,initial,prefs,{ capture = null; initial = null }) { saved ->
             capture = null
+            initial = null
             val singleProject = saved.map { it.project }.distinct().singleOrNull()
             if (singleProject != null) { go(Page.PROJECTS); selected = singleProject }
             else if (saved.all { it.date == today }) go(Page.TODAY) else go(Page.ALL)
             scope.launch { snack.showSnackbar("${saved.size} کار ثبت شد".faDigits(),duration = SnackbarDuration.Short) }
         }
     }
+    sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
+    if (alerts) ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true }) { alerts = false; draft = it }
     draft?.let { TaskEditor(it,projects,dao) { draft = null } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
 }

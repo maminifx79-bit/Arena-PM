@@ -29,13 +29,13 @@ class DailyWorker(ctx: Context, params: WorkerParameters): CoroutineWorker(ctx,p
             records.purgeOrphanHistory()
             records.storeSettings(listOf(Setting("cleanup",today)))
         }
-        if (now.hour >= 9 && records.setting("digest") != "false" && records.setting("lastDigest") != today && applicationContext.notificationsAllowed()) {
+        if (now.hour >= (records.setting("digestHour")?.toIntOrNull() ?: 9) && records.setting("digest") != "false" && records.setting("lastDigest") != today && applicationContext.notificationsAllowed()) {
             val count = records.overdue(today)
             if (count > 0) {
                 val notifications = applicationContext.getSystemService(NotificationManager::class.java)
                 notifications.createNotificationChannel(NotificationChannel("late","وظایف عقب‌افتاده",NotificationManager.IMPORTANCE_DEFAULT))
                 notifications.notify(1003,NotificationCompat.Builder(applicationContext,"late").setContentTitle("آوای کار")
-                    .setContentText("$count کار عقب‌افتاده دارید.".faDigits()).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).build())
+                    .setContentText("$count کار عقب‌افتاده دارید.".faDigits()).setContentIntent(applicationContext.openReminder()).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).build())
             }
             records.storeSettings(listOf(Setting("lastDigest",today)))
         }
