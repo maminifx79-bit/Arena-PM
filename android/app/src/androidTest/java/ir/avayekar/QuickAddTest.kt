@@ -15,6 +15,23 @@ import org.junit.Test
 class QuickAddTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
+    @Test fun shiftToTomorrowPreservesHourAndReminder() {
+        val dao = rule.activity.store.records()
+        val zone = ZoneId.of("Asia/Tehran")
+        val day = LocalDate.now(zone)
+        val t = Task(title="بررسی پرونده ویژه",due_date=day.toString(),due_time="16:30",
+            due_at_utc=day.atTime(16,30).atZone(zone).toInstant().toEpochMilli())
+        runBlocking { dao.save(t,emptyList(),emptyList(),listOf(-30)) }
+        rule.waitUntil(7000) { rule.onAllNodesWithText(t.title,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(t.title,useUnmergedTree=true).performClick()
+        rule.onNodeWithTag("shiftDay1").performScrollTo().performClick()
+        rule.waitUntil(7000) { rule.onAllNodesWithText("ذخیره").fetchSemanticsNodes().firstOrNull()?.config?.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) == false }
+        rule.onNodeWithText("ذخیره").performClick()
+        val next = day.plusDays(1)
+        rule.waitUntil(7000) { runBlocking { dao.task(t.id)?.due_date == next.toString() } }
+        assertEquals(next.atTime(16,0).atZone(zone).toInstant().toEpochMilli(),runBlocking { dao.reminders(t.id).single().reminder_at_utc })
+    }
+
     @Test fun quickInputRequiresConfirmation() {
         val dao = rule.activity.store.records()
         val initial = runBlocking { dao.tasksIncludingTrash().first().size }

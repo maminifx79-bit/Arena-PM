@@ -130,8 +130,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     val project = projects.find { it.id == selected }
     val browse = page == Page.PROJECTS && project == null
     var noteLink by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(openTask) {
-        if (openTask != null) {
+    LaunchedEffect(openTask,draft?.id,capture) {
+        if (openTask != null && draft == null && capture == null) {
             if (openTask.startsWith("note:")) {
                 page = Page.NOTES
                 selected = null
@@ -367,7 +367,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     }
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
     if (alerts) ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true }) { alerts = false; draft = it }
-    draft?.let { TaskEditor(it,projects,dao) { draft = null } }
+    draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
 }
 

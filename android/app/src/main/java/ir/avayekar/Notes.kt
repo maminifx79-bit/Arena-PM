@@ -16,27 +16,46 @@ data class Note(@PrimaryKey val id: String = newId(), val book: String? = null, 
 
 data class NoteAlarm(val id: String,val remind: Long)
 
+class StaleNote : IllegalStateException()
+
 @Dao
 abstract class Notes {
     @Query("SELECT * FROM notebooks ORDER BY name") abstract fun books(): Flow<List<Notebook>>
     @Query("SELECT * FROM notes WHERE id=:id") abstract suspend fun get(id: String): Note?
     @Query("SELECT id,remind FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract fun alarms(): Flow<List<NoteAlarm>>
-    @Query("SELECT id,book,title,substr(body,1,160) AS body,pinned,remind,updated_at FROM notes WHERE :query='' OR instr(lower(title),lower(:query))>0 OR instr(lower(body),lower(:query))>0 ORDER BY pinned DESC,updated_at DESC")
-    abstract fun list(query: String = ""): Flow<List<Note>>
+    @Query("SELECT id,book,title,substr(body,1,160) AS body,pinned,remind,updated_at FROM notes WHERE :query='' OR instr(replace(replace(replace(replace(lower(title),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 OR instr(replace(replace(replace(replace(lower(body),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 ORDER BY pinned DESC,updated_at DESC")
+    protected abstract fun matching(query: String): Flow<List<Note>>
+    fun list(query: String = ""): Flow<List<Note>> = matching(query.trim().lowercase(java.util.Locale.ROOT)
+        .replace('ي','ی').replace('ك','ک').replace("‌","").replace(" ",""))
     @Upsert abstract suspend fun save(row: Note)
     // Do not overwrite a snooze/dismiss received while this editor was open.
     @Transaction
     open suspend fun saveDraft(previous: Note, edited: Note): Note {
         require(previous.id == edited.id && edited.body.length <= NoteText.LIMIT)
-        val current = requireNotNull(get(edited.id))
+        val current = get(edited.id) ?: throw StaleNote()
         // A stale editor must never silently overwrite text restored or saved elsewhere.
-        require(current.body == previous.body && current.title == previous.title)
+        if (current.body != previous.body || current.title != previous.title) throw StaleNote()
         val merged = edited.copy(
             remind = if (previous.remind == edited.remind) current.remind else edited.remind,
             updated_at = System.currentTimeMillis()
         )
         save(merged)
         return merged
+    }
+
+    @Transaction
+    open suspend fun removeDraft(previous: Note) {
+        if (get(previous.id) != previous) throw StaleNote()
+        remove(previous.id)
+    }
+
+    @Transaction
+    open suspend fun recoverCopy(row: Note): Note {
+        require(row.body.length <= NoteText.LIMIT)
+        // The original notebook may have been removed. Never duplicate its alarm.
+        val copy = Note(title = row.title,body = row.body)
+        save(copy)
+        return copy
     }
 
     @Transaction

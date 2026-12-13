@@ -27,6 +27,8 @@ class NotesTest {
             assertTrue(db.records().projects().first().isEmpty())
             assertTrue(db.records().alarms().first().isEmpty())
             assertEquals(row.id,db.notes().list("انتهای متن").first().single().id)
+            assertEquals(row.id,db.notes().list("مشتري صحبت كنم").first().single().id)
+            assertEquals(row.id,db.notes().list("انتهای‌متن").first().single().id)
             assertEquals(160,db.notes().list().first().single().body.length)
             val bytes = ByteArrayOutputStream().also { Backup.export(db,it) }.toByteArray()
             db.notes().removeBook(book.id)

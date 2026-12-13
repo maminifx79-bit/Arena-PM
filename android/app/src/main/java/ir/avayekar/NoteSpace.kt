@@ -40,7 +40,12 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
     val dao = db.notes()
     val books by remember(dao) { dao.books() }.collectAsState(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
-    val rows by remember(dao,query) { dao.list(query.trim()) }.collectAsState(emptyList())
+    var searchTerm by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) delay(200)
+        searchTerm = query
+    }
+    val rows by remember(dao,searchTerm) { dao.list(searchTerm) }.collectAsState(emptyList())
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var reminders by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -51,14 +56,21 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val current = books.find { it.id == selected }
+    val bookNames = remember(books) { books.associate { it.id to it.name } }
     val visible = rows.filter { (current == null || it.book == selected) && (!reminders || it.remind != null) }
         .let { if (reminders) it.sortedBy { row -> row.remind } else it }
-    LaunchedEffect(link) {
+    LaunchedEffect(link,editing) {
         if (link != null && editing == null) { editing = link; startMic = false; consumed() }
     }
+    var creating by remember { mutableStateOf(false) }
     fun create(voice: Boolean) {
+        if (creating || editing != null) return
+        creating = true
         val note = Note(book = current?.id)
-        scope.launch { dao.save(note); startMic = voice; editing = note.id }
+        scope.launch {
+            try { dao.save(note); startMic = voice; editing = note.id }
+            finally { creating = false }
+        }
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -93,7 +105,7 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
                                 Text(row.label(),Modifier.weight(1f),maxLines = 1,overflow = TextOverflow.Ellipsis,fontWeight = FontWeight.Bold,fontSize = 17.sp)
                             }
                             if (row.body.isNotBlank() && row.body != row.label()) Text(row.body,Modifier.padding(top = 6.dp),maxLines = 3,overflow = TextOverflow.Ellipsis,color = colors.onSurfaceVariant)
-                            Text(listOfNotNull(books.find { it.id == row.book }?.name,row.remind?.let { "یادآور: ${noteTime(it,zone)}" } ?: noteTime(row.updated_at,zone)).joinToString("   ·   "),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = if (row.remind != null) colors.primary else colors.onSurfaceVariant)
+                            Text(listOfNotNull(bookNames[row.book],row.remind?.let { "یادآور: ${noteTime(it,zone)}" } ?: noteTime(row.updated_at,zone)).joinToString("   ·   "),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = if (row.remind != null) colors.primary else colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -136,6 +148,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     var delete by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var conflict by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf(original) }
     val lock = remember { kotlinx.coroutines.sync.Mutex() }
     val colors = MaterialTheme.colorScheme
@@ -145,8 +158,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         lock.lock()
         try {
             if (!exit && (busy || row == last)) return
-            if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.remove(row.id)
-            else {
+            if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.removeDraft(last)
+            else if (row != last) {
                 val snapshot = row
                 val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { dao.saveDraft(last,snapshot) }
                 last = saved
@@ -154,6 +167,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             }
             if (exit) close(null)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: StaleNote) { delete = false; conflict = true; busy = false }
         catch (e: Exception) { error = "ذخیره نشد؛ دوباره تلاش کنید."; busy = false }
         finally { lock.unlock() }
     }
@@ -182,7 +196,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             }
         }
     }
-    LaunchedEffect(error) { if (error.isNotEmpty() && speech.listening) speech.finish() }
+    LaunchedEffect(error,conflict) { if ((conflict || error.isNotEmpty()) && speech.listening) speech.finish() }
     LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
     DisposableEffect(Unit) {
         val activity = ctx as? androidx.activity.ComponentActivity
@@ -265,6 +279,16 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 books.forEach { b -> TextButton({ row = row.copy(book = b.id); picking = false }) { Text(b.name) } }
             }
         },confirmButton = { TextButton({ picking = false }) { Text("بستن") } })
+        if (conflict) AlertDialog(onDismissRequest = {},title = { Text("یادداشت تغییر کرده است") },
+            text = { Text("نسخهٔ تازه دست‌نخورده می‌ماند. متن شما در یادداشتی جدا، بدون پروژه و یادآور ذخیره شود؟") },
+            confirmButton = { TextButton({
+                busy = true
+                scope.launch {
+                    runCatching { dao.recoverCopy(row) }.onSuccess { close(it.id) }
+                        .onFailure { busy = false; conflict = false; error = "ذخیرهٔ کپی ممکن نشد." }
+                }
+            },enabled = !busy && !speech.listening) { Text("ذخیرهٔ کپی") } },
+            dismissButton = { TextButton({ close(null) },enabled = !busy) { Text("صرف‌نظر از تغییرات من") } })
         if (delete) AlertDialog(onDismissRequest = { delete = false },title = { Text("یادداشت و یادآور آن حذف شوند؟") },
             confirmButton = { TextButton({ leave(true) }) { Text("حذف دائمی") } },dismissButton = { TextButton({ delete = false }) { Text("لغو") } })
     }
@@ -278,7 +302,7 @@ private fun NoteReminder(value: Long?,zone: ZoneId,close: () -> Unit,set: (Long?
     val at = runCatching { SolarDate.parse(day)?.atTime(LocalTime.parse(Persian.normalize(time)))?.atZone(zone)?.toInstant()?.toEpochMilli() }.getOrNull()
     AlertDialog(onDismissRequest = close,title = { Text("یادآور یادداشت") },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row { for (minutes in listOf(15,60,1440)) TextButton({ set(System.currentTimeMillis() + minutes * 60000L) }) {
+            Row { for (minutes in listOf(15,60,1440)) TextButton({ set(ZonedDateTime.now(zone).let { if (minutes == 1440) it.plusDays(1) else it.plusMinutes(minutes.toLong()) }.toInstant().toEpochMilli()) }) {
                 Text(when (minutes) { 15 -> "۱۵ دقیقه"; 60 -> "یک ساعت"; else -> "فردا" })
             } }
             Field("تاریخ شمسی",day) { day = it }

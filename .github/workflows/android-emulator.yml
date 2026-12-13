@@ -1,4 +1,4 @@
-name: Android compatibility and recovery checks
+name: Android compatibility and editor and recovery checks
 on:
   workflow_dispatch:
   workflow_call:

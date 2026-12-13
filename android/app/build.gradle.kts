@@ -14,6 +14,7 @@ android {
         applicationId = "ir.avayekar"
         minSdk = 28
         targetSdk = 36
+        resourceConfigurations += listOf("fa", "en")
         versionCode = 10000
         versionName = "1.0.0"
     }
@@ -44,8 +45,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc1"
-            versionNameSuffix = "-rc.1"
+            applicationIdSuffix = ".rc2"
+            versionNameSuffix = "-rc.2"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")

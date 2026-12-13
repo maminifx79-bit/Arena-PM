@@ -15,7 +15,9 @@ class DailyWorker(ctx: Context, params: WorkerParameters): CoroutineWorker(ctx,p
     companion object {
         fun schedule(ctx: Context) {
             // Hourly checks adapt to clock and zone changes without waking the device with exact alarms.
-            val work = PeriodicWorkRequestBuilder<DailyWorker>(1,TimeUnit.HOURS).build()
+            val work = PeriodicWorkRequestBuilder<DailyWorker>(1,TimeUnit.HOURS)
+                // Do not compete with first-run DB creation, migration or a backup import.
+                .setInitialDelay(10,TimeUnit.MINUTES).build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("daily-maintenance",ExistingPeriodicWorkPolicy.KEEP,work)
         }
     }

@@ -3,6 +3,8 @@ package ir.avayekar
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+class StaleTask : IllegalStateException()
+
 @Dao
 abstract class Records {
     @Query("SELECT value FROM app_settings WHERE `key`='capture.draft'")
@@ -158,6 +160,16 @@ abstract class Records {
             }
         }
         log(History(task_id = item.id, action = if (old == null) "create" else "edit", old_value = old?.status, new_value = state))
+    }
+
+    // A notification, restore or second editor may have changed the row under this dialog.
+    @Transaction
+    open suspend fun commitEditor(original: Task, edited: Task?, children: List<Subtask>, tags: List<String>, offsets: List<Int>) {
+        if (original.deleted_at != null || task(original.id) != original) throw StaleTask()
+        if (edited == null) trash(original.id,true) else {
+            require(edited.id == original.id)
+            save(edited,children,tags,offsets)
+        }
     }
 
     @Transaction

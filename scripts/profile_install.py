@@ -28,7 +28,8 @@ def profile(candidate, package):
             print(f'::notice::{path} dex {dex}')
         adb('push', str(file), path)
     samples = [[], []]
-    for i in [0, 1, 1, 0] * 3:
+    # Warm each package once before taking counterbalanced samples.
+    for trial, i in enumerate([0, 1] + [0, 1, 1, 0] * 3):
         if adb('shell', 'pm', 'list', 'packages', packages[i]):
             raise RuntimeError('Expected clean emulator')
         start = time.monotonic_ns()
@@ -36,7 +37,8 @@ def profile(candidate, package):
         elapsed = round((time.monotonic_ns() - start) / 1e6)
         if result != 'Success':
             raise RuntimeError(result)
-        samples[i].append(elapsed)
+        if trial >= 2:
+            samples[i].append(elapsed)
         if adb('uninstall', packages[i]) != 'Success':
             raise RuntimeError('Uninstall failed')
     for path, values in zip(paths, samples):

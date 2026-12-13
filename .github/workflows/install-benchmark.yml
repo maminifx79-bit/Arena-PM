@@ -1,9 +1,6 @@
 name: Compare DEX packaging on the same RC1 code
 on:
   workflow_dispatch:
-  push:
-    branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/install-benchmark.yml']
 permissions:
   contents: read
 jobs:

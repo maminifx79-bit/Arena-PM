@@ -50,7 +50,26 @@ class EditingRegressionTest {
         dao.save(old)
         val newer = dao.saveDraft(old,old.copy(body = "دوم"))
         assertTrue(runCatching { dao.saveDraft(old,old.copy(body = "سوم")) }.isFailure)
+        assertTrue(runCatching { dao.removeDraft(old) }.exceptionOrNull() is StaleNote)
+        val copy = dao.recoverCopy(old.copy(body="سوم",remind=1234L))
+        assertEquals("سوم",dao.get(copy.id)?.body)
+        assertNull(copy.remind)
         assertEquals(newer,dao.get(old.id))
+    }
+
+    @Test fun openEditorCannotReopenCompletedTaskOrResurrectTrash() = databaseTest { db ->
+        val dao = db.records()
+        val t = Task(title="قرار")
+        dao.save(t,emptyList(),emptyList())
+        val before = requireNotNull(dao.task(t.id))
+        suspend fun commit(item: Task?) = dao.commitEditor(before,item,emptyList(),emptyList(),emptyList())
+        dao.setCompleted(t.id,true)
+        assertTrue(runCatching { commit(before.copy(title="قرار تازه")) }.exceptionOrNull() is StaleTask)
+        assertTrue(runCatching { commit(null) }.exceptionOrNull() is StaleTask)
+        assertTrue(dao.task(t.id)!!.is_completed)
+        dao.trash(t.id,true)
+        assertTrue(runCatching { commit(before) }.exceptionOrNull() is StaleTask)
+        assertNotNull(dao.task(t.id)?.deleted_at)
     }
 
     @Test fun fullNoteKeepsFinalSpeechSegmentInSameNotebook() = databaseTest { db ->

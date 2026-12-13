@@ -41,6 +41,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     var background by remember { mutableStateOf(false) }
     var between by remember { mutableStateOf(false) }
     val receive by rememberUpdatedState(onWords)
+    val currentNames by rememberUpdatedState(names)
     val intent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -62,7 +63,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         if (words.isNotBlank()) receive(words) else if (!received) voice.error = "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید."
     }
     fun accept(results: List<String>?, scores: FloatArray?, restart: Boolean) {
-        val pick = SpeechText.pick(results.orEmpty(),scores,!notes,names)
+        val pick = SpeechText.pick(results.orEmpty(),scores,!notes,currentNames)
         if (pick.uncertain) voice.uncertain = true
         if (pick.text.isNotBlank()) pauses = 0
         if (pick.text.isEmpty() && !results.isNullOrEmpty()) voice.partial = ""
@@ -140,7 +141,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         }.onFailure { alternative() }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) begin() else alternative()
+        if (it) begin() else voice.error = "اجازهٔ میکروفون داده نشد. تایپ کنید یا از تنظیمات گوشی دسترسی بدهید."
     }
     LaunchedEffect(voice.listening,since) {
         while (voice.listening) {
@@ -169,7 +170,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
             if (between) { between = false; voice.listening = false; voice.completed = !voice.uncertain && received && !background && !partialUsed }
             else {
                 val active = engine
-                active?.stopListening()
+                runCatching { active?.stopListening() }.onFailure { voice.uncertain = true; voice.error = "پایان گفتار را بررسی کنید." }
                 scope.launch {
                     delay(1600)
                     if (active === engine && stopping && voice.listening) deliver(null)

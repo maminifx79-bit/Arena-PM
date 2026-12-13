@@ -64,6 +64,7 @@
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
+- `android/app/src/preview/AndroidManifest.xml`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`

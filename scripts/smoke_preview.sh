@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.avayekar.rc1
+pkg=ir.avayekar.rc2
 (cd delivery && sha256sum -c SHA256SUMS.txt)
+start=$(date +%s%3N)
 adb install delivery/Avaye-Kar.apk
+echo "::notice::adb install including transfer $(( $(date +%s%3N) - start )) ms"
 adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch.txt"
 grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
 grep 'TotalTime:' "$RUNNER_TEMP/launch.txt" | sed 's/^/::notice::/'

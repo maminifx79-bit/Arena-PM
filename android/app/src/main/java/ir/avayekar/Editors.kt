@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,7 +27,7 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
                  deletion: (@Composable () -> Unit)?, fields: @Composable ColumnScope.() -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun submit(remove: Boolean) {
         if (saving) return
@@ -37,8 +38,10 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
                 close(remove)
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: StaleTask) {
+                error = "کار تغییر کرده است. برای دیدن تازه‌ترین وضعیت، آن را ببندید و دوباره باز کنید."
             } catch (_: Exception) {
-                error = true
+                error = "ذخیره نشد. داده‌ها را بررسی کنید."
             } finally {
                 saving = false
                 confirming = false
@@ -53,7 +56,7 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Button({ submit(false) }, enabled = enabled && !saving) { Text("ذخیره") }
                 }
-                if (error) Text("ذخیره نشد. داده‌ها را بررسی کنید.", color = MaterialTheme.colorScheme.error)
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     fields()
@@ -178,9 +181,9 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
     Form(if (existing) "ویرایش کار" else "کار جدید", ready && t.title.isNotBlank() && !dateError && !timeError && (repeat.isBlank() || day != null) &&
             (offsets.isEmpty() || (hour != null && offsets.all { (it.toIntOrNull() ?: Int.MAX_VALUE) in -525600..525600 })),
         { close() }, persist = { remove ->
-            if (remove) dao.trash(t.id, true) else {
+            if (remove) dao.commitEditor(original,null,emptyList(),emptyList(),emptyList()) else {
                 val utc = if (day != null && hour != null) day.atTime(hour).atZone(ZoneId.of(t.timezone)).toInstant().toEpochMilli() else null
-                dao.save(t.copy(due_date = day?.toString(), due_time = hour?.toString(), due_at_utc = utc,
+                dao.commitEditor(original,t.copy(due_date = day?.toString(), due_time = hour?.toString(), due_at_utc = utc,
                     recurrence_rule = repeat.ifBlank { null }, series_id = if (repeat.isBlank()) null else t.series_id ?: newId(),
                     occurrence_date = if (repeat.isBlank()) null else day.toString()), children, split(tags), offsets.map { it.toInt() })
             }
@@ -193,6 +196,14 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
         }
         SectionChoice(sections,t.project_id,t.section_id) { t = t.copy(section_id = it) }
         Field("تاریخ شمسی، مانند ۱۴۰۵/۰۹/۲۲", date) { date = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((delta,label) in listOf(0L to "امروز",1L to "فردا",7L to "یک هفته بعد")) {
+                TextButton({
+                    val target = java.time.LocalDate.now(ZoneId.of(t.timezone)).plusDays(delta)
+                    date = SolarDate.from(target).numeric().faDigits()
+                },Modifier.testTag("shiftDay$delta")) { Text(label) }
+            }
+        }
         if (dateError) Text("تاریخ شمسی معتبر وارد کنید.", color = MaterialTheme.colorScheme.error)
         Field("ساعت، مانند ۱۶:۳۰", time) {
             if (time.isBlank() && it.isNotBlank() && offsetText.isBlank()) offsetText = defaultOffset
