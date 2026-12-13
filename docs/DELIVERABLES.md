@@ -110,6 +110,7 @@
 - `docs/INSTALL.md`
 - `docs/KNOWN_LIMITATIONS.md`
 - `docs/MANUAL_TEST_CHECKLIST.md`
+- `docs/NOTES.md`
 - `docs/PRD.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`

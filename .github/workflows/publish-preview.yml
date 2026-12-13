@@ -1,4 +1,4 @@
-name: Publish verified Avaye Kar auto filing
+name: Publish verified Avaye Kar notes
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: beaae448ee76797f379934b668fdb02ce31a728d
-      APK_SHA: 5d6e43c5253286cd9434554277cd95c6f86e6b3f9ff483715dd680fd51132374
-      TAG: daily-4
+      BUILD_SHA: 86c5528febcdc8e7371adaa83a6a46f86081a5db
+      APK_SHA: 352353446db1573b9f44bb277541925ba236b7514b019bc993189e5e1450726e
+      TAG: daily-5
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49119197447
+          run-id: 49122141842
           name: Avaye-Kar
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -42,7 +42,7 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49119197447" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49122141842" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
           gh release upload "$TAG" "$apk" SHA256SUMS.txt
