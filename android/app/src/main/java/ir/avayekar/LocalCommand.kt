@@ -22,6 +22,12 @@ internal data class LocalCommand(val intent: String, val target: String = "", va
         private val unnamed = Regex(".*پروژه (?:جدیدم|جدید|نامشخص|نامعلوم) (?:یه |یک )?(?:کار|تسک) (?:ثبت|اضافه) کن")
         fun parse(input: String,today: LocalDate): LocalCommand? {
             val text = Persian.normalize(input).trimEnd('.','!','?').trim().removePrefix("لطفا ")
+            // Reported questions/imperatives belong to the call, not to the task database.
+            if ((query.matches(text) || done.matches(text)) && !text.startsWith("کار ") && !text.startsWith("تسک ")) {
+                val speech = Communication(input)
+                speech.protect(input)
+                if (speech.hasContent) return null
+            }
             if (unnamed.matches(text)) return LocalCommand("needs_clarification")
             done.matchEntire(text)?.let { return LocalCommand("complete_task",it.groupValues[1]) }
             val update = move.matchEntire(text)

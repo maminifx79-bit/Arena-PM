@@ -49,12 +49,17 @@ object QuickParser {
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )بعد)(?!\\S))\\s*")
 
+    // A pause from the recognizer after a date or time is not a task boundary.
+    private val scheduleOnly = Regex("(?:$relative )?(?:ساعت )?$num(?::[0-9]{2}| و (?:نیم|ربع))?(?: $periods)?")
+    private fun schedule(value: String) = datePattern.matches(value) ||
+        (scheduleOnly.matches(value) && (value.contains("ساعت ") || value.contains(":")))
+
     private fun split(input: String): List<String> {
         val parts = mutableListOf<String>()
         val prepared = input.replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
             .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |قسمت |/[^0-9]))"),"؛$1")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
-            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
@@ -75,7 +80,14 @@ object QuickParser {
                 parts[parts.lastIndex] += " $current"
             } else if (current.isNotEmpty()) parts += current
         }
-        return parts
+        val joined = mutableListOf<String>()
+        for ((i,part) in parts.withIndex()) {
+            val previous = joined.lastOrNull()
+            if (previous != null && (schedule(previous) || i == parts.lastIndex && schedule(part))) {
+                joined[joined.lastIndex] = "$previous $part"
+            } else joined += part
+        }
+        return joined
     }
 
     private data class Hit(val id: String, val text: String, val explicit: Boolean, val score: Int)
@@ -113,11 +125,20 @@ object QuickParser {
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        return split(discourse.prepare(input)).mapNotNull { original ->
-            val inline = Regex("^(.+?) (#[^ ]+)(.*)$").matchEntire(original)
-            val route = discourse.route(inline?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: original)
-            var text = route.text
-            if (text.isBlank() || text in listOf("خب","خوب","بدون","حالا","بریم سراغ","بعدش","و")) return@mapNotNull null
+        val speech = Communication(input)
+        val parts = split(discourse.prepare(speech.protect(input)))
+        var pending = ""
+        return parts.mapIndexedNotNull { index,part ->
+            val inline = Regex("^(.+?) (#[^ ]+)(.*)$").matchEntire(part)
+            val route = discourse.route(inline?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: part)
+            val original = pending + part
+            var text = pending + route.text
+            if (index < parts.lastIndex && schedule(text.trim())) {
+                pending = text.trim() + " "
+                return@mapIndexedNotNull null
+            }
+            pending = ""
+            if (text.isBlank() || text in listOf("خب","خوب","بدون","حالا","بریم سراغ","بعدش","و")) return@mapIndexedNotNull null
             val warnings = mutableListOf<String>()
             if (text.contains("بعدا") || text.contains("باهاش")) warnings += "زمان یا مخاطب را بررسی کنید"
             val hits = if (route.pinned) emptyList() else projectHits(text,projects)
@@ -194,11 +215,13 @@ object QuickParser {
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
             val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
-            if (title.isEmpty() && original.isBlank()) return@mapNotNull null
-            val summary = if (compact) discourse.summarize(title) else title
-            Suggestion(summary.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
+            if (title.isEmpty() && original.isBlank()) return@mapIndexedNotNull null
+            val linked = speech.linked(original)
+            val summary = if (linked) speech.restore(title) else if (compact) discourse.summarize(title) else title
+            val source = speech.restore(original)
+            Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (compact && summary != original) original else "",tied || route.warning.isNotEmpty(),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank())
+                route.section,if (linked || compact && summary != source) source else "",tied || route.warning.isNotEmpty(),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank())
         }
     }
 }

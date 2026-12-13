@@ -36,6 +36,7 @@
 - `android/app/src/main/java/ir/avayekar/Backup.kt`
 - `android/app/src/main/java/ir/avayekar/BackupPanel.kt`
 - `android/app/src/main/java/ir/avayekar/CalendarScreen.kt`
+- `android/app/src/main/java/ir/avayekar/Communication.kt`
 - `android/app/src/main/java/ir/avayekar/DailyWorker.kt`
 - `android/app/src/main/java/ir/avayekar/Dates.kt`
 - `android/app/src/main/java/ir/avayekar/Dictation.kt`
@@ -64,6 +65,7 @@
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
+- `android/app/src/test/java/ir/avayekar/CommunicationTest.kt`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
