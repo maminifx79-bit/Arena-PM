@@ -1,6 +1,10 @@
 # وضعیت — ۲۰۲۶-۱۲-۱۳
 
-## آخرین وضعیت — [نامزد انتشار ۳](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-3)
+## آخرین وضعیت — [نامزد انتشار ۴](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-4)
+
+روی `652bac6`، CI، آزمون‌های رابط و ذخیره‌سازی، فشار و نصب امضاشده روی اندروید ۹ و ۱۴ تأیید شدند. [گزارش و جزئیات تکرار آزمون](TEST_REPORT.md)، [محدودیت‌ها](KNOWN_LIMITATIONS.md) و [روش انتقال](INSTALL.md). نصب مستقل و امضای موقت.
+
+## تاریخچه — [نامزد انتشار ۳](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-3)
 
 VERIFIED روی `805af0b`: CI، آزمون‌های متن مصنوعی، Room و رابط روی API 28 و 34، Monkey و نصب APK امضاشده روی API 28 و 34. [اعداد و مرز آزمون](TEST_REPORT.md). نصب مستقل و نه نسخهٔ پایدار. امضای دائمی، گیت‌های main و برچسب، شواهد کامل بخش ۲۸ و [آزمون فیزیکی](MANUAL_TEST_CHECKLIST.md) باز هستند. بخش‌های زیر تاریخچه‌اند.
 
