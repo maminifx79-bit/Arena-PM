@@ -73,9 +73,11 @@ fun Dashboard(dao: Records) {
         while (true) { delay(30_000); value = LocalDate.now(zone) }
     }
     val iso = today.toString()
+    var calendar by rememberSaveable { mutableStateOf(iso) }
     val active = all.filter { it.deleted_at == null }
     val due = active.filter { it.due_date == iso }
     val late = active.filter { !it.is_completed && it.due_date != null && it.due_date < iso }
+    var backupOpen by rememberSaveable { mutableStateOf(false) }
     var voiceOpen by rememberSaveable { mutableStateOf(false) }
     var screen by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,11 +97,12 @@ fun Dashboard(dao: Records) {
     BackHandler(screen != 0 || searching) {
         when { searching -> { searching = false; search = "" }; selected != null -> selected = null; else -> go(0) }
     }
-    val title = project?.name ?: tabs.getOrNull(screen) ?: "سطل بازیابی"
+    val title = project?.name ?: tabs.getOrNull(screen) ?: if (screen == 5) "تقویم" else "سطل بازیابی"
     val tasks = when (screen) {
         1 -> late + due
         2 -> active.filter { it.project_id == null || it.due_date == null }
         3 -> active.filter { it.project_id == selected }
+        5 -> active.filter { it.due_date == calendar }
         4 -> all.filter { it.deleted_at != null }
         else -> active
     }.filter { Persian.key(it.title + " " + it.description).contains(Persian.key(search)) }
@@ -122,7 +125,7 @@ fun Dashboard(dao: Records) {
                 icon = { Icon(Icons.Default.Add, null) }, onClick = {
                     if (createProject) projectDraft = Project() else draft = Task(
                         project_id = selected ?: projects.find { it.is_default && screen != 2 }?.id,
-                        due_date = if (screen == 1) iso else null)
+                        due_date = when (screen) { 1 -> iso; 5 -> calendar; else -> null })
                 })
         }
     }) { insets ->
@@ -137,7 +140,7 @@ fun Dashboard(dao: Records) {
                         }
                     }
                     Spacer(Modifier.width(10.dp))
-                } else if (selected != null || screen == 4) {
+                } else if (selected != null || screen >= 4) {
                     IconButton(onClick = { go(if (selected == null) 0 else 3) }) { Icon(Icons.Default.Close, "بازگشت") }
                 }
                 Text(if (screen == 0) "آوای کار" else title, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.Bold,
@@ -146,11 +149,14 @@ fun Dashboard(dao: Records) {
                 if (screen != 3 || project != null) IconButton(onClick = { searching = !searching; search = "" }) {
                     Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "جست‌وجو")
                 }
+                if (screen == 0) IconButton(onClick = { calendar = iso; go(5) }) { Icon(Icons.Default.DateRange, "تقویم شمسی") }
+                if (screen == 0) IconButton(onClick = { backupOpen = true }) { Icon(Icons.Default.Settings, "پشتیبان‌گیری و خروجی") }
                 if (screen == 0) IconButton(onClick = { go(4) }) { Icon(Icons.Default.Delete, "سطل بازیابی") }
             }
             if (searching) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("جست‌وجوی کارها") }, singleLine = true)
             key(screen, selected) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
+                    if (screen == 5) item { CalendarScreen(LocalDate.parse(calendar), active) { calendar = it.toString() } }
                     if (screen == 0 && !searching) {
                         item { Overview(today, due, late.size, projects.count { !it.is_archived }) { go(1) } }
                         item { Heading("همهٔ کارها", active.size) }
@@ -197,6 +203,7 @@ fun Dashboard(dao: Records) {
             }
         }
     }
+    if (backupOpen) BackupPanel { backupOpen = false }
     if (voiceOpen) VoicePanel { voiceOpen = false }
     draft?.let { item -> TaskEditor(item, projects, dao) { draft = null } }
     projectDraft?.let { p -> ProjectEditor(p, projects, dao) { if (it) selected = null; projectDraft = null } }

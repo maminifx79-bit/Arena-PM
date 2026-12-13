@@ -9,12 +9,16 @@
 - `LICENSE`
 - `README.md`
 - `android/app/build.gradle.kts`
+- `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/assets/fonts/OFL.txt`
 - `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`
 - `android/app/src/main/java/ir/avayekar/Alarms.kt`
+- `android/app/src/main/java/ir/avayekar/Backup.kt`
+- `android/app/src/main/java/ir/avayekar/BackupPanel.kt`
+- `android/app/src/main/java/ir/avayekar/CalendarScreen.kt`
 - `android/app/src/main/java/ir/avayekar/CaptureService.kt`
 - `android/app/src/main/java/ir/avayekar/Cloud.kt`
 - `android/app/src/main/java/ir/avayekar/Dates.kt`
@@ -64,6 +68,7 @@
 - `docs/API_SETUP.md`
 - `docs/ARCHITECTURE.md`
 - `docs/BACKEND_SETUP.md`
+- `docs/BACKUP_RESTORE.md`
 - `docs/DECISIONS.md`
 - `docs/DELIVERABLES.md`
 - `docs/IMPLEMENTATION_PLAN.md`
