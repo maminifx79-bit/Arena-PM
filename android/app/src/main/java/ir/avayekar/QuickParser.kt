@@ -85,6 +85,7 @@ object QuickParser {
             val best = names.maxByOrNull { it.length }
             if (best != null) {
                 val marked = text.contains("#$best") || text.contains("پروژه $best") || text.contains("برای $best")
+                // Keep ordinary nouns in the title, e.g. «خرید نان» or «نظافت خانه».
                 Hit(p.id,best,true,if (marked) 1000 else 500)
             } else {
                 val keys = p.keywords.mapNotNull { spans[Persian.key(it)] }.distinct()
@@ -111,10 +112,11 @@ object QuickParser {
             val owner = when {
                 tied || unknown -> null
                 best?.explicit == true -> best.id
-                else -> inherited ?: currentProject ?: best?.id
+                else -> if (best != null && best.score >= 100) best.id else inherited ?: currentProject ?: best?.id
             }
             if (unknown || tied) { inherited = null; warnings += "پروژه را انتخاب کنید" }
-            if (!tied && best?.explicit == true) {
+            if (!tied && best?.explicit == true && (best.score >= 1000 ||
+                    text.startsWith("تو ${best.text} ") || text.startsWith("توی ${best.text} "))) {
                 val name = Regex.escape(best.text)
                 val marker = Regex("(?<!\\S)(?:(?:برای|تو|توی|در|واسه|داخل) )?(?:پروژه(?: ی)? |#)?$name(?: هم)?(?!\\S)")
                 if (text.startsWith("برای ") || text.startsWith("پروژه ") || text.startsWith("تو پروژه ")) inherited = owner

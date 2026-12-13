@@ -34,7 +34,18 @@ class AvayeApp : Application() {
 object StorageModule {
     @Provides @Singleton
     fun store(@ApplicationContext context: Context): Store =
-        Room.databaseBuilder(context, Store::class.java, "avaye.db").build()
+        Room.databaseBuilder(context, Store::class.java, "avaye.db")
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    // Seed only on first creation; deleting or restoring never reintroduces these.
+                    listOf("خانه", "شخصی", "خرید", "کاری").forEachIndexed { color, name ->
+                        val now = System.currentTimeMillis()
+                        db.execSQL("""INSERT INTO projects
+                            (id,name,description,color,icon,is_default,is_archived,created_at,updated_at)
+                            VALUES (?,?,'',?,'folder',0,0,?,?)""", arrayOf(newId(),name,color,now,now))
+                    }
+                }
+            }).build()
 }
 
 fun newId(): String {

@@ -123,7 +123,7 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = 3,overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(p?.let { "# ${it.name}" } ?: "ورودی",row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
-                                    row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.projectHint).joinToString("  ·  "),
+                                    row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
                                 if (row.note.isNotEmpty()) Text(row.note,color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.ambiguousHour != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,7 +143,9 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
                 }
             }
             if (rows.size > 30) Text("حداکثر ۳۰ کار را یکجا وارد کنید.",color = colors.error)
-            if (rows.any { it.second.reminder != null }) ReminderAccess()
+            if (rows.any { it.second.reminder != null }) {
+                Column(Modifier.heightIn(max = 105.dp).verticalScroll(rememberScrollState())) { ReminderAccess() }
+            }
             if (failure.isNotEmpty()) Text(failure,color = colors.error)
             Row(Modifier.fillMaxWidth().padding(top = 12.dp),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalIconButton(onClick = { if (speech.listening) speech.finish() else speech.start() },enabled = !busy,modifier = Modifier.size(52.dp)) {
@@ -172,11 +174,12 @@ fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalD
 @Composable
 private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: LocalDate,close: () -> Unit,save: (Suggestion) -> Unit) {
     var row by remember { mutableStateOf(value) }
+    var labels by remember { mutableStateOf(row.tags.joinToString("، ")) }
     var date by remember { mutableStateOf(row.date?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
     var hour by remember { mutableStateOf(row.time?.toString()?.faDigits().orEmpty()) }
     val day = SolarDate.parse(date)
     val time = runCatching { LocalTime.parse(Persian.normalize(hour)) }.getOrNull()
-    val valid = row.title.isNotBlank() && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
+    val valid = row.title.isNotBlank() && (row.repeat == null || day != null) && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
     AlertDialog(onDismissRequest = close, title = { Text("ویرایش کار") },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Field("عنوان",row.title) { row = row.copy(title = it) }
@@ -187,11 +190,16 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,today: Lo
             Field("تاریخ شمسی",date) { date = it }
             Field("ساعت ۲۴ ساعته، مثلاً ۱۸:۳۰",hour) { hour = it }
             Choice("اولویت",row.priority,priorities) { row = row.copy(priority = it) }
+            Field("برچسب‌ها با ویرگول",labels) { labels = it }
+            val repeats = linkedMapOf("" to "ندارد", "FREQ=DAILY" to "هر روز", "FREQ=YEARLY" to "هر سال")
+            day?.let { repeats["FREQ=WEEKLY;BYDAY=${Recurrence.weekday(it)}"] = "هر هفته" }
+            row.repeat?.let { repeats.putIfAbsent(it,"طبق گفتار") }
+            Choice("تکرار",row.repeat.orEmpty(),repeats) { row = row.copy(repeat = it.ifEmpty { null }) }
             val options = linkedMapOf("" to "ندارد","0" to "سر موعد","-10" to "۱۰ دقیقه قبل","-30" to "نیم ساعت قبل","-60" to "یک ساعت قبل")
             row.reminder?.let { options.putIfAbsent(it.toString(),"${-it} دقیقه قبل".faDigits()) }
             Choice("یادآور",row.reminder?.toString().orEmpty(),options) { row = row.copy(reminder = it.toIntOrNull()) }
             if (!valid) Text("عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد.")
         }
-    },confirmButton = { Button({ save(row.copy(date = day,time = time,ambiguousHour = null,note = "",projectHint = null)) }, enabled = valid) { Text("تأیید") } },
+    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,ambiguousHour = null,note = "",projectHint = null)) }, enabled = valid) { Text("تأیید") } },
     dismissButton = { TextButton(close) { Text("لغو") } })
 }
