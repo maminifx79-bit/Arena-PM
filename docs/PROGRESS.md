@@ -1,6 +1,10 @@
 # وضعیت — ۲۰۲۶-۱۲-۱۳
 
-## آخرین وضعیت — [نامزد انتشار ۵](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-5)
+## آخرین وضعیت — [نامزد انتشار ۶](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-6)
+
+روی `38fbb08`، [اعلان‌ها و چند هشدار](REMINDERS.md)، [گفتار آفلاین](OFFLINE.md)، ۳۸ آزمون روی هر دو شبیه‌ساز، فشار و نصب امضاشده در حالت پرواز بررسی شدند. [نتیجه و آزمون تکراری](TEST_REPORT.md)، [محدودیت‌ها](KNOWN_LIMITATIONS.md) و [انتقال](INSTALL.md). نصب مستقل و امضای موقت.
+
+## تاریخچه — [نامزد انتشار ۵](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-5)
 
 روی `38b5f86`، [گفتار فارسی آفلاین](OFFLINE.md)، ۳۵ آزمون روی هر دو شبیه‌ساز، فشار و نصب امضاشده در حالت پرواز تأیید شدند. [گزارش](TEST_REPORT.md)، [محدودیت‌ها](KNOWN_LIMITATIONS.md) و [انتقال](INSTALL.md). نصب مستقل و امضای موقت.
 
