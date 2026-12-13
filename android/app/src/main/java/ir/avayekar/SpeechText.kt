@@ -1,6 +1,6 @@
 package ir.avayekar
 
-/** Post-recognition only. We never receive the recognizer's raw audio. */
+/** Post-recognition only. Text normalization has no access to microphone buffers. */
 object SpeechText {
     private val marker = Regex("(?i)[\\[(<](?:noise|music|silence|inaudible|laughter|نویز|صدای محیط|موسیقی|سکوت|نامفهوم|خنده|سرفه)[\\])>]")
     private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")

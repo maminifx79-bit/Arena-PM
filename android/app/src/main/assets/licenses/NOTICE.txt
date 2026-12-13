@@ -1,0 +1,8 @@
+Persian speech recognition: Vosk Android 0.3.75, Persian small model 0.42
+Alpha Cephei / Vosk contributors, Apache License 2.0
+https://github.com/alphacep/vosk-api
+https://alphacephei.com/vosk/models
+
+Java Native Access 5.18.1, JNA contributors, used under Apache License 2.0
+https://github.com/java-native-access/jna
+See Apache-2.0.txt in this directory.

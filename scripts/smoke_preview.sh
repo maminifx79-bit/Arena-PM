@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.avayekar.rc4
+pkg=ir.avayekar.rc5
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 python - <<'PYTHON'
 import subprocess,time

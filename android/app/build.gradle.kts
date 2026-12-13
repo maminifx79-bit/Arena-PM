@@ -1,3 +1,7 @@
+import java.io.IOException
+import java.security.MessageDigest
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.app)
     alias(libs.plugins.kotlin.android)
@@ -9,6 +13,8 @@ android {
     namespace = "ir.avayekar"
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
     compileSdk = 36
+    androidResources { noCompress += "zip" }
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/persian"))
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "ir.avayekar"
@@ -45,8 +51,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc4"
-            versionNameSuffix = "-rc.4"
+            applicationIdSuffix = ".rc5"
+            versionNameSuffix = "-rc.5"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
@@ -64,6 +70,8 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
@@ -81,3 +89,34 @@ dependencies {
     testRuntimeOnly(libs.launcher)
 }
 ksp { arg("room.schemaLocation", rootProject.file("schemas").absolutePath) }
+
+// Build-time dependency only. The phone never contacts a model server, even on first use.
+val bundlePersian by tasks.registering {
+    val archive = layout.buildDirectory.file("generated/persian/fa.zip").get().asFile
+    val local = providers.environmentVariable("AVAYE_FA_ZIP").orNull
+    val offline = gradle.startParameter.isOffline
+    val expected = "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46"
+    inputs.property("sha256", expected)
+    outputs.file(archive)
+    doLast {
+        archive.parentFile.mkdirs()
+        val tmp = archive.resolveSibling("fa.part")
+        try {
+            if (local != null) File(local).copyTo(tmp, overwrite = true)
+            else {
+                check(!offline) { "Set AVAYE_FA_ZIP for a clean offline build" }
+                val name = "vosk-" + "model-small-fa-0.42.zip"
+                val url = URI("https://alphacephei.com/vosk/models/$name").toURL()
+                for (attempt in 1..3) try {
+                    url.openConnection().apply { connectTimeout = 20000; readTimeout = 90000 }
+                        .getInputStream().use { src -> tmp.outputStream().use { src.copyTo(it) } }
+                    break
+                } catch (e: IOException) { if (attempt == 3) throw e }
+            }
+            val hash = MessageDigest.getInstance("SHA-256").digest(tmp.readBytes()).joinToString("") { "%02x".format(it) }
+            check(hash == expected) { "Incorrect Persian model checksum" }
+            tmp.copyTo(archive, overwrite = true)
+        } finally { tmp.delete() }
+    }
+}
+tasks.named("preBuild") { dependsOn(bundlePersian) }

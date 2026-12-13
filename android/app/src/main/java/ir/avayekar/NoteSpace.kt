@@ -256,6 +256,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         if (body.text.isEmpty()) Text("شروع به نوشتن کنید یا میکروفون را بزنید…",color = colors.onSurfaceVariant)
                         field()
                     } })
+                if (speech.preparing) Text("آماده‌سازی گفتار آفلاین…",color = colors.primary)
                 if (speech.partial.isNotBlank()) Text(speech.partial.takeLast(180),color = colors.primary,maxLines = 4)
                 if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
                 if (error.isNotBlank()) Text(error,color = colors.error)

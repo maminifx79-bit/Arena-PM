@@ -151,8 +151,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     var manualEdit by rememberSaveable { mutableStateOf(false) }
-    val names = remember(vocabulary) { vocabulary.flatMap { it.names }.map(Persian::key).toSet() }
-    val speech = rememberDictation(prefs["continuous"] != "false",names = names) {
+    val speech = rememberDictation(prefs["continuous"] != "false") {
         input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
         fromVoice = true
     }
@@ -219,7 +218,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (speech.listening) "گوش می‌دهم…  ${speech.elapsed} ثانیه".faDigits() else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
+                Text(if (speech.preparing) "آماده‌سازی گفتار آفلاین…" else if (speech.listening) "گوش می‌دهم…  ${speech.elapsed} ثانیه".faDigits() else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,"بستن") }
             }
             if (!speech.listening && input.isEmpty() && !previousDraft.isNullOrBlank()) {
@@ -250,7 +249,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
                 }
             }
-            if ((reviewRequired || speech.uncertain) && !speech.listening) Text("بخشی از صدا نامطمئن بود؛ پیش از ثبت متن را بررسی کنید.",color = colors.error)
+            if ((reviewRequired || speech.uncertain) && !speech.listening) Text("پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید.",color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (command != null && !speech.listening) {
                 val targets = command.matches(tasks)

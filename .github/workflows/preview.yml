@@ -1,6 +1,9 @@
-name: Installable Avaye Kar reminder preview
+name: Installable offline Persian preview
 on:
   workflow_dispatch:
+  push:
+    branches: ["arena/a8999d28-arena-pm"]
+    paths: [".github/workflows/preview.yml"]
 permissions:
   contents: read
 jobs:
@@ -46,11 +49,11 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'آوای کار'" "$RUNNER_TEMP/badging.txt"
-          grep -q "package: name='ir.avayekar.rc4'" "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='ir.avayekar.rc5'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
-          test "$(stat -c %s "$apk")" -lt 60000000
+          test "$(stat -c %s "$apk")" -lt 125000000
           python scripts/scan_apk.py "$apk"
           cd delivery
           sha256sum Avaye-Kar.apk | tee SHA256SUMS.txt | sed 's/^/::notice::/'
@@ -88,6 +91,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
+            scripts/offline_emulator.sh
             scripts/smoke_preview.sh
-            adb uninstall ir.avayekar.rc4
-            python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc4
+            adb uninstall ir.avayekar.rc5
+            python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc5

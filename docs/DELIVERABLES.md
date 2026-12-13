@@ -5,7 +5,6 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
-- `.github/workflows/model-check.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -15,6 +14,7 @@
 - `README.md`
 - `android/app/build.gradle.kts`
 - `android/app/proguard-rules.pro`
+- `android/app/src/androidTest/assets/meeting.pcm`
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ClockStorageTest.kt`
@@ -26,6 +26,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/NoteUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotesTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotificationTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/OfflineSpeechTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/QuickAddTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/SectionUiTest.kt`
@@ -35,6 +36,8 @@
 - `android/app/src/main/AndroidManifest.xml`
 - `android/app/src/main/assets/fonts/OFL.txt`
 - `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`
+- `android/app/src/main/assets/licenses/Apache-2.0.txt`
+- `android/app/src/main/assets/licenses/NOTICE.txt`
 - `android/app/src/main/java/ir/avayekar/Alarms.kt`
 - `android/app/src/main/java/ir/avayekar/Backup.kt`
 - `android/app/src/main/java/ir/avayekar/BackupPanel.kt`
@@ -50,6 +53,7 @@
 - `android/app/src/main/java/ir/avayekar/NoteAlerts.kt`
 - `android/app/src/main/java/ir/avayekar/NoteSpace.kt`
 - `android/app/src/main/java/ir/avayekar/Notes.kt`
+- `android/app/src/main/java/ir/avayekar/OfflineSpeech.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
 - `android/app/src/main/java/ir/avayekar/ProjectVocabulary.kt`
 - `android/app/src/main/java/ir/avayekar/QuickAdd.kt`
@@ -78,6 +82,7 @@
 - `android/app/src/test/java/ir/avayekar/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/avayekar/SpokenClockTest.kt`
 - `android/app/src/test/java/ir/avayekar/TaskIndexTest.kt`
+- `android/app/src/test/java/ir/avayekar/TranscriptTest.kt`
 - `android/app/src/test/java/ir/avayekar/TransferTest.kt`
 - `android/app/src/test/java/ir/avayekar/VoiceContractTest.kt`
 - `android/app/src/test/java/ir/avayekar/WavTest.kt`
@@ -138,6 +143,7 @@
 - `docs/TEST_REPORT.md`
 - `scripts/check_secrets.sh`
 - `scripts/gen_json_schema.py`
+- `scripts/offline_emulator.sh`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`
 - `scripts/run_monkey.sh`

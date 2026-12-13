@@ -1,4 +1,4 @@
-name: Android compatibility and midnight reminder checks
+name: Offline speech and Android compatibility tests
 on:
   workflow_dispatch:
   workflow_call:
@@ -41,6 +41,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
+            scripts/offline_emulator.sh
             android/gradlew -p android connectedDebugAndroidTest
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             scripts/profile_launch.sh
