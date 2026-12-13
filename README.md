@@ -1,6 +1,6 @@
 # آوای کار — Arena-PM
 
-[دانلود آوای کار برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/rc-4/Avaye-Kar.apk) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
+[دانلود آوای کار برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/rc-5/Avaye-Kar.apk) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
 
 مدیریت پروژه و کار با رابط فارسی و ورودی گفتار برای Android 9 به بالا. **نسخهٔ توسعه، نه انتشار ۱٫۰٫۰.** انتشار تا تکمیل دروازه‌های کیفیت و دسترسی به Secrets متوقف است.
 

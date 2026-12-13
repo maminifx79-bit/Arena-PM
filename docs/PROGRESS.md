@@ -1,6 +1,10 @@
 # وضعیت — ۲۰۲۶-۱۲-۱۳
 
-## آخرین وضعیت — [نامزد انتشار ۴](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-4)
+## آخرین وضعیت — [نامزد انتشار ۵](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-5)
+
+روی `38b5f86`، [گفتار فارسی آفلاین](OFFLINE.md)، ۳۵ آزمون روی هر دو شبیه‌ساز، فشار و نصب امضاشده در حالت پرواز تأیید شدند. [گزارش](TEST_REPORT.md)، [محدودیت‌ها](KNOWN_LIMITATIONS.md) و [انتقال](INSTALL.md). نصب مستقل و امضای موقت.
+
+## تاریخچه — [نامزد انتشار ۴](https://github.com/maminifx79-bit/Arena-PM/releases/tag/rc-4)
 
 روی `652bac6`، CI، آزمون‌های رابط و ذخیره‌سازی، فشار و نصب امضاشده روی اندروید ۹ و ۱۴ تأیید شدند. [گزارش و جزئیات تکرار آزمون](TEST_REPORT.md)، [محدودیت‌ها](KNOWN_LIMITATIONS.md) و [روش انتقال](INSTALL.md). نصب مستقل و امضای موقت.
 
