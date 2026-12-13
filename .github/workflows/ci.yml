@@ -72,8 +72,7 @@ jobs:
       - name: Check exported Room schema
         if: always()
         run: |
-          gzip -c android/schemas/ir.avayekar.Store/3.json | base64 -w0 | fold -w3000 | awk '{print "::notice title=Schema" NR "::" $0}'
-          schema=android/schemas/ir.avayekar.Store/2.json
+          schema=android/schemas/ir.avayekar.Store/3.json
           test -s "$schema"
           git show "HEAD:$schema" > "$RUNNER_TEMP/expected.json"
           diff <(jq -S . "$RUNNER_TEMP/expected.json") <(jq -S . "$schema")

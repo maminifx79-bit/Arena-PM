@@ -1,4 +1,4 @@
-name: Notes and Android tests
+name: Notebook and speech checks
 on:
   workflow_dispatch:
   workflow_call:

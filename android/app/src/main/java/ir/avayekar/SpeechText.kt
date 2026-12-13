@@ -6,21 +6,40 @@ object SpeechText {
     private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")
     private val correction = Regex("(امروز|فردا|پس فردا|پس‌فردا|شنبه|یکشنبه|دوشنبه|سه شنبه|چهارشنبه|پنجشنبه|جمعه)[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=امروز|فردا|پس ?فردا|شنبه|یکشنبه|دوشنبه|سه شنبه|چهارشنبه|پنجشنبه|جمعه)")
     private val repeat = Regex("(?<!\\p{L})([\\p{L}‌]{2,30})(?:[،, ]+\\1)+(?!\\p{L})")
-    private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]{2,})")
+    private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
     fun clean(raw: String, task: Boolean): String {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
-        if (task) text = text.replace(fragments,"").replace(repeat,"$1")
+        if (task) text = text.replace(fragments) { m ->
+            if (m.groupValues[1] in setOf("با","به","از","تا","در","رو","که","تو","من","یک","هر","نه","بر","این","اون","برای")) m.value else ""
+        }.replace(repeat,"$1")
             .replace(correction,"")
             .replace(Regex("پروژه [^،,؛\\n]{1,35}?[،, ]+نه[،, ]+(?:ببخشید |منظورم )?(?=پروژه )"),"")
             .replace(Regex("(?:^| )((?:با|به|برای|ساعت|پروژه) [^ ،,]+) \\1(?= |$)")," $1")
         return text.trim(' ','،',',','؛').takeIf { it.any(Char::isLetterOrDigit) }.orEmpty()
     }
     data class Pick(val text: String,val uncertain: Boolean)
-    fun pick(options: List<String>,scores: FloatArray?,task: Boolean): Pick {
-        val index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
+    // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
+    private fun destination(text: String,names: Set<String>): String? {
+        val after = Persian.normalize(text).substringAfter("پروژه ","")
+        if (after.isBlank()) return null
+        val words = after.split(' ').take(10)
+        return words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
+    }
+    fun pick(options: List<String>,scores: FloatArray?,task: Boolean,names: Set<String> = emptySet()): Pick {
+        var index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
+        var conflict = false
+        if (task && names.isNotEmpty() && options.size > 1 && options[index].contains("پروژه")) {
+            val first = scores?.getOrNull(index) ?: -1f
+            val choices = options.indices.filter { i ->
+                val score = scores?.getOrNull(i) ?: -1f
+                first < 0 || score < 0 || first - score <= 0.12f
+            }.mapNotNull { i -> destination(options[i],names)?.let { i to it } }
+            conflict = choices.map { it.second }.distinct().size > 1
+            if (!conflict && choices.isNotEmpty() && destination(options[index],names) == null && first in 0f..0.7f) index = choices.first().first
+        }
         val raw = options[index]
         val score = scores?.getOrNull(index) ?: -1f
-        return Pick(if (task) clean(raw,true) else raw,index != 0 || score in 0f..0.55f || marker.containsMatchIn(raw) ||
+        return Pick(if (task) clean(raw,true) else raw,conflict || index != 0 || score in 0f..0.55f || marker.containsMatchIn(raw) ||
             raw.contains("نه ببخشید") || raw.contains("نه منظورم"))
     }
 }

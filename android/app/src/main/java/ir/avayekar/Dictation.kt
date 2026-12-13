@@ -29,7 +29,7 @@ class Dictation {
 }
 
 @Composable
-fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90, onWords: (String) -> Unit): Dictation {
+fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90, names: Set<String> = emptySet(), onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
     val scope = rememberCoroutineScope()
@@ -62,11 +62,14 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         if (words.isNotBlank()) receive(words) else if (!received) voice.error = "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید."
     }
     fun accept(results: List<String>?, scores: FloatArray?, restart: Boolean) {
-        val pick = SpeechText.pick(results.orEmpty(),scores,!notes)
+        val pick = SpeechText.pick(results.orEmpty(),scores,!notes,names)
         if (pick.uncertain) voice.uncertain = true
         if (pick.text.isNotBlank()) pauses = 0
         if (pick.text.isEmpty() && !results.isNullOrEmpty()) voice.partial = ""
-        deliver(pick.text,restart)
+        if (restart && pick.text.isBlank() && voice.partial.isBlank() && continuous && !stopping && pauses < 3 && voice.elapsed < maxSeconds) {
+            pauses++
+            between = true
+        } else deliver(pick.text,restart)
     }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
         voice.listening = false

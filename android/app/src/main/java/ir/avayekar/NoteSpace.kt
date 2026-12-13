@@ -167,7 +167,16 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             scope.launch { persist() }
         } else error = "ظرفیت یادداشت پر شد. آخرین قطعه ذخیره نشد؛ یادداشت جدید بسازید."
     }
+    LaunchedEffect(error) { if (error.isNotEmpty() && speech.listening) speech.finish() }
     LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
+    DisposableEffect(Unit) {
+        val activity = ctx as? androidx.activity.ComponentActivity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && !busy && row != last) scope.launch { persist() }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
     val export = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
             val text = row.title + "\n\n" + row.body

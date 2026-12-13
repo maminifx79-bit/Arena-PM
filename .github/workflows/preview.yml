@@ -1,6 +1,9 @@
 name: Installable Avaye Kar preview
 on:
   workflow_dispatch:
+  push:
+    branches: ["arena/a8999d28-arena-pm"]
+    paths: [".github/workflows/preview.yml"]
 permissions:
   contents: read
 jobs:

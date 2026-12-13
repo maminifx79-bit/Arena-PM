@@ -73,6 +73,7 @@
 - `android/gradlew.bat`
 - `android/schemas/ir.avayekar.Store/1.json`
 - `android/schemas/ir.avayekar.Store/2.json`
+- `android/schemas/ir.avayekar.Store/3.json`
 - `android/settings.gradle.kts`
 - `backend/.dockerignore`
 - `backend/Dockerfile`

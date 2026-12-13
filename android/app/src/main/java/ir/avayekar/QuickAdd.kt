@@ -113,7 +113,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     var manualEdit by rememberSaveable { mutableStateOf(false) }
-    val speech = rememberDictation(prefs["continuous"] != "false") {
+    val names = remember(vocabulary) { vocabulary.flatMap { it.names }.map(Persian::key).toSet() }
+    val speech = rememberDictation(prefs["continuous"] != "false",names = names) {
         input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
         fromVoice = true
     }

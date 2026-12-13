@@ -20,4 +20,14 @@ class SpeechTextTest {
         assertEquals("اممم خط جدید",NoteText.append("","اممم خط جدید",false,false,false))
         assertEquals("الف\n\nب",NoteText.append("الف","ب",true,false,true))
     }
+    @Test fun knownProjectsBiasCloseHypothesesButNeverAllowBlindSwitching() {
+        val names = setOf("باران","بهار")
+        val close = SpeechText.pick(listOf("پروژه بارن جلسه","پروژه باران جلسه"),floatArrayOf(.63f,.6f),true,names)
+        assertEquals("پروژه باران جلسه",close.text)
+        assertTrue(close.uncertain)
+        assertTrue(SpeechText.pick(listOf("پروژه بهار جلسه","پروژه باران جلسه"),null,true,names).uncertain)
+        assertEquals("با باران تماس بگیرم",SpeechText.clean("با باران تماس بگیرم",true))
+        assertEquals("ساعت نه صبح",SpeechText.clean("ساعت نه صبح",true))
+        assertEquals("پروژه بارن",SpeechText.pick(listOf("پروژه بارن","پروژه باران"),floatArrayOf(.98f,.3f),true,names).text)
+    }
 }
