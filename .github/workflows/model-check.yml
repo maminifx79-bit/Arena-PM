@@ -16,15 +16,15 @@ jobs:
           sha256sum fa.zip |sed 's/^/::notice::/'
           unzip -l fa.zip |xargs echo ::notice::
           unzip -q fa.zip
+          curl -fsSL https://alphacephei.com/vosk/models | grep -A7 'small-fa-0.42' | xargs echo ::notice::
+          cat */test/test.txt */README |xargs echo ::notice::
+          file */test/test.wav |sed 's/^/::notice::/'
           pip install vosk==0.3.45
-          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng sox
           python - <<'PY'
-          import vosk,subprocess,json
-          model=vosk.Model('vosk-' 'model-small-fa-0.42')
-          for text in ['فردا ساعت ده صبح','فردا ساعت ده صبح جلسه دارم','سلام','سلام خوبی','فردا ساعت هشت صبح','سلام من علی هستم','امروز','فردا','ساعت ده صبح','فردا ساعت ده صبح نان بخرم']:
-            for speed in [125,155]:
-              subprocess.run(['espeak-ng','-v','fa','-s',str(speed),'-w','a.wav',text],check=True)
-              data=subprocess.check_output(['sox','a.wav','-r','16000','-t','s16','-'])
-              rec=vosk.KaldiRecognizer(model,16000);rec.AcceptWaveform(data)
-              print('::notice::',text,speed,json.loads(rec.FinalResult())['text'])
+          import vosk,glob,wave
+          model=vosk.Model(glob.glob('vosk-*')[0]);r=vosk.KaldiRecognizer(model,16000);r.SetWords(True)
+          f=wave.open(glob.glob('*/test/test.wav')[0]);
+          while data:=f.readframes(1600):
+            if r.AcceptWaveform(data): print('::notice::',' '.join(r.Result().split()))
+          print('::notice::',' '.join(r.FinalResult().split()))
           PY
