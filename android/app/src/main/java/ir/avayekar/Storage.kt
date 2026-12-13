@@ -139,4 +139,5 @@ data class Setting(@PrimaryKey val key: String, val value: String, val updated_a
     version = 1, exportSchema = true)
 abstract class Store : RoomDatabase() {
     abstract fun records(): Records
+    abstract fun voice(): VoiceDao
 }
