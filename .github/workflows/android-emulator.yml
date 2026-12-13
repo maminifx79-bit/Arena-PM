@@ -43,7 +43,7 @@ jobs:
           script: |
             android/gradlew -p android connectedDebugAndroidTest
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -S -W ir.avayekar/.MainActivity > "$RUNNER_TEMP/startup.txt"
+            scripts/profile_launch.sh
             scripts/run_monkey.sh
       - name: Summarize failures and metrics
         if: always()

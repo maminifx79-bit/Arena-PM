@@ -17,6 +17,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/CommandTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NoteUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotesTest.kt`
@@ -127,6 +128,7 @@
 - `docs/TEST_REPORT.md`
 - `scripts/check_secrets.sh`
 - `scripts/gen_json_schema.py`
+- `scripts/profile_launch.sh`
 - `scripts/run_monkey.sh`
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`

@@ -60,13 +60,17 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
     }
 }
 
-internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String): Receipt = withTransaction {
+internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String,automatic: Boolean = false): Receipt = withTransaction {
     require(items.size in 1..30)
     val dao = records()
     val created = mutableListOf<Project>()
     val taskIds = mutableListOf<String>()
     val known = dao.projects().first().toMutableList()
     val aliases = dao.vocabulary().first().filter { it.kind == "alias" }.groupBy { it.project_id }
+    // Check again inside the writer transaction: flows can lag another save/restore.
+    val openKeys: MutableSet<Triple<String?,String?,String>> = if (!automatic) mutableSetOf() else dao.tasksIncludingTrash().first()
+        .filter { !it.is_completed && it.deleted_at == null }
+        .mapTo(mutableSetOf()) { Triple(it.project_id,it.due_date,Persian.key(it.title)) }
     val rows = items.mapIndexed { index,item ->
         require(!item.needsReview && item.ambiguousHour == null && (item.reminder == null || item.time != null && item.date != null))
         val id = item.newProject?.let { name ->
@@ -82,10 +86,12 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         if (id != null) require(known.any { it.id == id && !it.is_archived })
         val row = item.copy(project = id,newProject = null)
         val task = row.asTask(zone,spoken,batch,index)
+        if (automatic) require(openKeys.add(Triple(task.project_id,task.due_date,Persian.key(task.title))))
         dao.save(task,emptyList(),row.tags,listOfNotNull(row.reminder))
         taskIds += task.id
         row
     }
+    dao.forgetDraft()
     Receipt(rows,taskIds,created)
 }
 
@@ -132,13 +138,36 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
     val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
-    fun submit() {
+    val dao = db.records()
+    val previousDraft by remember(dao) { dao.draftText() }.collectAsState(null)
+    var touched by rememberSaveable { mutableStateOf(false) }
+    suspend fun storeText(text: String) {
+        if (text.isNotBlank()) dao.storeSettings(listOf(Setting("capture.draft",text)))
+        else if (touched) dao.forgetDraft()
+    }
+    LaunchedEffect(input,busy) {
+        if (!busy && (input.isNotEmpty() || touched)) {
+            touched = true
+            if (!fromVoice) kotlinx.coroutines.delay(350)
+            runCatching { storeText(input) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failure = "پیش‌نویس ذخیره نشد." }
+        }
+    }
+    fun dismissCapture() {
+        if (busy) return
+        if (speech.listening) { speech.finish(); return }
+        busy = true
+        scope.launch {
+            runCatching { storeText(input) }.onSuccess { close() }
+                .onFailure { failure = "پیش‌نویس ذخیره نشد."; busy = false }
+        }
+    }
+    fun submit(automatic: Boolean = false) {
         if (busy || !ready) return
         val entries = rows.map { it.second }
         busy = true
         scope.launch {
-            runCatching { db.saveSuggestions(entries,zone,fromVoice,batch) }
-                .onSuccess { saved(it) }.onFailure { failure = "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."; busy = false }
+            runCatching { db.saveSuggestions(entries,zone,fromVoice,batch,automatic) }
+                .onSuccess { saved(it) }.onFailure { failure = if (automatic) "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید." else "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."; busy = false }
         }
     }
     // Appending a second dictation must not silently approve an earlier uncertain segment.
@@ -150,15 +179,21 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     LaunchedEffect(speech.completed) {
         if (speech.completed && !speech.listening) {
             speech.completed = false
-            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
+            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit(automatic = true)
         }
     }
-    ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (speech.listening) "گوش می‌دهم…  ${speech.elapsed} ثانیه".faDigits() else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
-                IconButton(close,enabled = !busy) { Icon(Icons.Rounded.Close,"بستن") }
+                IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,"بستن") }
+            }
+            if (!speech.listening && input.isEmpty() && !previousDraft.isNullOrBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ input = previousDraft.orEmpty(); manualEdit = true },Modifier.testTag("resumeDraft")) { Text("ادامهٔ پیش‌نویس قبلی") }
+                    TextButton({ scope.launch { dao.forgetDraft() } }) { Text("حذف پیش‌نویس") }
+                }
             }
             BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; manualEdit = it.isNotBlank(); failure = "" } },
                 Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
@@ -205,7 +240,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 if (!busy) {
                                     busy = true
                                     scope.launch {
-                                        runCatching { db.confirmCommand(command,task) }.onSuccess { close() }
+                                        runCatching { db.withTransaction { db.confirmCommand(command,task); dao.forgetDraft() } }.onSuccess { close() }
                                             .onFailure { busy = false; failure = "کار تغییر کرده یا این موعد قابل ثبت نیست." }
                                     }
                                 }

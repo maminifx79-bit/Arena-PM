@@ -5,7 +5,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class Records {
-    @Query("SELECT * FROM app_settings")
+    @Query("SELECT value FROM app_settings WHERE `key`='capture.draft'")
+    abstract fun draftText(): Flow<String?>
+    @Query("DELETE FROM app_settings WHERE `key`='capture.draft'")
+    abstract suspend fun forgetDraft()
+    @Query("SELECT * FROM app_settings WHERE `key`!='capture.draft'")
     abstract fun preferences(): Flow<List<Setting>>
     @Query("SELECT * FROM project_aliases")
     abstract fun vocabulary(): Flow<List<Alias>>

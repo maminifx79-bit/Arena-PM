@@ -129,6 +129,7 @@ object Backup {
             if (replace) {
                 val folder = File(context.filesDir, "backups").apply { mkdirs() }
                 File(folder,"auto_${System.currentTimeMillis()}.avayekar").outputStream().use { export(db,it) }
+                db.records().forgetDraft()
                 tables.reversed().forEach { sql.delete(it,null,null) }
             }
             for (table in tables) {
