@@ -3,10 +3,26 @@ package ir.avayekar
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 
 class StoreTest {
+    @Test fun duplicateCompletionCreatesOneNextOccurrence() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Store::class.java).build()
+        try {
+            val dao = db.records()
+            val task = Task(title = "تماس", recurrence_rule = "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",
+                series_id = newId(), due_date = "2026-12-15", occurrence_date = "2026-12-15")
+            dao.save(task, emptyList(), emptyList())
+            repeat(2) { dao.setCompleted(task.id,true) }
+            dao.setCompleted(task.id,false)
+            dao.setCompleted(task.id,true)
+            val next = dao.tasksIncludingTrash().first().single { !it.is_completed }
+            assertEquals("2026-12-29", next.due_date)
+        } finally { db.close() }
+    }
+
     @Test fun transferAndRestore() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Store::class.java).build()
         try {

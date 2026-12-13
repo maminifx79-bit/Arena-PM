@@ -3,6 +3,7 @@
 - `.editorconfig`
 - `.gitattributes`
 - `.githooks/pre-commit`
+- `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
 - `.gitignore`
 - `LICENSE`
@@ -71,6 +72,7 @@
 - `docs/TEST_REPORT.md`
 - `scripts/check_secrets.sh`
 - `scripts/gen_json_schema.py`
+- `scripts/run_monkey.sh`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
 - `test-data/normalization-cases.json`

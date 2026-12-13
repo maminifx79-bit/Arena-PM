@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+logs=${RUNNER_TEMP:-/tmp}/monkey.txt
+adb logcat -c
+adb shell monkey -p ir.avayekar -s 2403 --throttle 35 -v 5000 > "$logs" 2>&1
+grep -q 'Events injected: 5000' "$logs"
+if grep -Eq 'ANR in ir.avayekar|CRASH: ir.avayekar|NOT RESPONDING: ir.avayekar|Monkey aborted' "$logs"; then
+    echo '::error::Monkey detected a crash or ANR'
+    exit 1
+fi
+adb shell dumpsys meminfo ir.avayekar > "${RUNNER_TEMP:-/tmp}/memory.txt"
