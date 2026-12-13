@@ -42,4 +42,32 @@ class QuickParserTest {
         assertEquals("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",parse("هر دو هفته سه‌شنبه گزارش بفرستم").single().repeat)
         assertEquals(1,parse("نان و پنیر بخرم").size)
     }
+    private val sections = listOf(Section("art","sun","طراحی"), Section("pay","home","مالی"), Section("bill","sun","مالی"))
+    private fun talk(text: String) = QuickParser.parse(text,today,projects,sections = sections)
+
+    @Test fun minuteAcrossProjectsAndSections() {
+        val rows = talk("خب برای پروژه سان فال توی سکشن طراحی، من می خوام فردا ساعت نه صبح پوستر رو آماده کنم و با سارا تماس بگیرم بعدش لوگو رو بررسی کنم پروژه شخصی بخش مالی شنبه قبض برق رو پرداخت کنم و با مدیر تماس بگیرم بعدش پروژه سان فال سکشن مالی هزینه چاپ رو بررسی کنم و فاکتور رو بفرستم")
+        assertEquals(listOf("sun","sun","sun","home","home","sun","sun"),rows.map { it.project })
+        assertEquals(listOf("art","art","art","pay","pay","bill","bill"),rows.map { it.section })
+        assertEquals("آماده‌سازی پوستر", rows.first().title)
+        assertEquals("تماس با سارا",rows[1].title)
+        assertTrue(rows[1].detail.contains("سارا"))
+        assertEquals(LocalTime.of(9,0),rows.first().time)
+        assertEquals(today.plusDays(6),rows[3].date)
+        assertTrue(rows.none { it.needsReview })
+    }
+    @Test fun contextIsScopedAndUnknownSectionsRequireReview() {
+        assertTrue(talk("سکشن مالی چک را بررسی کنم").single().needsReview)
+        assertTrue(talk("پروژه شخصی سکشن طراحی خرید کنم").single().needsReview)
+        assertNull(talk("پروژه سان فال سکشن طراحی پوستر بفرستم پروژه شخصی نان بخرم").last().section)
+        assertEquals("art",talk("#sunfall /طراحی پوستر بفرستم").single().section)
+        assertNull(talk("پروژه سان فال سکشن طراحی پوستر بفرستم، بدون سکشن حساب کنم").last().section)
+        assertTrue(talk("پروژه ناشناس تماس بگیرم").single().needsReview)
+        assertNull(talk("با سارا تماس بگیرم").single().project)
+    }
+    @Test fun longSeriesDoesNotLeakAcrossProjectChanges() {
+        val rows = talk((1..20).joinToString(" ") { if (it%2==0) "پروژه شخصی سکشن مالی قبض $it رو بررسی کنم" else "پروژه سان فال سکشن طراحی پوستر $it بفرستم" })
+        assertEquals(20,rows.size)
+        rows.forEachIndexed { i,row -> assertEquals(if (i%2==0) "art" else "pay",row.section) }
+    }
 }

@@ -18,6 +18,9 @@ data class Suggestion(
     val note: String = "",
     val ambiguousHour: Int? = null,
     val projectHint: String? = null,
+    val section: String? = null,
+    val detail: String = "",
+    val needsReview: Boolean = false,
 )
 
 object QuickParser {
@@ -46,7 +49,11 @@ object QuickParser {
 
     private fun split(input: String): List<String> {
         val parts = mutableListOf<String>()
-        val prepared = input.replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
+        val prepared = input.replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
+            .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |/[^0-9]))"),"؛$1")
+            .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
             val phrase = Persian.normalize(chunk).trim().removePrefix("و ")
@@ -100,28 +107,26 @@ object QuickParser {
     }
 
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
-              defaultDay: LocalDate? = null): List<Suggestion> {
-        var inherited: String? = null
+              defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
+              compact: Boolean = true): List<Suggestion> {
+        val discourse = Discourse(projects,sections,currentProject,initialSection)
         return split(input).mapNotNull { original ->
-            var text = original
+            val inline = Regex("^(.+?) (#[^ ]+)(.*)$").matchEntire(original)
+            val route = discourse.route(inline?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: original)
+            var text = route.text
+            if (text.isBlank() || text in listOf("خب","خوب","حالا","بریم سراغ","بعدش","و")) return@mapNotNull null
             val warnings = mutableListOf<String>()
-            val hits = projectHits(text, projects)
+            val hits = if (route.pinned) emptyList() else projectHits(text,projects)
             val best = hits.firstOrNull()
             val tied = best != null && hits.drop(1).any { it.score == best.score && !(it.text.isNotEmpty() && best.text != it.text && best.text.contains(it.text)) }
-            val unknown = (text.contains("پروژه ") || text.contains('#')) && best?.explicit != true
             val owner = when {
-                tied || unknown -> null
-                best?.explicit == true -> best.id
-                else -> if (best != null && best.score >= 100) best.id else inherited ?: currentProject ?: best?.id
+                tied -> null
+                route.pinned -> route.project
+                best?.explicit == true || (best?.score ?: 0) >= 100 -> best?.id
+                else -> route.project ?: best?.id
             }
-            if (unknown || tied) { inherited = null; warnings += "پروژه را انتخاب کنید" }
-            if (!tied && best?.explicit == true && (best.score >= 1000 ||
-                    text.startsWith("تو ${best.text} ") || text.startsWith("توی ${best.text} "))) {
-                val name = Regex.escape(best.text)
-                val marker = Regex("(?<!\\S)(?:(?:برای|تو|توی|در|واسه|داخل) )?(?:پروژه(?: ی)? |#)?$name(?: هم)?(?!\\S)")
-                if (text.startsWith("برای ") || text.startsWith("پروژه ") || text.startsWith("تو پروژه ")) inherited = owner
-                text = text.replaceFirst(marker," ").trim()
-            }
+            if (tied) warnings += "پروژه را انتخاب کنید"
+            if (route.warning.isNotEmpty()) warnings += route.warning
             val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toList()
             text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
             val priority = priorityTerms.entries.firstOrNull { it.value.containsMatchIn(text) }
@@ -186,8 +191,10 @@ object QuickParser {
             val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.isEmpty() && original.isBlank()) return@mapNotNull null
-            Suggestion(title.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
-                warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null)
+            val summary = if (compact) discourse.summarize(title) else title
+            Suggestion(summary.ifBlank { original },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
+                warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
+                route.section,if (compact && summary != original) original else "",tied || route.warning.isNotEmpty())
         }
     }
 }

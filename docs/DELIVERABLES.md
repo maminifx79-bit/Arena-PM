@@ -28,6 +28,7 @@
 - `android/app/src/main/java/ir/avayekar/DailyWorker.kt`
 - `android/app/src/main/java/ir/avayekar/Dates.kt`
 - `android/app/src/main/java/ir/avayekar/Dictation.kt`
+- `android/app/src/main/java/ir/avayekar/Discourse.kt`
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
