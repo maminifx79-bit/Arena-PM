@@ -59,6 +59,12 @@ internal fun Suggestion.joinWith(next: Suggestion): Suggestion? {
 }
 
 internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
+    // Do not skip the one-tap correction when a short call and a compatible
+    // non-contact fragment could still be a single instruction.
+    if (rows.size == 2 && rows.first().joinWith(rows.last()) != null) {
+        fun contact(row: Suggestion) = row.title.startsWith("تماس با ") || Communication.isContact(row.detail.ifBlank { row.title })
+        if (contact(rows.first()) && !contact(rows.last())) return false
+    }
     val seen = mutableSetOf<Triple<String?,String?,String>>()
     return rows.size in 1..30 && rows.all { r ->
         val destination = r.project ?: r.newProject?.let(Persian::key)

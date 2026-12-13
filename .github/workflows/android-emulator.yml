@@ -1,4 +1,4 @@
-name: Android compatibility and Persian conversation checks
+name: Android compatibility and communication regression checks
 on:
   workflow_dispatch:
   workflow_call:

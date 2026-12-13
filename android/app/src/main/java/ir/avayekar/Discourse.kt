@@ -5,6 +5,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                          private val current: String?, initial: String?) {
     private val available = sections.filter { s -> !s.archived && projects.any { it.id == s.project_id } }
     private val projectNames = projects.flatMap { p -> p.names.map { Persian.key(it) to p.id } }.groupBy({it.first},{it.second})
+    val destinationKeys get() = projectNames.keys
     private var proposed: String? = null
     private var uncertain = false
     private val spelling = mutableMapOf<String,String>()

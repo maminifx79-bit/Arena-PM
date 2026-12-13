@@ -1,4 +1,4 @@
-name: Installable Avaye Kar preview
+name: Installable Avaye Kar communication preview
 on:
   workflow_dispatch:
   push:

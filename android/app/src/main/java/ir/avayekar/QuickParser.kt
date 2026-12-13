@@ -125,7 +125,7 @@ object QuickParser {
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val speech = Communication(input)
+        val speech = Communication(input,discourse.destinationKeys)
         val parts = split(discourse.prepare(speech.protect(input)))
         var pending = ""
         return parts.mapIndexedNotNull { index,part ->
