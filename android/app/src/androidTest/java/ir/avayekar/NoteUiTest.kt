@@ -1,0 +1,28 @@
+package ir.avayekar
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+
+class NoteUiTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @Test fun independentProjectAndAutosave() {
+        val dao = rule.activity.store.notes()
+        rule.onNodeWithText("یادداشت").performClick()
+        rule.onNodeWithTag("newBook").performClick()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("دفتر ایده‌ها")
+        rule.onNodeWithText("ذخیره",useUnmergedTree = true).performClick()
+        rule.waitUntil(7000) { rule.onAllNodesWithText("دفتر ایده‌ها",useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
+        rule.onNodeWithTag("newNote").performClick()
+        rule.waitUntil(7000) { rule.onAllNodesWithTag("noteTitle").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("noteTitle").performTextInput("اولین نوشته")
+        rule.onNodeWithTag("noteBody").performTextInput("پروژه تست فردا خرید کنم")
+        rule.waitUntil(7000) { runBlocking { dao.list("فردا خرید").first().any { it.book != null && it.title == "اولین نوشته" } } }
+        rule.onNodeWithTag("saveNote").performClick()
+        rule.waitUntil(7000) { rule.onAllNodesWithTag("noteTitle").fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithText("اولین نوشته",useUnmergedTree = true).assertExists()
+    }
+}

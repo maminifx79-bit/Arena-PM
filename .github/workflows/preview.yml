@@ -46,7 +46,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'آوای کار'" "$RUNNER_TEMP/badging.txt"
-          grep -q "package: name='ir.avayekar.daily4'" "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='ir.avayekar.daily5'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"

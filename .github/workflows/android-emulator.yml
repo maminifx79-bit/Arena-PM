@@ -1,4 +1,4 @@
-name: Project capture and Android tests
+name: Notes and Android tests
 on:
   workflow_dispatch:
   workflow_call:

@@ -44,8 +44,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".daily4"
-            versionNameSuffix = "-daily.4"
+            applicationIdSuffix = ".daily5"
+            versionNameSuffix = "-daily.5"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
