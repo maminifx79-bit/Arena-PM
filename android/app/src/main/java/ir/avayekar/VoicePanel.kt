@@ -197,7 +197,7 @@ private fun QueueCard(item: VoiceRequest, dao: VoiceDao, remove: () -> Unit, rev
 }
 
 @Composable
-private fun CloudSettings(close: () -> Unit) {
+fun CloudSettings(close: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf("") }

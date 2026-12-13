@@ -5,6 +5,35 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class Records {
+    @Query("SELECT * FROM app_settings")
+    abstract fun preferences(): Flow<List<Setting>>
+    @Upsert abstract suspend fun storeSettings(values: List<Setting>)
+    @Query("SELECT value FROM app_settings WHERE `key` = :name")
+    abstract suspend fun setting(name: String): String?
+    @Query("DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff")
+    abstract suspend fun purgeExpiredTasks(cutoff: Long)
+    @Query("DELETE FROM task_history WHERE task_id NOT IN (SELECT id FROM tasks)")
+    abstract suspend fun purgeOrphanHistory()
+    @Query("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND status!='ARCHIVED' AND due_date < :day")
+    abstract suspend fun overdue(day: String): Int
+    @Query("SELECT * FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND due_date IS NOT NULL AND due_time IS NOT NULL")
+    protected abstract suspend fun timedTasks(): List<Task>
+
+    @Transaction
+    open suspend fun configure(theme: String, zone: String, digest: Boolean, displayName: String) {
+        val newZone = java.time.ZoneId.of(zone)
+        if ((setting("timezone") ?: "Asia/Tehran") != zone) {
+            for (task in timedTasks()) {
+                val utc = java.time.LocalDate.parse(task.due_date).atTime(java.time.LocalTime.parse(task.due_time))
+                    .atZone(newZone).toInstant().toEpochMilli()
+                val updated = task.copy(timezone = zone, due_at_utc = utc, updated_at = System.currentTimeMillis())
+                writeTask(updated)
+                replaceReminders(updated,reminders(task.id).mapNotNull { it.offset_minutes })
+            }
+        }
+        storeSettings(listOf(Setting("theme",theme), Setting("timezone",zone), Setting("digest",digest.toString()),Setting("name",displayName)))
+    }
+
     @Query("SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY is_archived, name")
     abstract fun projects(): Flow<List<Project>>
     @Query("SELECT * FROM tasks ORDER BY is_completed, due_date IS NULL, due_date, due_time, created_at DESC")

@@ -37,11 +37,11 @@ private data class Proposal(
         (time.isBlank() || (day != null && clock.matches(Persian.normalize(time)))) &&
         (minutes.isEmpty() || (time.isNotBlank() && minutes.all { (it.toIntOrNull() ?: Int.MAX_VALUE) in -525600..525600 })) &&
         (recurrence.isBlank() || (day != null && repeatRule.matches(recurrence)))
-    fun task(request: String): Task {
+    fun task(request: String, zone: String): Task {
         require(valid())
         val hour = Persian.normalize(time).ifBlank { null }
-        val utc = if (hour != null) day!!.atTime(LocalTime.parse(hour)).atZone(ZoneId.of("Asia/Tehran")).toInstant().toEpochMilli() else null
-        return Task(title = title.trim(), project_id = project.ifBlank { null }, description = notes,
+        val utc = if (hour != null) day!!.atTime(LocalTime.parse(hour)).atZone(ZoneId.of(zone)).toInstant().toEpochMilli() else null
+        return Task(timezone = zone, title = title.trim(), project_id = project.ifBlank { null }, description = notes,
             due_date = day?.toString(), due_time = hour, due_at_utc = utc, priority = priority,
             source_type = "voice", source_request_id = request, dedupe_key = "$request:$temp".toByteArray().sha256(),
             confidence = confidence, recurrence_rule = recurrence.ifBlank { null }, series_id = if (recurrence.isBlank()) null else newId(),
@@ -203,7 +203,7 @@ fun ReviewPanel(request: VoiceRequest, close: (Boolean) -> Unit) {
                                 require(prior.deleted_at == null && !prior.is_completed)
                                 dao.save(prior.copy(description = (prior.description+"\n"+row.source).trim()),dao.steps(prior.id),dao.labels(prior.id))
                             } else {
-                                val task = row.task(request.id)
+                                val task = row.task(request.id,dao.setting("timezone") ?: "Asia/Tehran")
                                 dao.save(task,row.children.mapIndexed { i,name -> Subtask(task_id = task.id,title = name,position = i) },row.tags)
                                 dao.replaceReminders(task,row.minutes.map { it.toInt() })
                             }

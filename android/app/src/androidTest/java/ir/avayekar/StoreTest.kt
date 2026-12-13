@@ -23,6 +23,19 @@ class StoreTest {
         } finally { db.close() }
     }
 
+    @Test fun localDateIsStableAcrossZoneChanges() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Store::class.java).build()
+        try {
+            val dao = db.records()
+            val t = Task(title = "تماس",due_date = "2026-12-15",due_time = "08:00",due_at_utc = 123L)
+            dao.save(t,emptyList(),emptyList(),listOf(-30,0))
+            dao.configure("light","UTC",false,"")
+            assertEquals(t.due_date,dao.task(t.id)?.due_date)
+            val due = java.time.Instant.parse("2026-12-15T08:00:00Z").toEpochMilli()
+            assertEquals(listOf(due-1800000,due),dao.reminders(t.id).map { it.reminder_at_utc }.sorted())
+        } finally { db.close() }
+    }
+
     @Test fun transferAndRestore() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Store::class.java).build()
         try {

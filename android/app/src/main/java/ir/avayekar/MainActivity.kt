@@ -41,7 +41,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
-            val dark = isSystemInDarkTheme()
+            val rows by remember { store.records().preferences() }.collectAsState(emptyList())
+            val prefs = rows.associate { it.key to it.value }
+            val dark = when (prefs["theme"]) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             val colors = if (dark) darkColorScheme(primary = Color(0xFF8FE4CD), background = Color(0xFF111B1C), surface = Color(0xFF1C292A))
                 else lightColorScheme(primary = Color(0xFF006956), onPrimary = Color.White, primaryContainer = Color(0xFFD9F4EC),
                     secondaryContainer = Color(0xFFC9F3E7), onSecondaryContainer = Color(0xFF00493D),
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 titleMedium = t.titleMedium.copy(fontFamily = font), titleLarge = t.titleLarge.copy(fontFamily = font),
                 headlineSmall = t.headlineSmall.copy(fontFamily = font))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records()) }
+                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records(), prefs) }
             }
         }
     }
@@ -65,11 +67,12 @@ private val tabs = listOf("خانه", "امروز", "ورودی", "پروژه‌
 private val symbols = listOf(Icons.Default.Home, Icons.Default.DateRange, Icons.Default.List, Icons.Default.Star)
 
 @Composable
-fun Dashboard(dao: Records) {
+fun Dashboard(dao: Records, prefs: Map<String,String>) {
     val projects by remember(dao) { dao.projects() }.collectAsState(emptyList())
     val all by remember(dao) { dao.tasksIncludingTrash() }.collectAsState(emptyList())
-    val zone = ZoneId.of("Asia/Tehran")
-    val today by produceState(LocalDate.now(zone)) {
+    val zone = ZoneId.of(prefs["timezone"] ?: "Asia/Tehran")
+    val today by produceState(LocalDate.now(zone),zone) {
+        value = LocalDate.now(zone)
         while (true) { delay(30_000); value = LocalDate.now(zone) }
     }
     val iso = today.toString()
@@ -124,7 +127,7 @@ fun Dashboard(dao: Records) {
                 text = { Text(if (createProject) "پروژهٔ جدید" else "کار جدید") },
                 icon = { Icon(Icons.Default.Add, null) }, onClick = {
                     if (createProject) projectDraft = Project() else draft = Task(
-                        project_id = selected ?: projects.find { it.is_default && screen != 2 }?.id,
+                        timezone = zone.id, project_id = selected ?: projects.find { it.is_default && screen != 2 }?.id,
                         due_date = when (screen) { 1 -> iso; 5 -> calendar; else -> null })
                 })
         }
@@ -150,7 +153,7 @@ fun Dashboard(dao: Records) {
                     Icon(if (searching) Icons.Default.Close else Icons.Default.Search, "جست‌وجو")
                 }
                 if (screen == 0) IconButton(onClick = { calendar = iso; go(5) }) { Icon(Icons.Default.DateRange, "تقویم شمسی") }
-                if (screen == 0) IconButton(onClick = { backupOpen = true }) { Icon(Icons.Default.Settings, "پشتیبان‌گیری و خروجی") }
+                if (screen == 0) IconButton(onClick = { backupOpen = true }) { Icon(Icons.Default.Settings, "تنظیمات و پشتیبان‌گیری") }
                 if (screen == 0) IconButton(onClick = { go(4) }) { Icon(Icons.Default.Delete, "سطل بازیابی") }
             }
             if (searching) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("جست‌وجوی کارها") }, singleLine = true)
@@ -158,6 +161,7 @@ fun Dashboard(dao: Records) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 100.dp)) {
                     if (screen == 5) item { CalendarScreen(LocalDate.parse(calendar), active) { calendar = it.toString() } }
                     if (screen == 0 && !searching) {
+                        if (!prefs["name"].isNullOrBlank()) item { Text("سلام، ${prefs["name"]}",fontSize = 18.sp) }
                         item { Overview(today, due, late.size, projects.count { !it.is_archived }) { go(1) } }
                         item { Heading("همهٔ کارها", active.size) }
                     }
@@ -203,7 +207,7 @@ fun Dashboard(dao: Records) {
             }
         }
     }
-    if (backupOpen) BackupPanel { backupOpen = false }
+    if (backupOpen) SettingsPanel(dao,prefs) { backupOpen = false }
     if (voiceOpen) VoicePanel { voiceOpen = false }
     draft?.let { item -> TaskEditor(item, projects, dao) { draft = null } }
     projectDraft?.let { p -> ProjectEditor(p, projects, dao) { if (it) selected = null; projectDraft = null } }

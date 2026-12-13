@@ -24,6 +24,7 @@
 - `android/app/src/main/java/ir/avayekar/CalendarScreen.kt`
 - `android/app/src/main/java/ir/avayekar/CaptureService.kt`
 - `android/app/src/main/java/ir/avayekar/Cloud.kt`
+- `android/app/src/main/java/ir/avayekar/DailyWorker.kt`
 - `android/app/src/main/java/ir/avayekar/Dates.kt`
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
@@ -31,6 +32,7 @@
 - `android/app/src/main/java/ir/avayekar/Records.kt`
 - `android/app/src/main/java/ir/avayekar/Recurrence.kt`
 - `android/app/src/main/java/ir/avayekar/Review.kt`
+- `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceDao.kt`
 - `android/app/src/main/java/ir/avayekar/VoicePanel.kt`

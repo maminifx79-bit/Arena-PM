@@ -124,8 +124,9 @@ class VoiceWorker(context: Context, params: WorkerParameters): CoroutineWorker(c
                     .put("keywords",JSONArray(names.filter { it.kind == "keyword" }.map { it.alias })))
                 if (projects.toString().toByteArray().size > 20480) { projects.remove(projects.length()-1); break }
             }
-            val recorded = Instant.ofEpochMilli(item.created_at).atZone(ZoneId.of("Asia/Tehran")).toOffsetDateTime()
-            val payload = JSONObject().put("transcript",text).put("now_local",recorded.toString()).put("timezone","Asia/Tehran").put("projects",projects)
+            val zone = ZoneId.of(db.records().setting("timezone") ?: "Asia/Tehran")
+            val recorded = Instant.ofEpochMilli(item.created_at).atZone(zone).toOffsetDateTime()
+            val payload = JSONObject().put("transcript",text).put("now_local",recorded.toString()).put("timezone",zone.id).put("projects",projects)
             if (Regex("حذف کن|انجام شده|بنداز|علامت بزن|چه کار|فوری کن|تغییر بده").containsMatchIn(Persian.normalize(text))) {
                 val open = db.records().tasksIncludingTrash().first().filter { !it.is_completed && it.deleted_at == null && it.status != "ARCHIVED" }.take(100)
                 payload.put("open_tasks_for_commands",JSONArray(open.map { JSONObject().put("id",it.id).put("title",it.title).put("project_id",it.project_id).put("due_date",it.due_date) }))
