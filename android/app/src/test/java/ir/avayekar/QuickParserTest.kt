@@ -100,5 +100,9 @@ class QuickParserTest {
         assertEquals("باران",talk("گزارش بفرستم برای پروژه باران").single().newProject)
         assertEquals("کویر سبز",talk("پروژه کویر سبز، خرید میز").single().newProject)
         assertTrue(talk("پروژه کویر سبز").isEmpty())
+        val latin = talk("برای پروژه Atlas یه تسک به اسم ارسال فاکتور").single()
+        assertEquals("Atlas",latin.newProject)
+        assertEquals("ارسال فاکتور",latin.title)
+        assertTrue(canAutoFile(listOf(latin),emptyList()))
     }
 }

@@ -7,6 +7,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     private val projectNames = projects.flatMap { p -> p.names.map { Persian.key(it) to p.id } }.groupBy({it.first},{it.second})
     private var proposed: String? = null
     private var uncertain = false
+    private val spelling = mutableMapOf<String,String>()
     private var owner = current
     private var section = available.find { it.id == initial && it.project_id == current }?.id
     private var locked = section != null
@@ -22,7 +23,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     }
 
     // Explicit project markers only. Keep a multiword name up to a spoken task boundary.
-    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|طراحی|تسک|میخوام|من|[0-9]+:[0-9]+)$")
+    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
     private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی")
     private fun candidate(rest: String): String? {
         val words = rest.split(' ')
@@ -39,7 +40,11 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
 
     // Handle destinations spoken after the task when the clause ends with a known name.
     fun prepare(input: String): String {
-        val normalized = input.replace(Regex("(پروژه(?:ٔ|‌ی)? +|#)«([^»]+)» *"),"$1$2؛")
+        Regex("[A-Za-z][A-Za-z0-9]*").findAll(input).forEach { spelling.putIfAbsent(Persian.key(it.value),it.value) }
+        val normalized = input.replace(Regex("پروژه (?:جدید |جدیدی )?(?:به اسم|به نام) +"),"پروژه ")
+            .replace(Regex("(?:یه |یک )?(?:تسک|کار) (?:به اسم|به نام|با عنوان) +"),"تسک ")
+            .replace(Regex("(?:یه |یک )تسک +"),"تسک ")
+            .replace(Regex("(پروژه(?:ٔ|‌ی)? +|#)«([^»]+)» *"),"$1$2؛")
             .replace(Regex("(پروژه +[^،؛:\\n]{1,60}):(?=\\s)"),"$1؛")
             .replace(Regex("(پروژه|سکشن|بخش|section)[:：] *"),"$1 ")
             .replace(Regex("(?<![0-9۰-۹])[:：](?![0-9۰-۹])")," ")
@@ -53,7 +58,9 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             val marker = m.groupValues[2]
             val last = marker.substringAfterLast("سکشن ").substringAfterLast("بخش ").substringAfterLast("پروژه ").substringAfterLast('/').substringAfterLast('#')
             val known = Persian.key(last) in projectNames || available.any { Persian.key(last) == Persian.key(it.name) }
-            val newSuffix = marker.contains("پروژه ") && last.split(' ').size <= 4 && !last.contains(" کنم") && !last.contains(" بدم") && !last.contains(" بگیرم")
+            val newSuffix = marker.contains("پروژه ") && last.split(' ').size <= 4 &&
+                !Regex("(?:کنم|بدم|بگیرم|بخرم|بفرستم|بذارم|دارم)$").containsMatchIn(last) &&
+                !last.split(' ').drop(1).any { taskStart.matches(it) }
             if ((!known && !newSuffix) || header.containsMatchIn(text) || body.endsWith(" و") || body in listOf("خب","حالا","من","لطفا","بعدش","بریم سراغ")) text
             else "$marker؛$body"
         }
@@ -103,7 +110,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
         if (text.startsWith("بدون پروژه")) {
             proposed = null; owner = null; section = null; locked = true; problem = ""; text = text.removePrefix("بدون پروژه").trim()
         }
-        return Route(text,owner,section,locked,problem,proposed,locked && (owner != null || proposed != null))
+        val display = proposed?.split(' ')?.joinToString(" ") { spelling[it] ?: it }
+        return Route(text,owner,section,locked,problem,display,locked && (owner != null || proposed != null))
     }
 
     fun summarize(value: String): String {

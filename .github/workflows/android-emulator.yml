@@ -1,4 +1,4 @@
-name: Voice project filing and Android tests
+name: Project capture and Android tests
 on:
   workflow_dispatch:
   workflow_call:

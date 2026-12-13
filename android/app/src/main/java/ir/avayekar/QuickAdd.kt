@@ -112,7 +112,11 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
-    val speech = rememberDictation(prefs["continuous"] != "false") { input = listOf(input,it).filter { it.isNotBlank() }.joinToString("\n"); fromVoice = true }
+    var manualEdit by rememberSaveable { mutableStateOf(false) }
+    val speech = rememberDictation(prefs["continuous"] != "false") {
+        input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
+        fromVoice = true
+    }
     val typed = listOf(input,speech.partial).filter { it.isNotBlank() }.joinToString("\n")
     val focus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
@@ -137,7 +141,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     LaunchedEffect(speech.completed) {
         if (speech.completed && !speech.listening) {
             speech.completed = false
-            if (spoken && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
+            if (!manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -147,7 +151,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 Text(if (speech.listening) "گوش می‌دهم…  ${speech.elapsed} ثانیه".faDigits() else if (fromVoice) "ثبت با صدا" else "افزودن سریع",Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton(close,enabled = !busy) { Icon(Icons.Rounded.Close,"بستن") }
             }
-            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; failure = "" } },
+            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; manualEdit = it.isNotBlank(); failure = "" } },
                 Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
                 readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),

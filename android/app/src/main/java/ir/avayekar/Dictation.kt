@@ -35,6 +35,7 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
     var since by remember { mutableLongStateOf(0L) }
     var stopping by remember { mutableStateOf(false) }
     var received by remember { mutableStateOf(false) }
+    var partialUsed by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf(false) }
     var between by remember { mutableStateOf(false) }
     val receive by rememberUpdatedState(onWords)
@@ -53,7 +54,8 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
         voice.listening = between
         voice.partial = ""
         if (!result.isNullOrBlank()) received = true
-        voice.completed = !background && !between && received && (words.isBlank() || !result.isNullOrBlank())
+        if (result.isNullOrBlank() && words.isNotBlank()) partialUsed = true
+        voice.completed = !partialUsed && !background && !between && received && (words.isBlank() || !result.isNullOrBlank())
         if (words.isNotBlank()) receive(words) else if (!received) voice.error = "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید."
     }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
@@ -135,7 +137,7 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
         }
         voice.finish = {
             stopping = true
-            if (between) { between = false; voice.listening = false; voice.completed = received && !background }
+            if (between) { between = false; voice.listening = false; voice.completed = received && !background && !partialUsed }
             else {
                 val active = engine
                 active?.stopListening()
