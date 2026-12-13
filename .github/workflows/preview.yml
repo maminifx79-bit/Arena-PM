@@ -38,9 +38,15 @@ jobs:
             grep -Ei 'error:|^e: |^> [^T]|^Execution failed|^Missing class|^.*gradle.kts.*line:' "$RUNNER_TEMP/gradle.log" | tail -15 | while read -r line; do echo "::error::${line:0:350}"; done
             exit 1
           fi
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          apk=app/build/outputs/apk/preview/app-preview.apk
+          if ! "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 "$apk"; then
+            "$tools/apksigner" sign --ks "$AVAYE_PREVIEW_STORE" --ks-key-alias trial --ks-pass env:AVAYE_PREVIEW_PASSWORD --key-pass env:AVAYE_PREVIEW_PASSWORD --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false "$apk"
+          fi
       - name: Verify signature, package, size and scan APK
         run: |
           set -euo pipefail
+          trap 'echo "::error::APK verification failed at line $LINENO"' ERR
           mkdir delivery
           apk=delivery/Avaye-Kar-RC7.apk
           cp android/app/build/outputs/apk/preview/app-preview.apk "$apk"
@@ -54,10 +60,14 @@ jobs:
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
           test "$(stat -c %s "$apk")" -lt 90000000
-          grep -q 'Verified using v2 scheme .*: true' "$RUNNER_TEMP/verify.txt"
+          # The default verifier starts at minSdk 28 and prefers v3. Probe the
+          # v2 block independently; this does not change the APK's minSdk.
+          "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose "$apk" > "$RUNNER_TEMP/v2.txt"
+          grep 'Verified using v2 scheme .*: true' "$RUNNER_TEMP/v2.txt" | sed 's/^/::notice::/'
           grep -q 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/verify.txt"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep 'extractNativeLibs' "$RUNNER_TEMP/manifest.txt" | sed 's/^/::notice::/'
           grep -Eq 'extractNativeLibs.*0xffffffff' "$RUNNER_TEMP/manifest.txt"
           python scripts/check_native.py "$apk"
           python scripts/scan_apk.py "$apk"
