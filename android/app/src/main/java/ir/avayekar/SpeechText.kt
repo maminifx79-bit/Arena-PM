@@ -12,7 +12,9 @@ object SpeechText {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
         if (task) text = text.replace(fragments) { m ->
             if (m.groupValues[1] in setOf("با","به","از","تا","در","رو","که","تو","من","یک","هر","نه","بر","این","اون","برای","هم","یا")) m.value else ""
-        }.replace(repeat,"$1")
+        }.replace(repeat) { m ->
+            if (m.groupValues[1] == "نه" && text.substring(0,m.range.first).trimEnd().endsWith("ساعت")) m.value else m.groupValues[1]
+        }
             .replace(correction,"")
             .replace(Regex("پروژه [^،,؛\\n]{1,35}?[،, ]+نه[،, ]+(?:ببخشید |منظورم )?(?=پروژه )"),"")
             .replace(Regex("(?:^| )((?:با|به|برای|ساعت|پروژه) [^ ،,]+) \\1(?= |$)")," $1")

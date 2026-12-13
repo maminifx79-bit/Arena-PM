@@ -32,7 +32,7 @@ internal class Communication(input: String, private val destinations: Set<String
         private val relation = Regex("^(?:تا|که|برای اینکه|برای این که|واسه اینکه|راجع به|راجب|در مورد|درمورد|در خصوص|" +
             "در رابطه با|در ارتباط با|درباره(?:ی|ٔ| ی)?|بابت|به خاطر|واسه|ازش|ازشون|از او|از اون|از ایشون|" +
             "بهش|بهشون|به او|به اون|به ایشون|باهاش|باهاشون|با او|با ایشون|توی تماس|تو تماس|در تماس|پشت تلفن|" +
-            "هماهنگی|پیگیری|پیگیر|درخواست|صحبت درباره|صحبت در مورد|سوال|سؤال|پرسیدن|ببینم|بپرسم|بگم|بگو|بگویم|" +
+            "هماهنگی|پیگیری|پیگیر|درخواست|قرارمون|صحبت درباره|صحبت در مورد|سوال|سؤال|پرسیدن|ببینم|بپرسم|بگم|بگو|بگویم|" +
             "بپرس|بفهمم|بخوام|بخواهم|یادآوری کنم|اطلاع بدم|خبر بدم|هماهنگ کنم|وقت بگیرم|قرار بذارم|قرار بگذارم)$edge")
         private val reference = Regex("(?<!\\S)(?:براش|براشون|بهش|بهشون|به ایشون|باهاش|باهاشون|ازش|ازشون)$edge")
         private val question = Regex("^(?:کی|کجا|چطور|چه|چقدر|چرا|آیا|چند|چجوری|چی)$edge")
@@ -51,7 +51,7 @@ internal class Communication(input: String, private val destinations: Set<String
         private val metadata = Regex("^(?:اولویت |فوری$edge|مهم$edge|یادم بنداز|یادآوری کن|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر))")
         private val implicitBoundary = Regex("(?:بگیرم|کنم|بزنم|بدم|بذارم|کنه|بفرسته) +(?=(?:پروژه |سکشن |کار بعدی|بعد |با \\S+ تماس |به \\S+ زنگ |فردا |امروز |پس فردا |شنبه ))")
         private val scheduleAfterPurpose = Regex("(?:صحبت کنم|هماهنگ کنم|پیگیری کنم|بگیرم|حرف بزنم) +(?=ساعت )")
-        private val reported = Regex("(?:بیاد|بفرسته|بده|بیاره|کنه|بگیره|بذاره|بگه|بدن|کنن|بفرستن|بزنن|باشه|میشه|چی شد|کی میاد)$edge")
+        private val reported = Regex("(?:بیاد|بره|بفرسته|بده|بیاره|کنه|بگیره|بذاره|بگه|بدن|کنن|بفرستن|بزنن|باشه|میشه|چی شد|کی میاد)$edge")
         private val trailing = Regex(" +(?=(?:اولویت (?:بالا|پایین)|فوری$edge|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر)))")
         private val white = Regex("\\s+")
     }
@@ -63,6 +63,7 @@ internal class Communication(input: String, private val destinations: Set<String
             if (words.indices.any { words.take(it+1).joinToString("") in destinations }) return false
         }
         if (relation.containsMatchIn(part)) return true
+        if (SpokenClock.startsAction(part) && isContact(part)) return false
         if (secondContact.containsMatchIn(part) || nextDay.containsMatchIn(part)) return false
         if (reference.containsMatchIn(part) || purpose.containsMatchIn(part)) return true
         if (continuing && question.containsMatchIn(part)) return true

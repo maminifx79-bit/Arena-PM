@@ -319,7 +319,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            if (rows.any { it.second.needsReview }) Text("برای تأیید مقصد، کارت‌های علامت‌دار را لمس کنید.",color = colors.error)
+            if (rows.any { it.second.needsReview }) Text("برای بررسی زمان یا مقصد، کارت‌های علامت‌دار را لمس کنید.",color = colors.error)
             if (rows.size > 30) Text("حداکثر ۳۰ کار را یکجا وارد کنید.",color = colors.error)
             if (!speech.listening && rows.any { it.second.reminder != null }) {
                 Column(Modifier.heightIn(max = 105.dp).verticalScroll(rememberScrollState())) { ReminderAccess() }

@@ -1,6 +1,9 @@
-name: Installable Avaye Kar communication preview
+name: Installable Avaye Kar time and reminder preview
 on:
   workflow_dispatch:
+  push:
+    branches: ["arena/a8999d28-arena-pm"]
+    paths: [".github/workflows/preview.yml"]
 permissions:
   contents: read
 jobs:
@@ -46,7 +49,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'آوای کار'" "$RUNNER_TEMP/badging.txt"
-          grep -q "package: name='ir.avayekar.rc3'" "$RUNNER_TEMP/badging.txt"
+          grep -q "package: name='ir.avayekar.rc4'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -89,5 +92,5 @@ jobs:
           disable-animations: true
           script: |
             scripts/smoke_preview.sh
-            adb uninstall ir.avayekar.rc3
-            python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc3
+            adb uninstall ir.avayekar.rc4
+            python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc4

@@ -16,6 +16,7 @@
 - `android/app/proguard-rules.pro`
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/ClockStorageTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/CommunicationUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/DraftTest.kt`
@@ -59,6 +60,7 @@
 - `android/app/src/main/java/ir/avayekar/Sections.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
 - `android/app/src/main/java/ir/avayekar/SpeechText.kt`
+- `android/app/src/main/java/ir/avayekar/SpokenClock.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
 - `android/app/src/main/java/ir/avayekar/TaskIndex.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceContract.kt`
@@ -73,6 +75,7 @@
 - `android/app/src/test/java/ir/avayekar/QuickParserTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/avayekar/SpeechTextTest.kt`
+- `android/app/src/test/java/ir/avayekar/SpokenClockTest.kt`
 - `android/app/src/test/java/ir/avayekar/TaskIndexTest.kt`
 - `android/app/src/test/java/ir/avayekar/TransferTest.kt`
 - `android/app/src/test/java/ir/avayekar/VoiceContractTest.kt`

@@ -36,7 +36,15 @@ abstract class Records {
                     .atZone(newZone).toInstant().toEpochMilli()
                 val updated = task.copy(timezone = zone, due_at_utc = utc, updated_at = System.currentTimeMillis())
                 writeTask(updated)
-                replaceReminders(updated,reminders(task.id).mapNotNull { it.offset_minutes })
+                // A snooze is an absolute instant. Only floating lead times follow the wall clock.
+                val current = reminders(task.id)
+                clearReminders(task.id)
+                addReminders(current.map { row ->
+                    val minutes = row.offset_minutes
+                    if (minutes == null || row.reminder_type == "snoozed" ||
+                        task.due_at_utc?.plus(minutes * 60000L) != row.reminder_at_utc) row
+                    else row.copy(id = newId(),reminder_at_utc = utc + minutes * 60000L)
+                })
             }
         }
         storeSettings(listOf(Setting("theme",theme), Setting("timezone",zone), Setting("digest",digest.toString()),Setting("name",displayName)))
@@ -76,7 +84,7 @@ abstract class Records {
     @Insert protected abstract suspend fun link(tag: TaskTag)
     @Insert protected abstract suspend fun log(history: History)
 
-    @Query("UPDATE reminders SET reminder_at_utc=:next WHERE id=:id AND reminder_at_utc=:previous AND is_enabled=1")
+    @Query("UPDATE reminders SET reminder_at_utc=:next, reminder_type='snoozed' WHERE id=:id AND reminder_at_utc=:previous AND is_enabled=1")
     abstract suspend fun snooze(id: String, previous: Long, next: Long): Int
     @Query("SELECT * FROM reminders WHERE task_id=:id")
     abstract suspend fun reminders(id: String): List<Reminder>
@@ -89,10 +97,11 @@ abstract class Records {
     protected abstract suspend fun occurrence(series: String, date: String): Task?
 
     @Transaction
-    open suspend fun replaceReminders(task: Task, offsets: List<Int>) {
+    open suspend fun replaceReminders(task: Task, offsets: List<Int>, retained: List<Reminder> = emptyList()) {
+        val existing = retained.associateBy { it.offset_minutes }
         clearReminders(task.id)
         val due = task.due_at_utc ?: return
-        addReminders(offsets.distinct().map { offset -> Reminder(task_id = task.id,
+        addReminders(offsets.distinct().map { offset -> existing[offset] ?: Reminder(task_id = task.id,
             reminder_at_utc = due + offset * 60_000L, reminder_type = if (offset == 0) "at_time" else "before", offset_minutes = offset) })
     }
 
@@ -143,10 +152,11 @@ abstract class Records {
             link(TaskTag(item.id, tag))
         }
         // A snooze changes the firing time, not the user's configured offsets.
-        val existingMinutes = reminders(item.id).mapNotNull { it.offset_minutes }
+        val existing = reminders(item.id)
+        val existingMinutes = existing.mapNotNull { it.offset_minutes }
         val minutes = offsets ?: existingMinutes
         if (old?.due_at_utc != item.due_at_utc || minutes.toSet() != existingMinutes.toSet()) {
-            replaceReminders(item, minutes)
+            replaceReminders(item, minutes, if (old?.due_at_utc == item.due_at_utc) existing else emptyList())
         }
         if (item.is_completed && old?.is_completed != true && item.recurrence_rule != null && item.due_date != null && item.series_id != null) {
             val following = Recurrence.next(java.time.LocalDate.parse(item.due_date),item.recurrence_rule)
