@@ -46,6 +46,18 @@ private fun Suggestion.asTask(zone: ZoneId, spoken: Boolean, batch: String, inde
 
 internal data class Receipt(val rows: List<Suggestion>,val tasks: List<String>,val created: List<Project>)
 
+/** Manual correction only. Never silently throw away a different destination or schedule. */
+internal fun Suggestion.joinWith(next: Suggestion): Suggestion? {
+    if (project != next.project || section != next.section || newProject != next.newProject ||
+        listOf(this,next).any { it.needsReview || it.ambiguousHour != null || it.note.isNotBlank() }) return null
+    if (date != next.date && next.date != null || time != next.time && next.time != null ||
+        reminder != next.reminder && next.reminder != null || repeat != next.repeat && next.repeat != null ||
+        priority != next.priority && next.priority != "none" && priority != "none") return null
+    return copy(title = "$title و ${next.title}",
+        detail = detail.ifBlank { title } + " و " + next.detail.ifBlank { next.title },
+        tags = (tags + next.tags).distinct(),priority = if (priority == "none") next.priority else priority)
+}
+
 internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
     val seen = mutableSetOf<Triple<String?,String?,String>>()
     return rows.size in 1..30 && rows.all { r ->
@@ -136,6 +148,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         }
     }
     var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
+    var beforeJoin by remember(typed) { mutableStateOf<Map<Int,Suggestion?>?>(null) }
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
     val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
     val dao = db.records()
@@ -259,13 +272,26 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 HorizontalDivider(color = colors.outlineVariant)
                 val destinations = rows.mapNotNull { it.second.project ?: it.second.newProject }.distinct().size
                 val summary = if (destinations > 1) "${rows.size} کار در $destinations پروژه" else "${rows.size} کار"
-                Text("$summary • برای ویرایش لمس کنید".faDigits(),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("$summary • برای ویرایش لمس کنید".faDigits(),Modifier.weight(1f).padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
+                    if (!speech.listening && !busy) {
+                        val combined = if (rows.size == 2) rows[0].second.joinWith(rows[1].second) else null
+                        if (combined != null) TextButton({
+                            beforeJoin = changes
+                            changes = changes + (rows[0].first to combined) + (rows[1].first to null)
+                            manualEdit = true
+                        },Modifier.testTag("joinSuggestions")) { Text("یک کار است") }
+                        else if (beforeJoin != null) TextButton({
+                            changes = beforeJoin.orEmpty(); beforeJoin = null
+                        },Modifier.testTag("undoJoin")) { Text("جدا کردن") }
+                    }
+                }
                 LazyColumn(Modifier.weight(1f,fill = false)) {
                     itemsIndexed(rows,key = { _,pair -> pair.first }) { _,(i,row) ->
                         val p = projects.find { it.id == row.project }
                         Row(Modifier.fillMaxWidth().clickable(enabled = !speech.listening && !busy) { editing = i }.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(row.title,fontWeight = FontWeight.Medium,maxLines = 3,overflow = TextOverflow.Ellipsis)
+                                Text(row.title,fontWeight = FontWeight.Medium,maxLines = if (rows.size == 1) Int.MAX_VALUE else 3,overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(p?.let { "# ${it.name}" } ?: row.newProject?.let { "پروژهٔ جدید: $it" } ?: "ورودی",sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
                                     row.reminder?.let { if (it == 0) "یادآور" else "${-it} دقیقه قبل".faDigits() },row.repeat?.let { "تکرار" },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint).joinToString("  ·  "),
@@ -281,7 +307,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                     Text("کار مشابهی دارید؛ ثبت، نسخهٔ دیگری می‌سازد.",color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            IconButton({ changes = changes + (i to null) },enabled = !speech.listening && !busy) { Icon(Icons.Rounded.Close,"حذف پیشنهاد",tint = colors.onSurfaceVariant) }
+                            IconButton({ beforeJoin = null; changes = changes + (i to null) },enabled = !speech.listening && !busy) { Icon(Icons.Rounded.Close,"حذف پیشنهاد",tint = colors.onSurfaceVariant) }
                         }
                         HorizontalDivider(color = colors.outlineVariant)
                     }
@@ -309,7 +335,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         }
     }
     rows.firstOrNull { it.first == editing }?.let { (index,value) ->
-        SuggestionEditor(value,projects,sections,today,{ editing = -1 }) { changes = changes + (index to it); editing = -1 }
+        SuggestionEditor(value,projects,sections,today,{ editing = -1 }) { beforeJoin = null; changes = changes + (index to it); editing = -1 }
     }
 }
 

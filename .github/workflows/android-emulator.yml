@@ -1,4 +1,4 @@
-name: Android compatibility and editor and background job checks
+name: Android compatibility and Persian conversation checks
 on:
   workflow_dispatch:
   workflow_call:

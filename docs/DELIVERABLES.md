@@ -17,6 +17,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/CommandTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/CommunicationUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/MaintenanceTest.kt`

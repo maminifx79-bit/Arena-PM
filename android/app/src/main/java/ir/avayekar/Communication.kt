@@ -11,7 +11,13 @@ internal class Communication(input: String) {
     fun linked(text: String) = marker.containsMatchIn(text)
     fun restore(text: String) = marker.replace(text) { content[it.groupValues[1].toInt()] }
 
+    fun isExtensionOf(text: String, head: String): Boolean {
+        val masked = protect(text)
+        return content.size == 1 && masked == "$head${prefix}0\uE001"
+    }
+
     companion object {
+        fun isContact(text: String) = anchor.containsMatchIn(text) || midVerb.containsMatchIn(text)
         private const val edge = "(?=\\s|[،,؛;.!؟]|$)"
         private const val call = "(?:تماس(?: تلفنی)? (?:بگیرم|بگیر|بگیریم|بگیرین|بگیرمش|داشته باشم)|(?:زنگ|تلفن) (?:بزنم|بزن|بزنیم|بزنمش)|(?:پیام|پیامک|پیغام|ایمیل|اس ام اس) (?:بدم|بدهم|بده|بزنم|بفرستم|بذارم|بگذارم)|(?:صحبت|گفتگو) (?:کنم|کنیم))"
         private val anchor = Regex("(?<!\\p{L})(?:$call|(?:تماس(?: تلفنی)? با|زنگ به|پیام به) [^\\s،,؛;.!؟]+(?: [^\\s،,؛;.!؟]+){0,3}?(?= [و] | برای | درباره| در مورد | راجع |[،,\\n]))$edge")
@@ -49,7 +55,7 @@ internal class Communication(input: String) {
     }
 
     fun protect(raw: String): String {
-        if (!anchor.containsMatchIn(raw) && !midVerb.containsMatchIn(raw)) return raw
+        if (!isContact(raw)) return raw
         val text = raw.replace(midVerb,"$1 ").replace(pauses," ").replace(reportedPause,"$1 ")
         val result = StringBuilder()
         var cursor = 0

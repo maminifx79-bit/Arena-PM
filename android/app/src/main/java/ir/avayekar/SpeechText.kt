@@ -21,7 +21,7 @@ object SpeechText {
     data class Pick(val text: String,val uncertain: Boolean)
     // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
     private fun destinations(text: String,names: Set<String>): List<String?> =
-        Persian.normalize(text).replace("پروژهٔ ","پروژه ").split("پروژه ").drop(1).map { phrase ->
+        Persian.normalize(Communication(text).protect(text)).replace("پروژهٔ ","پروژه ").split("پروژه ").drop(1).map { phrase ->
             val words = phrase.trim().split(' ').take(10)
             words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
         }
@@ -29,18 +29,33 @@ object SpeechText {
     fun pick(options: List<String>,scores: FloatArray?,task: Boolean,names: Set<String> = emptySet()): Pick {
         var index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
         var conflict = false
-        if (task && names.isNotEmpty() && options.size > 1 && options[index].contains("پروژه")) {
+        if (task && options.size > 1) {
             val first = scores?.getOrNull(index) ?: -1f
-            val choices = options.indices.filter { i ->
+            val close = options.indices.filter { i ->
                 val score = scores?.getOrNull(i) ?: -1f
                 first < 0 || score < 0 || first - score <= 0.12f
-            }.map { i -> i to destinations(options[i],names) }
-            val primary = destinations(options[index],names)
-            conflict = choices.any { it.second != primary }
-            // A local vocabulary bonus must not replace an entire multi-project transcript.
-            if (primary.size == 1 && primary.single() == null && first in 0f..0.7f) {
-                val known = choices.filter { it.second.singleOrNull() != null }
-                if (known.map { it.second }.distinct().size == 1) index = known.first().first
+            }
+            val primaryText = clean(options[index],true)
+            // Never swap speakers, numbers or instructions to get a better project match.
+            // A richer alternative may repair a cut-off call only when the original is
+            // an exact prefix, all the added words are its purpose and review is required.
+            if (Communication.isContact(primaryText)) {
+                val variants = close.associateWith { clean(options[it],true) }
+                conflict = variants.values.any { Persian.key(it) != Persian.key(primaryText) }
+                if (conflict && first in 0f..0.7f) {
+                    val extensions = variants.filterValues { candidate ->
+                        candidate.startsWith("$primaryText ") && Communication(candidate).isExtensionOf(candidate,primaryText)
+                    }
+                    if (extensions.values.distinct().size == 1) index = extensions.keys.first()
+                }
+            } else if (names.isNotEmpty() && close.any { options[it].contains("پروژه") }) {
+                val choices = close.map { i -> i to destinations(options[i],names) }
+                val primary = destinations(options[index],names)
+                conflict = choices.any { it.second != primary }
+                if (primary.size == 1 && primary.single() == null && first in 0f..0.7f) {
+                    val known = choices.filter { it.second.singleOrNull() != null && !Communication.isContact(options[it.first]) }
+                    if (known.map { it.second }.distinct().size == 1) index = known.first().first
+                }
             }
         }
         val raw = options[index]

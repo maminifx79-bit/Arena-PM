@@ -72,6 +72,32 @@ class CommunicationTest {
         rows.forEachIndexed { i,row -> assertTrue(row.title.contains("سفارش ${i+1} صحبت کنم")) }
     }
 
+    @Test fun alternativesCanRecoverTruncatedSpeechOnlyWithReview() {
+        val short = "پروژه کاری با هانیه تماس بگیرم"
+        val full = "$short و زمان تحویل رو هماهنگ کنم"
+        val close = floatArrayOf(.62f,.59f)
+        val repaired = SpeechText.pick(listOf(short,full),close,true)
+        assertEquals(full,repaired.text)
+        assertTrue(repaired.uncertain)
+        assertEquals(short,SpeechText.pick(listOf(short,full),floatArrayOf(.91f,.3f),true).text)
+        assertEquals(short,SpeechText.pick(listOf(short,"$full بعدش قبض بدم"),close,true).text)
+        val changed = SpeechText.pick(listOf(full,full.replace("هانیه","هادی")),close,true)
+        assertEquals(full,changed.text)
+        assertTrue(changed.uncertain)
+        assertEquals(short,SpeechText.pick(listOf(short,full),close,false).text)
+    }
+
+    @Test fun mergeGuards() {
+        val first = Suggestion("تماس با علی","w",today,time=LocalTime.NOON,reminder=-15)
+        val second = Suggestion("تعیین قیمت","w",today)
+        assertEquals(-15,first.joinWith(second)?.reminder)
+        assertNull(first.joinWith(second.copy(project="a")))
+        assertNull(first.joinWith(second.copy(section="s")))
+        assertNull(first.joinWith(second.copy(date=today.plusDays(1))))
+        assertNull(first.joinWith(second.copy(time=LocalTime.MIDNIGHT)))
+        assertNull(first.joinWith(second.copy(needsReview=true)))
+    }
+
     @Test fun separateRealTasks() {
         for (other in listOf("با سحر تماس بگیرم","به سارا پیام بدم","قبض آب رو پرداخت کنم","شنبه نان بخرم","برای خانه خرید کنم")) {
             for (join in listOf(" و "," بعدش ","، "," کار بعدی ")) {
