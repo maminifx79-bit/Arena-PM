@@ -1,0 +1,36 @@
+# اقلام لازم تا مرحلهٔ زیرساخت (نه فهرست نهایی انتشار)
+
+- `.editorconfig`
+- `.gitattributes`
+- `.githooks/pre-commit`
+- `.gitignore`
+- `LICENSE`
+- `README.md`
+- `android/app/build.gradle.kts`
+- `android/app/src/main/AndroidManifest.xml`
+- `android/app/src/main/assets/fonts/OFL.txt`
+- `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`
+- `android/app/src/main/java/ir/avayekar/MainActivity.kt`
+- `android/app/src/main/res/values/strings.xml`
+- `android/build.gradle.kts`
+- `android/gradle.properties`
+- `android/gradle/libs.versions.toml`
+- `android/gradle/wrapper/gradle-wrapper.jar`
+- `android/gradle/wrapper/gradle-wrapper.properties`
+- `android/gradlew`
+- `android/gradlew.bat`
+- `android/settings.gradle.kts`
+- `backend/.dockerignore`
+- `backend/Dockerfile`
+- `backend/app/__init__.py`
+- `backend/app/main.py`
+- `backend/requirements-dev.txt`
+- `backend/requirements.txt`
+- `backend/tests/test_health.py`
+- `docs/DECISIONS.md`
+- `docs/DELIVERABLES.md`
+- `docs/PRD.md`
+- `docs/PROGRESS.md`
+- `docs/TEST_REPORT.md`
+- `scripts/check_secrets.sh`
+- `scripts/verify_repo_complete.sh`
