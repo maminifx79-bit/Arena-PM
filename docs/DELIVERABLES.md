@@ -5,6 +5,7 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
+- `.github/workflows/preview.yml`
 - `.github/workflows/release.yml`
 - `.gitignore`
 - `CHANGELOG.md`
@@ -40,6 +41,7 @@
 - `android/app/src/main/java/ir/avayekar/VoicePanel.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceWorker.kt`
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
+- `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
@@ -101,6 +103,7 @@
 - `scripts/run_monkey.sh`
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`
+- `scripts/smoke_preview.sh`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
 - `test-data/extraction-golden/persian.jsonl`

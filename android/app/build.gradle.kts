@@ -25,12 +25,29 @@ android {
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
         }
     }
+    val previewStore = System.getenv("AVAYE_PREVIEW_STORE")
+    if (previewStore != null) {
+        signingConfigs.create("trial") {
+            storeFile = file(previewStore)
+            storePassword = System.getenv("AVAYE_PREVIEW_PASSWORD")
+            keyAlias = "trial"
+            keyPassword = storePassword
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingFile != null) signingConfig = signingConfigs.getByName("production")
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            isDebuggable = false
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.findByName("trial")
         }
     }
     buildFeatures { compose = true }
