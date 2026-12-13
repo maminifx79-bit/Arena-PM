@@ -4,7 +4,6 @@
 - `.gitattributes`
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
-- `.github/workflows/audit-install.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
@@ -77,6 +76,7 @@
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
+- `android/app/src/preview/res/values/strings.xml`
 - `android/app/src/test/java/ir/avayekar/AlarmPlanTest.kt`
 - `android/app/src/test/java/ir/avayekar/CommunicationTest.kt`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
@@ -148,8 +148,10 @@
 - `docs/SECURITY.md`
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
+- `scripts/check_native.py`
 - `scripts/check_secrets.sh`
 - `scripts/gen_json_schema.py`
+- `scripts/install_matrix.sh`
 - `scripts/offline_emulator.sh`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`

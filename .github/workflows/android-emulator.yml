@@ -1,4 +1,4 @@
-name: Android alarm recovery, multi-reminder and offline voice tests
+name: Android regression with extracted offline libraries
 on:
   workflow_dispatch:
   workflow_call:

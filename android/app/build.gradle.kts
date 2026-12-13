@@ -13,12 +13,15 @@ android {
     namespace = "ir.avayekar"
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
     compileSdk = 36
+    // Ship a standalone APK. Let PackageInstaller extract only the device ABI.
+    packaging { jniLibs { useLegacyPackaging = true } }
     androidResources { noCompress += "zip" }
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/persian"))
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "ir.avayekar"
         minSdk = 28
+        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         targetSdk = 36
         resourceConfigurations += listOf("fa", "en")
         versionCode = 10000
@@ -39,6 +42,8 @@ android {
             storeFile = file(previewStore)
             storePassword = System.getenv("AVAYE_PREVIEW_PASSWORD")
             keyAlias = "trial"
+            enableV2Signing = true
+            enableV3Signing = true
             keyPassword = storePassword
         }
     }
@@ -51,8 +56,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc6"
-            versionNameSuffix = "-rc.6"
+            applicationIdSuffix = ".rc7"
+            versionNameSuffix = "-rc.7"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
