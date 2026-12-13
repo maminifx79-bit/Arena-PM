@@ -32,6 +32,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check .
       - run: python -m pytest -q
+      - run: python ../scripts/gen_json_schema.py && git diff --exit-code -- schema.json
       - run: docker build -t avaye-kar-api .
   android:
     runs-on: ubuntu-latest
@@ -62,10 +63,17 @@ jobs:
         if: always()
         run: |
           schema=android/schemas/ir.avayekar.Store/1.json
-          if [[ -f "$schema" ]] && ! git ls-files --error-unmatch "$schema" >/dev/null 2>&1; then
-            python -c 'import json,sys; print("::notice title=Room schema::" + json.dumps(json.load(open(sys.argv[1])), separators=(",",":")))' "$schema"
+          test -s "$schema"
+          if git ls-files --error-unmatch "$schema" >/dev/null 2>&1; then
+            git show "HEAD:$schema" > "$RUNNER_TEMP/expected.json"
+            diff <(jq -S . "$RUNNER_TEMP/expected.json") <(jq -S . "$schema")
           else
-            git diff --exit-code -- android/schemas
+            python - "$schema" <<'PY'
+          import json,sys
+          text = json.dumps(json.load(open(sys.argv[1])),separators=(',',':'))
+          for i in range(0,len(text),3400):
+              print(f'::notice title=Room-{i:06d}::' + text[i:i+3400])
+          PY
           fi
       - uses: actions/upload-artifact@v6
         if: always()

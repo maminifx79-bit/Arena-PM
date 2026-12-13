@@ -1,0 +1,77 @@
+name: Signed release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  emulator:
+    uses: ./.github/workflows/android-emulator.yml
+  publish:
+    needs: [ci, emulator]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GRADLE_USER_HOME: /tmp/gradle-home
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify tag, release gates and manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scripts/verify_repo_complete.sh
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          grep -Fxq "RELEASE_READY: $GITHUB_REF_NAME" docs/PROGRESS.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 1; fi
+          version=${GITHUB_REF_NAME#v}
+          grep -Fq "versionName = \"$version\"" android/app/build.gradle.kts
+          IFS=. read -r major minor patch <<< "$version"
+          grep -Eq "versionCode = $((major * 10000 + minor * 100 + patch))$" android/app/build.gradle.kts
+          awk -v v="$version" '/^## / {show=($2=="["v"]");next} show' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
+      - name: Assemble signed APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export AVAYE_SIGNING_FILE="$RUNNER_TEMP/signing.jks"
+          trap 'rm -f "$AVAYE_SIGNING_FILE"' EXIT
+          test -n "$ANDROID_KEYSTORE_B64"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$AVAYE_SIGNING_FILE"
+          unset ANDROID_KEYSTORE_B64
+          ./gradlew --no-daemon :app:assembleRelease
+      - name: Verify, publish and download again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="avaye-kar-${GITHUB_REF_NAME#v}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk"
+          test "$(stat -c %s "$apk")" -le 60000000
+          python scripts/scan_apk.py "$apk"
+          sha256sum "$apk" > SHA256SUMS.txt
+          cat SHA256SUMS.txt >> "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "$apk" SHA256SUMS.txt --verify-tag --latest --notes-file "$RUNNER_TEMP/notes.md"
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/check" -p "$apk" -p SHA256SUMS.txt
+          cd "$RUNNER_TEMP/check"
+          sha256sum -c SHA256SUMS.txt
+          "$signer" verify --print-certs "$apk"

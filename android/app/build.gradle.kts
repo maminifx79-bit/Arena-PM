@@ -16,6 +16,23 @@ android {
         versionCode = 10000
         versionName = "1.0.0"
     }
+    val signingFile = System.getenv("AVAYE_SIGNING_FILE")
+    if (signingFile != null) {
+        signingConfigs.create("production") {
+            storeFile = file(signingFile)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (signingFile != null) signingConfig = signingConfigs.getByName("production")
+        }
+    }
     buildFeatures { compose = true }
     testOptions.unitTests.all {
         it.useJUnitPlatform()
