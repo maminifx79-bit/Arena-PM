@@ -51,7 +51,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             .replace(Regex("(پروژه|سکشن|بخش|برای|توی|ساعت|به|با) *\\n+"),"$1 ")
             .replace(Regex("(?i)(?:سکشن های|سکشنِ|سِکشن|سکشن ی|سکشن‌ِ|سکشنه) "),"سکشن ")
         val suffix = Regex("^(.+?) (?:رو |را )?(?:بذار |بگذار )?((?:(?:برای|توی|تو|در|داخل|واسه) )?(?:پروژه |سکشن |بخش |#|/).+?)(?: بذار| بگذار| ثبت کن| اضافه کن)?$")
-        return normalized.split(Regex("[؛;،,\\n.!؟]+")).joinToString("؛") { chunk ->
+        return normalized.split(Regex("[؛;،,\\n.!؟]+")).joinToString(" ؛ ") { chunk ->
             val text = chunk.trim()
             val m = suffix.matchEntire(text) ?: return@joinToString text
             val body = m.groupValues[1]

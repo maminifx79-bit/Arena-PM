@@ -48,4 +48,18 @@ class QuickAddTest {
             assertTrue(tasks.all { it.source_type == "voice" && it.source_request_id == batch })
         } finally { db.close() }
     }
+    @Test fun completingByTextDoesNotCreateAnotherTask() {
+        val dao = rule.activity.store.records()
+        val item = Task(title = "مرور نمودار فروش")
+        runBlocking { dao.save(item,emptyList(),emptyList()) }
+        val count = runBlocking { dao.tasksIncludingTrash().first().size }
+        rule.onNodeWithTag("newTask").performClick()
+        rule.onNodeWithTag("quickInput").performTextInput("کار نمودار فروش رو انجام شده بزن")
+        rule.onNodeWithTag("confirmQuick").assertDoesNotExist()
+        rule.waitUntil(6000) { rule.onAllNodesWithTag("confirmCommand").fetchSemanticsNodes().size == 1 }
+        assertFalse(runBlocking { dao.task(item.id)!!.is_completed })
+        rule.onNodeWithTag("confirmCommand").performClick()
+        rule.waitUntil(6000) { runBlocking { dao.task(item.id)!!.is_completed } }
+        assertEquals(count,runBlocking { dao.tasksIncludingTrash().first().size })
+    }
 }

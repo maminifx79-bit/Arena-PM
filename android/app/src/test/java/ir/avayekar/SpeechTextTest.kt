@@ -38,4 +38,14 @@ class SpeechTextTest {
             assertEquals(first,picked.text)
         }
     }
+    @Test fun correctionIsNotASecondTask() {
+        for (a in listOf("دوشنبه","اول ماه بعد","۱۴۰۵/۱۰/۰۲","پس‌فردا")) {
+            for (b in listOf("پنجشنبه","بیست و پنجم ماه","1405/10/03","پس فردا")) {
+                assertEquals("$b گزارش بفرستم",SpeechText.clean("$a، نه ببخشید، $b گزارش بفرستم",true))
+            }
+        }
+        val rows = QuickParser.parse("برای خانه خرید کنم، بعدش برای دفتر قرارداد بفرستم",java.time.LocalDate.of(2026,12,13),
+            listOf(Vocabulary("a",listOf("خانه")),Vocabulary("b",listOf("دفتر"))))
+        assertEquals(listOf("a","b"),rows.map { it.project })
+    }
 }

@@ -59,6 +59,7 @@ object QuickParser {
             .replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
             val phrase = Persian.normalize(chunk).trim().removePrefix("و ")
+                .replace(Regex("^(?:بعدش|همچنین|سپس|بعد هم) +"),"")
             if (phrase.isBlank()) continue
             var current = ""
             for (word in phrase.split(" و ")) {

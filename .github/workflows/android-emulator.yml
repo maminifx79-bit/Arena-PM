@@ -1,4 +1,4 @@
-name: Android command and regression tests
+name: Android compatibility and command UI checks
 on:
   workflow_dispatch:
   workflow_call:
