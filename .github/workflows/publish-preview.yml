@@ -1,0 +1,59 @@
+name: Publish verified 1.0.0 preview
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/publish-preview.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  prerelease:
+    if: github.repository == 'maminifx79-bit/Arena-PM' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: 51445e5bbdcaf8bcf8c505a91c6fddab773b4f24
+      APK_SHA: 9f9d08f0fbc6c2a45190a087236a6854187d2323deeeddd647f3b91c97ced5af
+      TAG: preview-1.0.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: scripts/verify_repo_complete.sh
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49106995122
+          name: Avaye-Kar-preview
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/preview
+      - name: Check the exact tested binary, publish, then download and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/preview"
+          apk=Avaye-Kar-preview.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          verify() {
+            printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -
+            sha256sum -c SHA256SUMS.txt
+            "$signer" verify --print-certs "$apk"
+          }
+          verify
+          test "$(gh api "repos/$GH_REPO/actions/runs/49106995122" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          if gh release view "$TAG" >/dev/null 2>&1; then exit 1; fi
+          cat > notes.md <<'NOTES'
+          برای نصب روی Android 9 یا بالاتر از بخش **Assets** فایل **Avaye-Kar-preview.apk** را دانلود کنید. فایل‌های Source code برای نصب نیستند.
+
+          این پیش‌نمایش امضاشده مستقل از نسخهٔ نهایی نصب می‌شود. مدیریت دستی وظایف و پروژه‌ها آفلاین است. پردازش گفتار به سرور پیکربندی‌شده نیاز دارد. پیش از حذف برنامه برای انتقال داده‌ها پشتیبان بگیرید.
+
+          [گزارش بررسی امضا و نصب روی Android 14](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49106995122) · [راهنمای سرور](https://github.com/maminifx79-bit/Arena-PM/blob/preview-1.0.0/docs/BACKEND_SETUP.md)
+
+          SHA-256: `9f9d08f0fbc6c2a45190a087236a6854187d2323deeeddd647f3b91c97ced5af`
+          NOTES
+          gh release create "$TAG" "$apk" SHA256SUMS.txt --target "$BUILD_SHA" --prerelease --latest=false --title 'آوای کار — پیش‌نمایش 1.0.0' --notes-file notes.md
+          gh release download "$TAG" --dir downloaded -p "$apk" -p SHA256SUMS.txt
+          cd downloaded
+          verify
+          echo "::notice::Downloaded release verified: $APK_SHA"
