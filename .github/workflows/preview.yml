@@ -62,6 +62,20 @@ jobs:
           name: Avaye-Kar
           path: delivery/
           retention-days: 14
+  signed-install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: Avaye-Kar
+          path: delivery
       - name: Fetch hash-pinned RC1 for same-emulator comparison
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,19 +87,10 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           script: |
             scripts/smoke_preview.sh
             adb uninstall ir.avayekar.rc2
             python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc2
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 28
-          arch: x86_64
-          disable-animations: true
-          script: |
-            python scripts/profile_install.py delivery/Avaye-Kar.apk ir.avayekar.rc2
-            adb install delivery/Avaye-Kar.apk
-            scripts/profile_launch.sh ir.avayekar.rc2

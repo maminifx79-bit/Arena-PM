@@ -20,6 +20,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/EditingRegressionTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/MaintenanceTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NoteUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotesTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotificationTest.kt`
@@ -64,7 +65,6 @@
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
-- `android/app/src/preview/AndroidManifest.xml`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`

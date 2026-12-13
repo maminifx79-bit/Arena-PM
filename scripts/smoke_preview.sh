@@ -2,9 +2,12 @@
 set -euo pipefail
 pkg=ir.avayekar.rc2
 (cd delivery && sha256sum -c SHA256SUMS.txt)
-start=$(date +%s%3N)
-adb install delivery/Avaye-Kar.apk
-echo "::notice::adb install including transfer $(( $(date +%s%3N) - start )) ms"
+python - <<'PYTHON'
+import subprocess,time
+start=time.monotonic_ns()
+subprocess.run(['adb','install','delivery/Avaye-Kar.apk'],check=True)
+print(f'::notice::adb install including transfer {round((time.monotonic_ns()-start)/1e6)} ms')
+PYTHON
 adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch.txt"
 grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
 grep 'TotalTime:' "$RUNNER_TEMP/launch.txt" | sed 's/^/::notice::/'

@@ -64,7 +64,6 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
-    implementation(libs.work)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)

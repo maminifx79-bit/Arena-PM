@@ -1,1 +1,1 @@
--keep class ir.avayekar.DailyWorker { public <init>(...); }
+# JobService is kept through its manifest entry.
