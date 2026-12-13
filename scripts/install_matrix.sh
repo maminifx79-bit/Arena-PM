@@ -7,7 +7,7 @@ apk=delivery/Avaye-Kar-RC7.apk
 pkg=ir.avayekar.rc7
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 api=$(adb shell getprop ro.build.version.sdk)
-page=$(adb shell getconf PAGE_SIZE)
+page=$(adb shell getconf PAGE_SIZE 2>/dev/null || echo unavailable)
 echo "::notice::API $api, page size $page, ABI $(adb shell getprop ro.product.cpu.abilist)"
 if [[ "$api" == 35 ]]; then test "$page" = 16384; fi
 install() {

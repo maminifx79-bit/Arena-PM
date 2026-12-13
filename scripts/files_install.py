@@ -35,22 +35,24 @@ if __name__ == '__main__':
             print('::notice::Offline install from Downloads via system Files and Install confirmation succeeded')
             break
         current = nodes()
-        screen = {x.get('text') or x.get('content-desc'): x for x in current}
+        screen = {(x.get('text') or x.get('content-desc') or '').upper(): x for x in current}
         package = current[0].get('package') if current else ''
         print('::notice::', package, str(list(screen))[:350])
         if package == 'com.android.documentsui':
-            match = next((node for name,node in screen.items() if name and 'Avaye-Kar' in name),None)
+            match = next((node for name,node in screen.items() if name and 'AVAYE-KAR' in name),None)
             if match is not None:
                 click(match)
         elif package == 'com.android.packageinstaller':
-            if 'Install' in screen:
-                click(screen['Install'])
+            if 'INSTALL' in screen:
+                click(screen['INSTALL'])
                 install = True
-            elif 'Settings' in screen:
-                click(screen['Settings'])
-        elif package == 'com.android.settings' and 'Allow from this source' in screen:
+            elif 'SETTINGS' in screen:
+                click(screen['SETTINGS'])
+        elif package == 'com.android.settings' and 'ALLOW FROM THIS SOURCE' in screen:
             toggle = next((n for n in current if n.get('class') == 'android.widget.Switch'),None)
-            if toggle is not None and toggle.get('checked') == 'false':
+            if toggle is None:
+                click(screen['ALLOW FROM THIS SOURCE'])
+            elif toggle.get('checked') == 'false':
                 click(toggle)
             adb('shell','input','keyevent','BACK')
         time.sleep(1)
