@@ -51,6 +51,7 @@
 - `android/gradle/wrapper/gradle-wrapper.properties`
 - `android/gradlew`
 - `android/gradlew.bat`
+- `android/schemas/ir.avayekar.Store/1.json`
 - `android/settings.gradle.kts`
 - `backend/.dockerignore`
 - `backend/Dockerfile`

@@ -7,27 +7,6 @@ on:
 permissions:
   contents: read
 jobs:
-  inspect-emulator-report:
-    if: github.event_name == 'push'
-    permissions:
-      actions: read
-      contents: read
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          name: emulator-reports
-          run-id: 49103308436
-          github-token: ${{ github.token }}
-      - run: |
-          python - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          for p in Path('.').rglob('TEST-*.xml'):
-              for item in ET.parse(p).iter('testcase'):
-                  for f in item.iter('failure'):
-                      print('::notice::' + str(item.get('name')) + ' ' + ' '.join((f.text or '').splitlines()[:18])[:1800])
-          PY
   secret-scan:
     runs-on: ubuntu-latest
     steps:
@@ -85,17 +64,8 @@ jobs:
         run: |
           schema=android/schemas/ir.avayekar.Store/1.json
           test -s "$schema"
-          if git ls-files --error-unmatch "$schema" >/dev/null 2>&1; then
-            git show "HEAD:$schema" > "$RUNNER_TEMP/expected.json"
-            diff <(jq -S . "$RUNNER_TEMP/expected.json") <(jq -S . "$schema")
-          else
-            python - "$schema" <<'PY'
-          import json,sys
-          text = json.dumps(json.load(open(sys.argv[1])),separators=(',',':'))
-          for i in range(0,len(text),3400):
-              print(f'::notice title=Room-{i:06d}::' + text[i:i+3400])
-          PY
-          fi
+          git show "HEAD:$schema" > "$RUNNER_TEMP/expected.json"
+          diff <(jq -S . "$RUNNER_TEMP/expected.json") <(jq -S . "$schema")
       - uses: actions/upload-artifact@v6
         if: always()
         with:

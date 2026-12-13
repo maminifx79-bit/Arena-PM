@@ -12,11 +12,11 @@ class ProjectUiTest {
 
     @Test fun latinNameInPersianUi() {
         rule.onNodeWithText("پروژه‌ها").performClick()
-        rule.onNodeWithText("پروژهٔ جدید").performClick()
-        rule.onNodeWithText("نام پروژه").performTextInput("SUNFALL")
-        rule.onNodeWithText("ذخیره").performClick()
-        rule.waitUntil(5000) { rule.onAllNodesWithText("SUNFALL").fetchSemanticsNodes().size == 1 && rule.onAllNodesWithText("ذخیره").fetchSemanticsNodes().isEmpty() }
-        val node = rule.onNodeWithText("SUNFALL").assertIsDisplayed().fetchSemanticsNode()
+        rule.onNodeWithTag("newProject").assertIsDisplayed().performClick()
+        rule.onAllNodes(hasSetTextAction())[0].performTextInput("SUNFALL")
+        rule.onNodeWithText("ذخیره",useUnmergedTree = true).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("SUNFALL",useUnmergedTree = true).fetchSemanticsNodes().size == 1 && rule.onAllNodesWithText("ذخیره",useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        val node = rule.onNodeWithText("SUNFALL",useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
         assertEquals(LayoutDirection.Rtl, node.layoutInfo.layoutDirection)
     }
 }

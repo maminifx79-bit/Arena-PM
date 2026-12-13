@@ -38,6 +38,7 @@ jobs:
           disable-animations: true
           script: |
             android/gradlew -p android connectedDebugAndroidTest
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -S -W ir.avayekar/.MainActivity > "$RUNNER_TEMP/startup.txt"
             scripts/run_monkey.sh
       - name: Summarize failures and metrics
@@ -50,7 +51,7 @@ jobs:
               root = ET.parse(file).getroot()
               print('::notice::',root.attrib)
               for failure in root.iter('failure'):
-                  print('::error::',failure.get('message','')[:450])
+                  print('::error::', ' '.join((failure.text or failure.get('message','')).splitlines()[:14])[:1600])
           PY
           for file in "$RUNNER_TEMP"/{startup,memory}.txt; do
             if [ -f "$file" ]; then grep -E 'TotalTime:|TOTAL PSS:' "$file" | sed 's/^/::notice::/' || true; fi

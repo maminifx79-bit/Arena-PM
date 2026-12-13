@@ -26,3 +26,5 @@ Backend محلی Python 3.11.2: ۷۴ تست pytest موفق در ۱٫۷۲ ثان
 اجرای محلی تکمیلی (Python 3.11.2، CI=true): ۸۹ موفق، ۱ تست پولی اجرا نشد و ۱ هشدار منسوخ‌شدن از Starlette، Ruff موفق. ۱۴ مورد جدید قواعد تاریخ در منبع تأییدشده را مستقل از مدل می‌سنجند. این ۱۴ مورد برآورد دقت مدل نیستند.
 
 [ساخت یکپارچه](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103258858) و [ساخت تقویم و بکاپ](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103462163) موفق. [نخستین اجرای شبیه‌ساز](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103308436) از سه آزمون ابزارمند یک شکست گزارش کرد؛ اجرای Monkey در این نوبت انجام نشد.
+
+تشخیص شکست نخستین شبیه‌ساز: دو آزمون DAO موفق و `latinNameInPersianUi` در پیدا کردن دکمهٔ ساخت پروژه ناموفق بود؛ [گزارش خطا](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49103952051/job/151048172484). انتخاب دکمه با testTag اصلاح و آزمون دوباره زمان‌بندی شد.

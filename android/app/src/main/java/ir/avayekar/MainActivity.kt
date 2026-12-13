@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -123,7 +124,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>) {
     }, floatingActionButton = {
         if (screen != 4) {
             val createProject = screen == 3 && project == null
-            ExtendedFloatingActionButton(containerColor = colors.primary, contentColor = colors.onPrimary,
+            ExtendedFloatingActionButton(modifier = Modifier.testTag(if (createProject) "newProject" else "newTask"), containerColor = colors.primary, contentColor = colors.onPrimary,
                 text = { Text(if (createProject) "پروژهٔ جدید" else "کار جدید") },
                 icon = { Icon(Icons.Default.Add, null) }, onClick = {
                     if (createProject) projectDraft = Project() else draft = Task(
