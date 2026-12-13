@@ -20,6 +20,13 @@ class AvayeApp : Application() {
         super.onCreate()
         DailyWorker.schedule(this)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            var previous = emptyList<NoteAlarm>()
+            store.notes().alarms().collect { rows ->
+                if (previous != rows) scheduleNotes(rows,previous)
+                previous = rows
+            }
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             var previous = emptyList<Reminder>()
             store.records().alarms().collect { rows ->
                 if (previous != rows) reschedule(rows, previous)

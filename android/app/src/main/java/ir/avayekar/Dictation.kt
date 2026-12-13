@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 class Dictation {
     var start: () -> Unit = {}
     var finish: () -> Unit = {}
+    var uncertain by mutableStateOf(false)
     var completed by mutableStateOf(false)
     var listening by mutableStateOf(false)
     var partial by mutableStateOf("")
@@ -28,10 +29,11 @@ class Dictation {
 }
 
 @Composable
-fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation {
+fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90, onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
     val scope = rememberCoroutineScope()
+    var pauses by remember { mutableIntStateOf(0) }
     var since by remember { mutableLongStateOf(0L) }
     var stopping by remember { mutableStateOf(false) }
     var received by remember { mutableStateOf(false) }
@@ -45,22 +47,30 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
             putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fa-IR")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3)
-            putExtra(RecognizerIntent.EXTRA_PROMPT,"کارها را به فارسی بگویید")
+            putExtra(RecognizerIntent.EXTRA_PROMPT,if (notes) "متن یادداشت را بگویید" else "کارها را به فارسی بگویید")
+            if (notes) putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3000L)
         }
     }
     fun deliver(result: String?, restart: Boolean = false) {
         val words = result?.takeIf { it.isNotBlank() } ?: voice.partial
-        between = restart && !stopping && continuous && words.isNotBlank() && voice.elapsed < 90
+        between = restart && !stopping && continuous && words.isNotBlank() && voice.elapsed < maxSeconds
         voice.listening = between
         voice.partial = ""
         if (!result.isNullOrBlank()) received = true
-        if (result.isNullOrBlank() && words.isNotBlank()) partialUsed = true
-        voice.completed = !partialUsed && !background && !between && received && (words.isBlank() || !result.isNullOrBlank())
+        if (result.isNullOrBlank() && words.isNotBlank()) { partialUsed = true; voice.uncertain = true }
+        voice.completed = !voice.uncertain && !partialUsed && !background && !between && received && (words.isBlank() || !result.isNullOrBlank())
         if (words.isNotBlank()) receive(words) else if (!received) voice.error = "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید."
+    }
+    fun accept(results: List<String>?, scores: FloatArray?, restart: Boolean) {
+        val pick = SpeechText.pick(results.orEmpty(),scores,!notes)
+        if (pick.uncertain) voice.uncertain = true
+        if (pick.text.isNotBlank()) pauses = 0
+        if (pick.text.isEmpty() && !results.isNullOrEmpty()) voice.partial = ""
+        deliver(pick.text,restart)
     }
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
         voice.listening = false
-        if (response.resultCode == Activity.RESULT_OK) deliver(response.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull())
+        if (response.resultCode == Activity.RESULT_OK) accept(response.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS),response.data?.getFloatArrayExtra(RecognizerIntent.EXTRA_CONFIDENCE_SCORES),false)
     }
     var engine by remember { mutableStateOf<SpeechRecognizer?>(null) }
     fun alternative() {
@@ -91,7 +101,7 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
                     if (engine !== speech || !voice.listening) return
                     engine = null
                     speech.destroy()
-                    deliver(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull(),true)
+                    accept(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),true)
                     if (between) scope.launch {
                         delay(200)
                         if (between && voice.listening && !stopping) begin()
@@ -99,6 +109,19 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
                 }
                 override fun onError(error: Int) {
                     if (engine !== speech || !voice.listening) return
+                    if (notes && continuous && !stopping && voice.elapsed < maxSeconds && pauses < 4 &&
+                        error in listOf(SpeechRecognizer.ERROR_NO_MATCH,SpeechRecognizer.ERROR_SPEECH_TIMEOUT,SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
+                        engine = null
+                        speech.destroy()
+                        if (voice.partial.isNotBlank()) { receive(voice.partial); voice.partial = ""; voice.uncertain = true }
+                        pauses++
+                        between = true
+                        scope.launch {
+                            delay(500L * pauses)
+                            if (between && voice.listening && !stopping) begin()
+                        }
+                        return
+                    }
                     if (received && voice.partial.isBlank() && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) return deliver(null)
                     if (stopping || voice.partial.isNotBlank()) return deliver(null)
                     voice.listening = false
@@ -119,7 +142,7 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
     LaunchedEffect(voice.listening,since) {
         while (voice.listening) {
             voice.elapsed = ((SystemClock.elapsedRealtime()-since)/1000).toInt()
-            if (voice.elapsed >= 90 && !stopping) voice.finish()
+            if (voice.elapsed >= maxSeconds && !stopping) voice.finish()
             delay(250)
         }
     }
@@ -127,6 +150,9 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
         voice.start = {
             stopping = false
             received = false
+            pauses = 0
+            voice.uncertain = false
+            partialUsed = false
             background = false
             voice.completed = false
             voice.elapsed = 0
@@ -137,7 +163,7 @@ fun rememberDictation(continuous: Boolean, onWords: (String) -> Unit): Dictation
         }
         voice.finish = {
             stopping = true
-            if (between) { between = false; voice.listening = false; voice.completed = received && !background && !partialUsed }
+            if (between) { between = false; voice.listening = false; voice.completed = !voice.uncertain && received && !background && !partialUsed }
             else {
                 val active = engine
                 active?.stopListening()

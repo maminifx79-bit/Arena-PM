@@ -75,7 +75,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 val dao = context.db().records()
                 val reminders = dao.alarms().first()
                 val id = intent.data?.lastPathSegment
-                if (id == null) { context.reschedule(reminders); return@launch }
+                if (id == null) { context.reschedule(reminders); context.scheduleNotes(context.db().notes().alarms().first()); return@launch }
                 val row = reminders.find { it.id == id } ?: return@launch
                 val task = dao.task(row.task_id) ?: return@launch
                 val snooze = dao.setting("snooze")?.toIntOrNull()?.coerceIn(1,1440) ?: 10

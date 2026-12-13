@@ -35,6 +35,7 @@
 - `android/app/src/main/java/ir/avayekar/Discourse.kt`
 - `android/app/src/main/java/ir/avayekar/Editors.kt`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
+- `android/app/src/main/java/ir/avayekar/NoteAlerts.kt`
 - `android/app/src/main/java/ir/avayekar/Notes.kt`
 - `android/app/src/main/java/ir/avayekar/Persian.kt`
 - `android/app/src/main/java/ir/avayekar/ProjectVocabulary.kt`
@@ -46,6 +47,7 @@
 - `android/app/src/main/java/ir/avayekar/SectionUi.kt`
 - `android/app/src/main/java/ir/avayekar/Sections.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
+- `android/app/src/main/java/ir/avayekar/SpeechText.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceContract.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceDao.kt`
@@ -56,6 +58,7 @@
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
 - `android/app/src/test/java/ir/avayekar/QuickParserTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`
+- `android/app/src/test/java/ir/avayekar/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/avayekar/VoiceContractTest.kt`
 - `android/app/src/test/java/ir/avayekar/WavTest.kt`
 - `android/build.gradle.kts`

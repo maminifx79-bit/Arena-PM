@@ -173,6 +173,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
                 }
             }
+            if (speech.uncertain && !speech.listening) Text("بخشی از صدا نامطمئن بود؛ پیش از ثبت متن را بررسی کنید.",color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (rows.isEmpty() && !speech.listening) {
                 Text(if (initial != null) "سکشن: ${sections.find { it.id == initial }?.name.orEmpty()}" else "مثلاً: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
