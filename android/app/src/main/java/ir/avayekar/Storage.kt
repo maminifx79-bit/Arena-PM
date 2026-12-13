@@ -18,7 +18,7 @@ class AvayeApp : Application() {
     @javax.inject.Inject lateinit var store: Store
     override fun onCreate() {
         super.onCreate()
-        DailyWorker.schedule(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { DailyWorker.schedule(this@AvayeApp) }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             var previous = emptyList<NoteAlarm>()
             store.notes().alarms().collect { rows ->

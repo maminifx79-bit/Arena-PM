@@ -20,7 +20,8 @@ fun Context.scheduleNotes(rows: List<NoteAlarm>,old: List<NoteAlarm> = emptyList
         alarms.cancel(noteAction(row,"ring"))
         getSystemService(NotificationManager::class.java).cancel(row.id,2)
     }
-    for (row in rows) if (row.remind > System.currentTimeMillis()) {
+    val unchanged = old.toHashSet()
+    for (row in rows) if (row !in unchanged && row.remind > System.currentTimeMillis()) {
         val pending = noteAction(row,"ring")
         try {
             if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,row.remind,pending)

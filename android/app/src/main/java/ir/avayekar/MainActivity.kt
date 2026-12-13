@@ -143,11 +143,16 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     val bySection = remember(sections) { sections.associateBy { it.id } }
     val withReminder = remember(alarms) { alarms.map { it.task_id }.toSet() }
     val mySections = sections.filter { it.project_id == selected }
-    val archived = sections.filter { it.archived }.map { it.id }.toSet()
-    val active = all.filter { it.deleted_at == null && (it.section_id !in archived || (project != null && showArchive)) }
-    val open = active.filter { it.section_id !in archived && !it.is_completed && it.status != "ARCHIVED" }
-    val late = open.filter { it.due_date != null && it.due_date < iso }
-    val names = projects.associateBy { it.id }
+    val archivesVisible = project != null && showArchive
+    val index = remember(all,sections,archivesVisible) { TaskIndex(all,sections,archivesVisible) }
+    val active = index.active
+    val open = index.open
+    val late = remember(index,iso) { open.filter { it.due_date != null && it.due_date < iso } }
+    val names = remember(projects) { projects.associateBy { it.id } }
+    val searchResults = if (page == Page.SEARCH && search.isNotBlank()) {
+        val keys = remember(index,names,bySection) { index.searchKeys(names,bySection) }
+        remember(keys,search,index) { index.search(keys,search) }
+    } else active
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
@@ -156,21 +161,22 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     }
     fun back() { go(if (selected != null || page.ordinal > 5) Page.PROJECTS else Page.TODAY) }
     BackHandler(page != Page.TODAY || focusDay != iso) { back() }
-    val filtered = when (page) {
+    val filtered = remember(index,all,page,selected,focusDay,iso,calendar,searchResults) { when (page) {
         Page.TODAY -> active.filter { it.due_date == focusDay }
         Page.FUTURE -> active.filter { t -> t.due_date?.let { if (calendar) it == focusDay else it > iso } == true }
         Page.INBOX -> active.filter { it.project_id == null }
         Page.PROJECTS -> active.filter { it.project_id == selected }
-        Page.SEARCH -> active.filter { Persian.key(it.title + " " + it.description + " " + names[it.project_id]?.name.orEmpty() + " " + bySection[it.section_id]?.name.orEmpty()).contains(Persian.key(search)) }
+        Page.SEARCH -> searchResults
         Page.TRASH -> all.filter { it.deleted_at != null }
         Page.FINISHED -> active.filter { it.is_completed }.sortedByDescending { it.completed_at }
         Page.NOTES -> emptyList()
         Page.ALL -> active
-    }
-    val progress = filtered.count { it.is_completed }
-    val visible = if (page == Page.TRASH || page == Page.FINISHED || page == Page.SEARCH) filtered else filtered.filter { it.status != "ARCHIVED" && (showDone || !it.is_completed) }
-    val list = if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorities.keys.indexOf(it.priority) } else visible
-    val count = filtered.count { !it.is_completed }
+    } }
+    val progress = remember(filtered) { filtered.count { it.is_completed } }
+    val visible = remember(filtered,page,showDone) { if (page == Page.TRASH || page == Page.FINISHED || page == Page.SEARCH) filtered else filtered.filter { it.status != "ARCHIVED" && (showDone || !it.is_completed) } }
+    val list = remember(visible,page,prioritySort) { if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorities.keys.indexOf(it.priority) } else visible }
+    val byGroup = remember(list,project) { if (project == null) emptyMap() else list.groupBy { it.section_id } }
+    val count = filtered.size - progress
     val title = project?.name ?: if (page == Page.TODAY && day != today) shortDate(day,today) else page.label
     val tabs = listOf(Page.TODAY,Page.FUTURE,Page.INBOX,Page.NOTES,Page.SEARCH,Page.PROJECTS)
     fun complete(task: Task) {
@@ -243,7 +249,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                     }
                 }
             }
-            if (page == Page.TODAY) WeekStrip(today,day,open) { focusDay = it.toString() }
+            if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
             if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search,null) },placeholder = { Text("عنوان، توضیح یا نام پروژه") },shape = RoundedCornerShape(16.dp))
             key(page,selected,focusDay) {
@@ -260,7 +266,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                             val group = projects.filter { it.is_archived == archive }
                             if (group.isNotEmpty() || !archive) item { Header(if (archive) "بایگانی" else "پروژه‌های من",group.size) }
                             items(group,key = { it.id }) { p ->
-                                val n = open.count { it.project_id == p.id }
+                                val n = index.counts[p.id] ?: 0
                                 Row(Modifier.fillMaxWidth().clickable { selected = p.id }.heightIn(min = 58.dp),verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Tag,null,tint = palette[p.color])
                                     Text(p.name,Modifier.weight(1f).padding(horizontal = 12.dp),maxLines = 1,overflow = TextOverflow.Ellipsis)
@@ -279,11 +285,11 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                             items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                         }
                         if (project != null) {
-                            val loose = list.filter { it.section_id == null }
+                            val loose = byGroup[null].orEmpty()
                             if (loose.isNotEmpty()) item { Header(if (mySections.isEmpty()) "کارها" else "بدون سکشن",loose.size) }
                             items(loose,key = { it.id }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                             for (s in mySections.filter { !it.archived || showArchive }) {
-                                val rows = list.filter { it.section_id == s.id }
+                                val rows = byGroup[s.id].orEmpty()
                                 item(key = "s:${s.id}") {
                                     SectionTitle(s,rows.size,s.id in folded,{
                                         folded = if (s.id in folded) folded - s.id else folded + s.id
@@ -324,8 +330,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                             }
                             QuietState(message, if (page in listOf(Page.TODAY,Page.INBOX,Page.PROJECTS,Page.ALL)) ({ capture = true }) else null)
                         }
-                        if (page == Page.TODAY && today == day && open.any { it.due_date == null }) item {
-                            TextButton({ go(Page.ALL) }) { Text("${open.count { it.due_date == null }} کار بدون تاریخ  ·  مشاهدهٔ همه".faDigits()) }
+                        if (page == Page.TODAY && today == day && index.unscheduled > 0) item {
+                            TextButton({ go(Page.ALL) }) { Text("${index.unscheduled} کار بدون تاریخ  ·  مشاهدهٔ همه".faDigits()) }
                         }
                     }
                 }
@@ -404,7 +410,7 @@ private fun TaskLine(task: Task,owner: Project?,section: String?,alarm: Boolean,
 }
 
 @Composable
-private fun WeekStrip(today: LocalDate,selected: LocalDate,tasks: List<Task>,onClick: (LocalDate)->Unit) {
+private fun WeekStrip(today: LocalDate,selected: LocalDate,days: Set<String?>,onClick: (LocalDate)->Unit) {
     val start = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY))
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp,vertical = 10.dp)) {
@@ -417,7 +423,7 @@ private fun WeekStrip(today: LocalDate,selected: LocalDate,tasks: List<Task>,onC
                     Text(SolarDate.from(date).day.toString().faDigits(),fontWeight = FontWeight.Bold,color = if (chosen) colors.onPrimary else if (date == today) colors.primary else colors.onSurface)
                 }
                 Spacer(Modifier.height(3.dp))
-                Box(Modifier.size(5.dp).background(if (tasks.any { it.due_date == date.toString() }) colors.primary else Color.Transparent,CircleShape))
+                Box(Modifier.size(5.dp).background(if (date.toString() in days) colors.primary else Color.Transparent,CircleShape))
             }
         }
     }

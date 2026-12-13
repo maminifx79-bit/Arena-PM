@@ -23,7 +23,8 @@ fun Context.reschedule(rows: List<Reminder>, old: List<Reminder> = emptyList()) 
     val alarms = getSystemService(AlarmManager::class.java)
     val ids = rows.map { it.id }.toSet()
     old.filter { it.id !in ids }.forEach { alarms.cancel(intentFor(it)); getSystemService(NotificationManager::class.java).cancel(it.id,1) }
-    rows.filter { it.reminder_at_utc > System.currentTimeMillis() }.forEach {
+    val unchanged = old.toHashSet()
+    rows.filter { it !in unchanged && it.reminder_at_utc > System.currentTimeMillis() }.forEach {
         val pending = intentFor(it)
         try {
             if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
