@@ -122,12 +122,12 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
     if (settings) NoteOptions(db.records(),prefs) { settings = false }
     editing?.let { id -> key(id) {
         val note by produceState<Note?>(null,id) { value = dao.get(id); if (value == null) editing = null }
-        note?.let { NoteEditor(it,books,dao,prefs,zone,startMic) { editing = null; startMic = false } }
+        note?.let { NoteEditor(it,books,dao,prefs,zone,startMic) { next -> editing = next; startMic = false } }
     } }
 }
 
 @Composable
-private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Map<String,String>,zone: ZoneId,startMic: Boolean,close: () -> Unit) {
+private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Map<String,String>,zone: ZoneId,startMic: Boolean,close: (String?) -> Unit) {
     var row by remember { mutableStateOf(original) }
     var body by remember { mutableStateOf(TextFieldValue(original.body,TextRange(original.body.length))) }
     var alarm by remember { mutableStateOf(false) }
@@ -144,15 +144,17 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     suspend fun persist(exit: Boolean = false,remove: Boolean = false) {
         lock.lock()
         try {
-            if (busy && !exit) return
+            if (!exit && (busy || row == last)) return
             if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.remove(row.id)
             else {
                 val snapshot = row
-                dao.save(snapshot.copy(updated_at = System.currentTimeMillis()))
-                last = snapshot
+                val saved = dao.saveDraft(last,snapshot)
+                last = saved
+                if (row.remind == snapshot.remind) row = row.copy(remind = saved.remind,updated_at = saved.updated_at)
             }
-            if (exit) close()
-        } catch (e: Exception) { error = "ذخیره نشد؛ دوباره تلاش کنید."; busy = false }
+            if (exit) close(null)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (e: Exception) { error = "ذخیره نشد؛ دوباره تلاش کنید."; busy = false }
         finally { lock.unlock() }
     }
     fun leave(remove: Boolean = false) {
@@ -165,7 +167,20 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (text.length <= NoteText.LIMIT) {
             body = TextFieldValue(text,TextRange(text.length)); row = row.copy(body = text)
             scope.launch { persist() }
-        } else error = "ظرفیت یادداشت پر شد. آخرین قطعه ذخیره نشد؛ یادداشت جدید بسازید."
+        } else if (!busy) {
+            // Keep the whole final phrase together, without splitting Unicode or overwriting the original.
+            busy = true
+            scope.launch {
+                lock.lock()
+                try {
+                    val next = dao.continueDraft(last,row,text.substring(row.body.length).trimStart())
+                    android.widget.Toast.makeText(ctx,"ادامهٔ دیکته در یادداشت تازه ذخیره شد",android.widget.Toast.LENGTH_LONG).show()
+                    close(next.id)
+                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { error = "ذخیرهٔ ادامه ممکن نشد. قطعهٔ پایانی: $words"; busy = false }
+                finally { lock.unlock() }
+            }
+        }
     }
     LaunchedEffect(error) { if (error.isNotEmpty() && speech.listening) speech.finish() }
     LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
@@ -228,7 +243,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (speech.uncertain) Text("بخشی از دیکته نامطمئن است؛ متن را مرور کنید.",color = colors.error,style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else speech.start() },enabled = !busy && (speech.listening || body.text.length < NoteText.LIMIT)) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else speech.start() },enabled = !busy) {
                         Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
                         Text(if (speech.listening) "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}".faDigits() else if (body.text.isBlank()) "دیکته" else "ادامهٔ دیکته")
                     }

@@ -136,8 +136,12 @@ abstract class Records {
             val tag = tagId(name) ?: Tag(name = name).also { addTag(it) }.id
             link(TaskTag(item.id, tag))
         }
-        val minutes = offsets ?: reminders(item.id).mapNotNull { it.offset_minutes }
-        if (offsets != null || old?.due_at_utc != item.due_at_utc) replaceReminders(item, minutes)
+        // A snooze changes the firing time, not the user's configured offsets.
+        val existingMinutes = reminders(item.id).mapNotNull { it.offset_minutes }
+        val minutes = offsets ?: existingMinutes
+        if (old?.due_at_utc != item.due_at_utc || minutes.toSet() != existingMinutes.toSet()) {
+            replaceReminders(item, minutes)
+        }
         if (item.is_completed && old?.is_completed != true && item.recurrence_rule != null && item.due_date != null && item.series_id != null) {
             val following = Recurrence.next(java.time.LocalDate.parse(item.due_date),item.recurrence_rule)
             if (following != null && occurrence(item.series_id, following.first.toString()) == null) {

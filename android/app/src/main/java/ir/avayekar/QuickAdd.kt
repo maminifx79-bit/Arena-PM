@@ -139,10 +139,16 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 .onSuccess { saved(it) }.onFailure { failure = "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."; busy = false }
         }
     }
+    // Appending a second dictation must not silently approve an earlier uncertain segment.
+    var reviewRequired by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(speech.uncertain,input) {
+        if (input.isBlank()) reviewRequired = false
+        else if (speech.uncertain) reviewRequired = true
+    }
     LaunchedEffect(speech.completed) {
         if (speech.completed && !speech.listening) {
             speech.completed = false
-            if (!manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
+            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && canAutoFile(parsed,tasks)) submit()
         }
     }
     ModalBottomSheet(onDismissRequest = { if (!busy) close() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -174,7 +180,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
                 }
             }
-            if (speech.uncertain && !speech.listening) Text("بخشی از صدا نامطمئن بود؛ پیش از ثبت متن را بررسی کنید.",color = colors.error)
+            if ((reviewRequired || speech.uncertain) && !speech.listening) Text("بخشی از صدا نامطمئن بود؛ پیش از ثبت متن را بررسی کنید.",color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (rows.isEmpty() && !speech.listening) {
                 Text(if (initial != null) "سکشن: ${sections.find { it.id == initial }?.name.orEmpty()}" else "مثلاً: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم",color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)

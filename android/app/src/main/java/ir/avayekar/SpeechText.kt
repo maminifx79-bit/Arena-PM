@@ -19,12 +19,12 @@ object SpeechText {
     }
     data class Pick(val text: String,val uncertain: Boolean)
     // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
-    private fun destination(text: String,names: Set<String>): String? {
-        val after = Persian.normalize(text).substringAfter("پروژه ","")
-        if (after.isBlank()) return null
-        val words = after.split(' ').take(10)
-        return words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
-    }
+    private fun destinations(text: String,names: Set<String>): List<String?> =
+        Persian.normalize(text).replace("پروژهٔ ","پروژه ").split("پروژه ").drop(1).map { phrase ->
+            val words = phrase.trim().split(' ').take(10)
+            words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
+        }
+
     fun pick(options: List<String>,scores: FloatArray?,task: Boolean,names: Set<String> = emptySet()): Pick {
         var index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
         var conflict = false
@@ -33,9 +33,14 @@ object SpeechText {
             val choices = options.indices.filter { i ->
                 val score = scores?.getOrNull(i) ?: -1f
                 first < 0 || score < 0 || first - score <= 0.12f
-            }.mapNotNull { i -> destination(options[i],names)?.let { i to it } }
-            conflict = choices.map { it.second }.distinct().size > 1
-            if (!conflict && choices.isNotEmpty() && destination(options[index],names) == null && first in 0f..0.7f) index = choices.first().first
+            }.map { i -> i to destinations(options[i],names) }
+            val primary = destinations(options[index],names)
+            conflict = choices.any { it.second != primary }
+            // A local vocabulary bonus must not replace an entire multi-project transcript.
+            if (primary.size == 1 && primary.single() == null && first in 0f..0.7f) {
+                val known = choices.filter { it.second.singleOrNull() != null }
+                if (known.map { it.second }.distinct().size == 1) index = known.first().first
+            }
         }
         val raw = options[index]
         val score = scores?.getOrNull(index) ?: -1f

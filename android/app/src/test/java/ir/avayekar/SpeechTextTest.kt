@@ -30,4 +30,12 @@ class SpeechTextTest {
         assertEquals("ساعت نه صبح",SpeechText.clean("ساعت نه صبح",true))
         assertEquals("پروژه بارن",SpeechText.pick(listOf("پروژه بارن","پروژه باران"),floatArrayOf(.98f,.3f),true,names).text)
     }
+    @Test fun laterProjectConflictsRequireReviewEvenWhenFirstProjectAgrees() {
+        val first = "پروژه مهر گزارش بفرستم بعدش پروژه باران خرید کنم"
+        for (alternative in listOf("آسمان","بارن")) {
+            val picked = SpeechText.pick(listOf(first,first.replace("باران",alternative)),floatArrayOf(.81f,.79f),true,setOf("مهر","باران","آسمان"))
+            assertTrue(picked.uncertain)
+            assertEquals(first,picked.text)
+        }
+    }
 }

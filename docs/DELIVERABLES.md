@@ -16,6 +16,7 @@
 - `android/app/proguard-rules.pro`
 - `android/app/src/androidTest/java/ir/avayekar/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/BackupTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NoteUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotesTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/NotificationTest.kt`

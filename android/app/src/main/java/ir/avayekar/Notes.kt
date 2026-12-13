@@ -24,6 +24,28 @@ abstract class Notes {
     @Query("SELECT id,book,title,substr(body,1,160) AS body,pinned,remind,updated_at FROM notes WHERE :query='' OR instr(lower(title),lower(:query))>0 OR instr(lower(body),lower(:query))>0 ORDER BY pinned DESC,updated_at DESC")
     abstract fun list(query: String = ""): Flow<List<Note>>
     @Upsert abstract suspend fun save(row: Note)
+    // Do not overwrite a snooze/dismiss received while this editor was open.
+    @Transaction
+    open suspend fun saveDraft(previous: Note, edited: Note): Note {
+        require(previous.id == edited.id && edited.body.length <= NoteText.LIMIT)
+        val current = requireNotNull(get(edited.id))
+        val merged = edited.copy(
+            remind = if (previous.remind == edited.remind) current.remind else edited.remind,
+            updated_at = System.currentTimeMillis()
+        )
+        save(merged)
+        return merged
+    }
+
+    @Transaction
+    open suspend fun continueDraft(previous: Note, edited: Note, text: String): Note {
+        require(text.isNotBlank() && text.length <= NoteText.LIMIT)
+        val saved = saveDraft(previous,edited)
+        val next = Note(book = saved.book, title = "ادامهٔ ${saved.label()}".take(200),body = text)
+        save(next)
+        return next
+    }
+
     @Upsert abstract suspend fun saveBook(row: Notebook)
     @Query("DELETE FROM notebooks WHERE id=:id") abstract suspend fun removeBook(id: String)
     @Query("DELETE FROM notes WHERE id=:id") abstract suspend fun remove(id: String)

@@ -1,4 +1,4 @@
-name: Notebook and speech checks
+name: Android compatibility and regression tests
 on:
   workflow_dispatch:
   workflow_call:
@@ -11,6 +11,10 @@ permissions:
   contents: read
 jobs:
   instrumented:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -33,7 +37,7 @@ jobs:
         working-directory: android
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           script: |
@@ -59,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: emulator-reports
+          name: emulator-reports-${{ matrix.api }}
           path: |
             android/app/build/reports/androidTests/
             android/app/build/outputs/androidTest-results/
