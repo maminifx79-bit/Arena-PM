@@ -12,3 +12,5 @@
 اجرای تکمیلی محلی: ۶۴ تست موفق (۶۳ ورودی نرمال‌سازی فارسی و یک سلامت)، همان هشدار. Ruff موفق. اجرای Kotlin به CI واگذار شد؛ این موارد فقط تبدیل نویسه و کلید مقایسه را پوشش می‌دهند و سنجش تشخیص پروژه یا گفتار نیستند.
 
 [CI اصلاح‌شدهٔ زیرساخت](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102069164): اسکن، کامل بودن مرحله، Python 3.12 و Docker، Gradle با lintDebug و assembleDebug موفق. در این commit هنوز تست JVM تعریف نشده بود.
+
+[CI مقایسهٔ فارسی](https://github.com/maminifx79-bit/Arena-PM/actions/runs/49102120114) موفق، شامل تست JVM مشترک روی ۶۳ ردیف. تست‌های ابزارمند StoreTest و ProjectUiTest تا اینجا اجرا نشده‌اند.

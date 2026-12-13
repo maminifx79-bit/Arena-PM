@@ -1,9 +1,9 @@
 # آوای کار | Arena-PM
 
-مدیریت وظایف و پروژه‌ها به فارسی برای Android 9 به بالا. این شاخه در مرحلهٔ زیرساخت است و هنوز اپ قابل استفاده یا APK انتشار ندارد.
+مدیریت وظایف و پروژه‌ها به فارسی برای Android 9 به بالا. این شاخه در حال توسعه است و هنوز APK انتشار ندارد.
 
 - [سند محصول](docs/PRD.md) · [پیشرفت](docs/PROGRESS.md) · [تصمیم‌ها](docs/DECISIONS.md) · [نتایج تست](docs/TEST_REPORT.md)
-- `android/`: اسکلت Compose و Material 3 با قلم وزیرمتن (مجوز OFL کنار قلم). بیلد در GitHub Actions.
+- `android/`: رابط دستی Compose با Room و Material 3 با قلم وزیرمتن (مجوز OFL کنار قلم). بیلد در GitHub Actions.
 - `backend/`: سرویس FastAPI؛ فعلاً فقط `GET /v1/health`.
 
 ```sh
