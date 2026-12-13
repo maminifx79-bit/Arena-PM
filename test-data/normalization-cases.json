@@ -1,0 +1,317 @@
+[
+  {
+    "input": "سلام،خوبی؟",
+    "normalized": "سلام خوبی",
+    "key": "سلامخوبی"
+  },
+  {
+    "input": "علي",
+    "normalized": "علی",
+    "key": "علی"
+  },
+  {
+    "input": "پروژهٔ من",
+    "normalized": "پروژه من",
+    "key": "پروژهمن"
+  },
+  {
+    "input": "كتاب",
+    "normalized": "کتاب",
+    "key": "کتاب"
+  },
+  {
+    "input": "آوای کار",
+    "normalized": "آوای کار",
+    "key": "آوایکار"
+  },
+  {
+    "input": "وظيفة",
+    "normalized": "وظیفه",
+    "key": "وظیفه"
+  },
+  {
+    "input": "خانۀ من",
+    "normalized": "خانه من",
+    "key": "خانهمن"
+  },
+  {
+    "input": "SunFall",
+    "normalized": "sunfall",
+    "key": "sunfall"
+  },
+  {
+    "input": "سان‌فال",
+    "normalized": "سان فال",
+    "key": "سانفال"
+  },
+  {
+    "input": "سان فال",
+    "normalized": "سان فال",
+    "key": "سانفال"
+  },
+  {
+    "input": "سانفال",
+    "normalized": "سانفال",
+    "key": "سانفال"
+  },
+  {
+    "input": "الف؛ب",
+    "normalized": "الف ب",
+    "key": "الفب"
+  },
+  {
+    "input": "کـار",
+    "normalized": "کار",
+    "key": "کار"
+  },
+  {
+    "input": "  با\tعلی\nتماس  ",
+    "normalized": "با علی تماس",
+    "key": "باعلیتماس"
+  },
+  {
+    "input": "کار_شخصی",
+    "normalized": "کار شخصی",
+    "key": "کارشخصی"
+  },
+  {
+    "input": "IR-FA",
+    "normalized": "ir fa",
+    "key": "irfa"
+  },
+  {
+    "input": "ساعت ١٢:۳۵",
+    "normalized": "ساعت 12:35",
+    "key": "ساعت12:35"
+  },
+  {
+    "input": "امروز،،  خرید",
+    "normalized": "امروز خرید",
+    "key": "امروزخرید"
+  },
+  {
+    "input": "",
+    "normalized": "",
+    "key": ""
+  },
+  {
+    "input": "___",
+    "normalized": "",
+    "key": ""
+  },
+  {
+    "input": "سَلَام",
+    "normalized": "سلام",
+    "key": "سلام"
+  },
+  {
+    "input": "کار من",
+    "normalized": "کار من",
+    "key": "کارمن"
+  },
+  {
+    "input": "مرحله ۰",
+    "normalized": "مرحله 0",
+    "key": "مرحله0"
+  },
+  {
+    "input": "مرحله ۱",
+    "normalized": "مرحله 1",
+    "key": "مرحله1"
+  },
+  {
+    "input": "مرحله ۲",
+    "normalized": "مرحله 2",
+    "key": "مرحله2"
+  },
+  {
+    "input": "مرحله ۳",
+    "normalized": "مرحله 3",
+    "key": "مرحله3"
+  },
+  {
+    "input": "مرحله ۴",
+    "normalized": "مرحله 4",
+    "key": "مرحله4"
+  },
+  {
+    "input": "مرحله ۵",
+    "normalized": "مرحله 5",
+    "key": "مرحله5"
+  },
+  {
+    "input": "مرحله ۶",
+    "normalized": "مرحله 6",
+    "key": "مرحله6"
+  },
+  {
+    "input": "مرحله ۷",
+    "normalized": "مرحله 7",
+    "key": "مرحله7"
+  },
+  {
+    "input": "مرحله ۸",
+    "normalized": "مرحله 8",
+    "key": "مرحله8"
+  },
+  {
+    "input": "مرحله ۹",
+    "normalized": "مرحله 9",
+    "key": "مرحله9"
+  },
+  {
+    "input": "مرحله ٠",
+    "normalized": "مرحله 0",
+    "key": "مرحله0"
+  },
+  {
+    "input": "مرحله ١",
+    "normalized": "مرحله 1",
+    "key": "مرحله1"
+  },
+  {
+    "input": "مرحله ٢",
+    "normalized": "مرحله 2",
+    "key": "مرحله2"
+  },
+  {
+    "input": "مرحله ٣",
+    "normalized": "مرحله 3",
+    "key": "مرحله3"
+  },
+  {
+    "input": "مرحله ٤",
+    "normalized": "مرحله 4",
+    "key": "مرحله4"
+  },
+  {
+    "input": "مرحله ٥",
+    "normalized": "مرحله 5",
+    "key": "مرحله5"
+  },
+  {
+    "input": "مرحله ٦",
+    "normalized": "مرحله 6",
+    "key": "مرحله6"
+  },
+  {
+    "input": "مرحله ٧",
+    "normalized": "مرحله 7",
+    "key": "مرحله7"
+  },
+  {
+    "input": "مرحله ٨",
+    "normalized": "مرحله 8",
+    "key": "مرحله8"
+  },
+  {
+    "input": "مرحله ٩",
+    "normalized": "مرحله 9",
+    "key": "مرحله9"
+  },
+  {
+    "input": "بًر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٌر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٍر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بَر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بُر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بِر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بّر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بْر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٓر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٔر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٕر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٖر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٗر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "ب٘ر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٙر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٚر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٛر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٜر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٝر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٞر",
+    "normalized": "بر",
+    "key": "بر"
+  },
+  {
+    "input": "بٟر",
+    "normalized": "بر",
+    "key": "بر"
+  }
+]

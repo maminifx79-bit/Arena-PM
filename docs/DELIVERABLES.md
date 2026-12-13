@@ -1,8 +1,9 @@
-# اقلام لازم تا مرحلهٔ زیرساخت (نه فهرست نهایی انتشار)
+# اقلام لازم تا مرحلهٔ جاری (نه فهرست نهایی انتشار)
 
 - `.editorconfig`
 - `.gitattributes`
 - `.githooks/pre-commit`
+- `.github/workflows/ci.yml`
 - `.gitignore`
 - `LICENSE`
 - `README.md`
@@ -11,7 +12,9 @@
 - `android/app/src/main/assets/fonts/OFL.txt`
 - `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`
 - `android/app/src/main/java/ir/avayekar/MainActivity.kt`
+- `android/app/src/main/java/ir/avayekar/Persian.kt`
 - `android/app/src/main/res/values/strings.xml`
+- `android/app/src/test/java/ir/avayekar/PersianTest.kt`
 - `android/build.gradle.kts`
 - `android/gradle.properties`
 - `android/gradle/libs.versions.toml`
@@ -24,16 +27,18 @@
 - `backend/Dockerfile`
 - `backend/app/__init__.py`
 - `backend/app/main.py`
+- `backend/app/normalization.py`
 - `backend/requirements-dev.txt`
 - `backend/requirements.txt`
 - `backend/tests/test_health.py`
+- `backend/tests/test_normalization.py`
+- `docs/ARCHITECTURE.md`
 - `docs/DECISIONS.md`
 - `docs/DELIVERABLES.md`
+- `docs/IMPLEMENTATION_PLAN.md`
 - `docs/PRD.md`
 - `docs/PROGRESS.md`
 - `docs/TEST_REPORT.md`
 - `scripts/check_secrets.sh`
 - `scripts/verify_repo_complete.sh`
-- `.github/workflows/ci.yml`
-- `docs/IMPLEMENTATION_PLAN.md`
-- `docs/ARCHITECTURE.md`
+- `test-data/normalization-cases.json`

@@ -11,3 +11,6 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
 compose-material = { module = "androidx.compose.material3:material3" }
 activity = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+junit = { module = "org.junit.jupiter:junit-jupiter", version = "5.12.2" }
+launcher = { module = "org.junit.platform:junit-platform-launcher", version = "1.12.2" }
+json = { module = "org.json:json", version = "20250517" }

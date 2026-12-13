@@ -14,6 +14,10 @@ android {
         versionName = "1.0.0"
     }
     buildFeatures { compose = true }
+    testOptions.unitTests.all {
+        it.useJUnitPlatform()
+        it.systemProperty("testData", rootProject.file("../test-data").absolutePath)
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -24,4 +28,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material)
     implementation(libs.activity)
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testRuntimeOnly(libs.launcher)
 }
