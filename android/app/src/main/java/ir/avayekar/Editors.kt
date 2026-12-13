@@ -254,18 +254,43 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
 }
 
 @Composable
-fun ReminderAccess() {
+fun ReminderAccess(showChannels: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var allowed by remember { mutableStateOf(ctx.notificationsAllowed()) }
-    val request = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed = it }
-    if (android.os.Build.VERSION.SDK_INT >= 33 && !allowed) {
-        Text("برای دریافت یادآور اجازهٔ اعلان لازم است.")
-        TextButton({ request.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("اجازهٔ اعلان") }
-        TextButton({ ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) }) { Text("تنظیمات اعلان") }
+    var exact by remember { mutableStateOf(ctx.exactAllowed()) }
+    val manager = remember(ctx) { ctx.getSystemService(android.app.NotificationManager::class.java) }
+    var blocked by remember { mutableStateOf(emptyList<android.app.NotificationChannel>()) }
+    fun update() {
+        allowed = ctx.notificationsAllowed()
+        exact = ctx.exactAllowed()
+        blocked = manager.notificationChannels.filter { it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
     }
-    if (android.os.Build.VERSION.SDK_INT >= 31 && !ctx.exactAllowed()) {
+    DisposableEffect(ctx) {
+        val lifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _,e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) update() }
+        lifecycle?.addObserver(observer)
+        update()
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { update() }
+    if (!allowed) {
+        Text("اعلان‌ها خاموش‌اند. برای دریافت یادآور اجازه دهید.")
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            TextButton({ request.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text("اجازهٔ اعلان") }
+        }
+        TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text("تنظیمات اعلان") }
+    } else if (showChannels) {
+        Text(if (blocked.isEmpty()) "اعلان‌ها فعال‌اند" else "کانال‌های خاموش را برای فعال‌سازی لمس کنید:")
+        for (channel in blocked) {
+            TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel.id)) } }) { Text("${channel.name} • خاموش") }
+        }
+        if (exact) Text("زمان‌بندی دقیق فعال است")
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 31 && !exact) {
         Text("بدون اجازهٔ آلارم دقیق، اعلان ممکن است دیرتر برسد.")
         TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             android.net.Uri.parse("package:${ctx.packageName}"))) } }) { Text("اجازهٔ آلارم دقیق") }

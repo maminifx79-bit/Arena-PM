@@ -51,6 +51,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
     }
+    override fun onResume() {
+        super.onResume()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { applicationContext.refreshAlerts() }
+    }
     @Inject lateinit var store: Store
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,6 +109,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     var folded by remember { mutableStateOf(setOf<String>()) }
     var showArchive by remember { mutableStateOf(false) }
     var alerts by remember { mutableStateOf(false) }
+    val noteAlarms by remember(database) { database.notes().alarms() }.collectAsState(emptyList())
     val alarms by remember(dao) { dao.alarms() }.collectAsState(emptyList())
     val projects by remember(dao) { dao.projects() }.collectAsState(emptyList())
     val aliases by remember(dao) { dao.vocabulary() }.collectAsState(emptyList())
@@ -238,7 +243,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                 }
                 if (page == Page.FUTURE) IconButton({ calendar = !calendar }) { Icon(if (calendar) Icons.Rounded.List else Icons.Rounded.CalendarMonth,"تغییر نمای تقویم") }
                 if (page == Page.TODAY) IconButton({ alerts = true }) {
-                    Icon(if (alarms.isEmpty()) Icons.Rounded.NotificationsNone else Icons.Rounded.NotificationsActive,"یادآورها")
+                    Icon(if (alarms.isEmpty() && noteAlarms.isEmpty()) Icons.Rounded.NotificationsNone else Icons.Rounded.NotificationsActive,"یادآورها")
                 }
                 if (project != null) IconButton({ projectDraft = project }) { Icon(Icons.Rounded.Edit,"ویرایش پروژه") }
                 if (browse) IconButton({ settings = true }) { Icon(Icons.Rounded.Settings,"تنظیمات") }
@@ -366,7 +371,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
         }
     }
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
-    if (alerts) ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true }) { alerts = false; draft = it }
+    if (alerts) ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true },{ id -> alerts = false; go(Page.NOTES); noteLink = id }) { alerts = false; draft = it }
     draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
 }

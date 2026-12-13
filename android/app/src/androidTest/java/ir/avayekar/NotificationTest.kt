@@ -12,13 +12,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotificationTest {
-    @Test fun androidAlarmPostsAndActionsPersist() = runBlocking {
-        val ctx: Context = ApplicationProvider.getApplicationContext()
+    private fun authorize(ctx: Context) {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         if (Build.VERSION.SDK_INT >= 33) ui.grantRuntimePermission(ctx.packageName,android.Manifest.permission.POST_NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= 31) ui.executeShellCommand("appops set ${ctx.packageName} SCHEDULE_EXACT_ALARM allow").use {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
         }
+    }
+
+    @Test fun androidAlarmPostsAndActionsPersist() = runBlocking {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        authorize(ctx)
         val manager = ctx.getSystemService(NotificationManager::class.java)
         val dao = ctx.db().records()
         val due = System.currentTimeMillis()+6500L
@@ -30,9 +34,7 @@ class NotificationTest {
             val alarm = dao.reminders(task.id).single()
             // Remove the system schedule and exercise the same no-data receiver path as boot/time changes.
             val intent = android.content.Intent(ctx,AlarmReceiver::class.java)
-            val pending = android.app.PendingIntent.getBroadcast(ctx,alarm.id.hashCode(),
-                android.content.Intent(intent).setData(android.net.Uri.parse("avaye://reminder/${alarm.id}")),
-                android.app.PendingIntent.FLAG_IMMUTABLE)
+            val pending = ctx.alertWake()
             delay(600)
             ctx.getSystemService(android.app.AlarmManager::class.java).cancel(pending)
             ctx.sendBroadcast(intent)
@@ -41,15 +43,68 @@ class NotificationTest {
             assertEquals("urgent",shown.channelId)
             assertNotNull(shown.contentIntent)
             assertEquals(2,shown.actions.size)
+            // Changing defaults after posting must not alter the duration printed on this button.
+            dao.storeSettings(listOf(Setting("snooze","5")))
             shown.actions[1].actionIntent.send()
             withTimeout(8000) { while (dao.reminders(task.id).single().reminder_at_utc == due) delay(100) }
             val later = dao.reminders(task.id).single()
             assertTrue(later.reminder_at_utc >= due+590000L)
+            withTimeout(8000) { while (manager.activeNotifications.any { it.tag == alarm.id }) delay(100) }
+            shown.actions[0].actionIntent.send()
+            delay(500)
+            assertFalse(dao.task(task.id)!!.is_completed)
             assertTrue(ctx.postReminder(task,later))
             withTimeout(8000) { while (manager.activeNotifications.none { it.tag == alarm.id }) delay(100) }
             manager.activeNotifications.single { it.tag == alarm.id }.notification.actions[0].actionIntent.send()
             withTimeout(8000) { while (dao.task(task.id)?.is_completed != true) delay(100) }
             assertTrue(dao.task(task.id)!!.is_completed)
-        } finally { dao.trash(task.id,true) }
+        } finally {
+            dao.storeSettings(listOf(Setting("snooze","10")))
+            dao.trash(task.id,true)
+            dao.reminders(task.id).forEach { manager.cancel(it.id,1) }
+        }
+    }
+
+    @Test fun simultaneousMissedAlertsRecoverOnceAndRespectNotePrivacy() = runBlocking {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        authorize(ctx)
+        val db = ctx.db()
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        val at = System.currentTimeMillis()+3500L
+        val task = Task(title = "آزمایش بازیابی",due_at_utc = at)
+        val note = Note(title = "عنوان خصوصی",remind = at)
+        val dao = db.records()
+        try {
+            dao.storeSettings(listOf(Setting("note.private","true"),Setting("note.delay","15")))
+            dao.save(task,emptyList(),emptyList(),listOf(0))
+            db.notes().save(note)
+            ctx.refreshAlerts()
+            val id = dao.reminders(task.id).single().id
+            delay(600)
+            ctx.getSystemService(android.app.AlarmManager::class.java).cancel(ctx.alertWake())
+            delay((at-System.currentTimeMillis()).coerceAtLeast(0)+350)
+            assertFalse(manager.activeNotifications.any { it.tag == id || it.tag == note.id })
+            ctx.refreshAlerts()
+            withTimeout(8000) { while (manager.activeNotifications.count { it.tag == id || it.tag == note.id } != 2) delay(100) }
+            val noteAlert = manager.activeNotifications.single { it.tag == note.id }.notification
+            assertEquals("برای خواندن لمس کنید",noteAlert.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+            assertEquals("reminders",manager.activeNotifications.single { it.tag == id }.notification.channelId)
+            manager.cancel(id,1)
+            dao.storeSettings(listOf(Setting("note.delay","5")))
+            val before = System.currentTimeMillis()
+            noteAlert.actions[0].actionIntent.send()
+            withTimeout(8000) { while (db.notes().get(note.id)?.remind == at) delay(100) }
+            val postponed = db.notes().get(note.id)!!.remind!!
+            assertTrue(postponed >= before+900000L)
+            noteAlert.actions[1].actionIntent.send()
+            ctx.refreshAlerts()
+            delay(500)
+            assertEquals(postponed,db.notes().get(note.id)?.remind)
+            assertFalse(manager.activeNotifications.any { it.tag == id || it.tag == note.id })
+        } finally {
+            dao.trash(task.id,true)
+            db.notes().remove(note.id)
+            dao.storeSettings(listOf(Setting("note.private","false"),Setting("note.delay","15")))
+        }
     }
 }

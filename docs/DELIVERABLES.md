@@ -38,7 +38,9 @@
 - `android/app/src/main/assets/fonts/Vazirmatn-Regular.ttf`
 - `android/app/src/main/assets/licenses/Apache-2.0.txt`
 - `android/app/src/main/assets/licenses/NOTICE.txt`
+- `android/app/src/main/java/ir/avayekar/AlarmPlan.kt`
 - `android/app/src/main/java/ir/avayekar/Alarms.kt`
+- `android/app/src/main/java/ir/avayekar/AlertQueue.kt`
 - `android/app/src/main/java/ir/avayekar/Backup.kt`
 - `android/app/src/main/java/ir/avayekar/BackupPanel.kt`
 - `android/app/src/main/java/ir/avayekar/CalendarScreen.kt`
@@ -73,6 +75,7 @@
 - `android/app/src/main/java/ir/avayekar/Wav.kt`
 - `android/app/src/main/res/drawable/avaye_icon.xml`
 - `android/app/src/main/res/values/strings.xml`
+- `android/app/src/test/java/ir/avayekar/AlarmPlanTest.kt`
 - `android/app/src/test/java/ir/avayekar/CommunicationTest.kt`
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/GoldenCaptureTest.kt`

@@ -62,7 +62,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 if (digest) Choice("از ساعت",digestHour,(0..23).associate { it.toString() to "$it:00".faDigits() }) { digestHour = it }
                 TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder()) "اعلان آزمایشی ارسال شد" else "اجازهٔ اعلان و کانال یادآورها را بررسی کنید",android.widget.Toast.LENGTH_LONG).show() }) { Text("ارسال اعلان آزمایشی") }
                 TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text("صدا و کانال‌های اعلان گوشی") }
-                ReminderAccess()
+                ReminderAccess(showChannels = true)
                 HorizontalDivider()
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری، بازیابی و CSV") }
                 HorizontalDivider()

@@ -1,6 +1,5 @@
 package ir.avayekar
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -62,6 +61,7 @@ class DailyWorker : JobService() {
     }
 
     private suspend fun maintain() {
+        applicationContext.refreshAlerts()
         val db = applicationContext.db()
         val records = db.records()
         val now = ZonedDateTime.now(ZoneId.of(records.setting("timezone") ?: "Asia/Tehran"))
@@ -75,7 +75,7 @@ class DailyWorker : JobService() {
             val count = records.overdue(today)
             if (count > 0) {
                 val notifications = applicationContext.getSystemService(NotificationManager::class.java)
-                notifications.createNotificationChannel(NotificationChannel("late","وظایف عقب‌افتاده",NotificationManager.IMPORTANCE_DEFAULT))
+                if (notifications.getNotificationChannel("late")?.importance == NotificationManager.IMPORTANCE_NONE) return
                 notifications.notify(1003,NotificationCompat.Builder(applicationContext,"late").setContentTitle("آوای کار")
                     .setContentText("$count کار عقب‌افتاده دارید.".faDigits()).setContentIntent(applicationContext.openReminder()).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).build())
             }

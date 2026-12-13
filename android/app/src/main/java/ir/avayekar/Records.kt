@@ -92,6 +92,8 @@ abstract class Records {
     protected abstract suspend fun clearReminders(id: String)
     @Insert protected abstract suspend fun addReminders(rows: List<Reminder>)
     @Query("SELECT r.* FROM reminders r INNER JOIN tasks t ON t.id=r.task_id WHERE r.is_enabled=1 AND t.is_completed=0 AND t.deleted_at IS NULL AND t.status!='ARCHIVED' AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=t.section_id AND s.archived=1)")
+    abstract suspend fun activeReminders(): List<Reminder>
+    @Query("SELECT r.* FROM reminders r INNER JOIN tasks t ON t.id=r.task_id WHERE r.is_enabled=1 AND t.is_completed=0 AND t.deleted_at IS NULL AND t.status!='ARCHIVED' AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=t.section_id AND s.archived=1)")
     abstract fun alarms(): Flow<List<Reminder>>
     @Query("SELECT * FROM tasks WHERE series_id=:series AND occurrence_date=:date LIMIT 1")
     protected abstract suspend fun occurrence(series: String, date: String): Task?

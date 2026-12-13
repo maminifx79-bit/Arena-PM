@@ -1,4 +1,4 @@
-name: Android offline voice, storage and compatibility checks
+name: Android offline alarm recovery and voice checks
 on:
   workflow_dispatch:
   workflow_call:

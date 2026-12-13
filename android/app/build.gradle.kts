@@ -51,8 +51,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc5"
-            versionNameSuffix = "-rc.5"
+            applicationIdSuffix = ".rc6"
+            versionNameSuffix = "-rc.6"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")

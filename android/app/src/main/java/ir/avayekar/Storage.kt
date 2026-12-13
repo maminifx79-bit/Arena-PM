@@ -11,6 +11,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import javax.inject.Singleton
 
 @HiltAndroidApp
@@ -18,20 +20,11 @@ class AvayeApp : Application() {
     @javax.inject.Inject lateinit var store: Store
     override fun onCreate() {
         super.onCreate()
+        createAlertChannels()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { DailyWorker.schedule(this@AvayeApp) }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            var previous = emptyList<NoteAlarm>()
-            store.notes().alarms().collect { rows ->
-                if (previous != rows) scheduleNotes(rows,previous)
-                previous = rows
-            }
-        }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            var previous = emptyList<Reminder>()
-            store.records().alarms().collect { rows ->
-                if (previous != rows) reschedule(rows, previous)
-                previous = rows
-            }
+            combine(store.notes().alarms(),store.records().alarms()) { notes,tasks -> notes to tasks }
+                .distinctUntilChanged().collect { refreshAlerts() }
         }
     }
 }

@@ -22,6 +22,9 @@ class StaleNote : IllegalStateException()
 abstract class Notes {
     @Query("SELECT * FROM notebooks ORDER BY name") abstract fun books(): Flow<List<Notebook>>
     @Query("SELECT * FROM notes WHERE id=:id") abstract suspend fun get(id: String): Note?
+    @Query("SELECT id,book,title,substr(body,1,64) AS body,pinned,remind,updated_at FROM notes WHERE remind IS NOT NULL ORDER BY remind")
+    abstract fun withReminder(): Flow<List<Note>>
+    @Query("SELECT id,remind FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract suspend fun activeReminders(): List<NoteAlarm>
     @Query("SELECT id,remind FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract fun alarms(): Flow<List<NoteAlarm>>
     @Query("SELECT id,book,title,substr(body,1,160) AS body,pinned,remind,updated_at FROM notes WHERE :query='' OR instr(replace(replace(replace(replace(lower(title),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 OR instr(replace(replace(replace(replace(lower(body),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 ORDER BY pinned DESC,updated_at DESC")
     protected abstract fun matching(query: String): Flow<List<Note>>
