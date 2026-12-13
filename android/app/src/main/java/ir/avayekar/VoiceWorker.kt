@@ -132,8 +132,7 @@ class VoiceWorker(context: Context, params: WorkerParameters): CoroutineWorker(c
                 payload.put("open_tasks_for_commands",JSONArray(open.map { JSONObject().put("id",it.id).put("title",it.title).put("project_id",it.project_id).put("due_date",it.due_date) }))
             }
             val response = api.extract(payload.toString().toRequestBody("application/json".toMediaType())).json()
-            require(response.getString("schema_version") == "2.0")
-            response.getJSONArray("tasks")
+            VoiceContract.verify(response,payload)
             db.withTransaction {
                 if (dao.status(id,"PENDING_REVIEW") == 1) {
                     dao.forget(id)

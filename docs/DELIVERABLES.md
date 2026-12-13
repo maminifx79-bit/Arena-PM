@@ -35,6 +35,7 @@
 - `android/app/src/main/java/ir/avayekar/Review.kt`
 - `android/app/src/main/java/ir/avayekar/SettingsPanel.kt`
 - `android/app/src/main/java/ir/avayekar/Storage.kt`
+- `android/app/src/main/java/ir/avayekar/VoiceContract.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceDao.kt`
 - `android/app/src/main/java/ir/avayekar/VoicePanel.kt`
 - `android/app/src/main/java/ir/avayekar/VoiceWorker.kt`
@@ -43,6 +44,7 @@
 - `android/app/src/test/java/ir/avayekar/DatesTest.kt`
 - `android/app/src/test/java/ir/avayekar/PersianTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`
+- `android/app/src/test/java/ir/avayekar/VoiceContractTest.kt`
 - `android/app/src/test/java/ir/avayekar/WavTest.kt`
 - `android/build.gradle.kts`
 - `android/gradle.properties`
