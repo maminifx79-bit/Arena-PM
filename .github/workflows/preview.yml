@@ -1,4 +1,4 @@
-name: Project Manager Preview 6 · Retain capture across display changes, compatibility and endurance
+name: Project Manager Preview 6 · Rotation, touch arbitration and Android 15 capture safety, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -124,6 +124,7 @@ jobs:
           ram-size: 4096M
           disk-size: 6144M
           arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 }}
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
@@ -186,6 +187,7 @@ jobs:
           ram-size: 4096M
           disk-size: 6144M
           arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 }}
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
@@ -251,6 +253,7 @@ jobs:
           ram-size: 4096M
           disk-size: 6144M
           arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 }}
           disable-animations: true
           script: |
             scripts/offline_emulator.sh

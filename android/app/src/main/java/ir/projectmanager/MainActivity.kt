@@ -113,6 +113,12 @@ class MainActivity : ComponentActivity() {
             vertical = 0f
         }
     }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // A direct touch supersedes a queued relative focus change. In
+        // particular, don't reopen the IME over the newly tapped control.
+        if (pendingMove && event.actionMasked == MotionEvent.ACTION_DOWN) cancelNavigation()
+        return super.dispatchTouchEvent(event)
+    }
     override fun dispatchTrackballEvent(event: MotionEvent): Boolean {
         if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R ||
             !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
@@ -149,15 +155,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
+        // Android 15 can race ScrollCaptureConnection.close against its
+        // posted start callback during window changes. Exclude this subtree
+        // from long screenshots on 15 only; normal screenshots still work.
+        if (android.os.Build.VERSION.SDK_INT == 35) {
+            window.decorView.scrollCaptureHint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
+                android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
+        }
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
-            // Match Android 12 root Back on R. Register before child handlers:
-            // editor, menu and dashboard navigation always get first refusal.
-            if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
-                BackHandler {
-                    if (!isTaskRoot || !moveTaskToBack(false)) finishAfterTransition()
-                }
-            }
             val manager = androidx.compose.ui.platform.LocalFocusManager.current
             DisposableEffect(manager) {
                 focusManager = manager

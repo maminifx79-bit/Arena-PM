@@ -12,24 +12,23 @@ class ForegroundLaunchTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     @Test fun rotatingTheEditorKeepsItsWindowAndText() {
         val original = rule.activity
-        val initial = original.requestedOrientation
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val portrait = original.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         val target = if (portrait) android.content.res.Configuration.ORIENTATION_LANDSCAPE
             else android.content.res.Configuration.ORIENTATION_PORTRAIT
         rule.onNodeWithTag("newTask").performClick()
         rule.onNodeWithTag("quickInput").performTextInput("جلسه فردا")
         try {
-            rule.runOnIdle {
-                original.requestedOrientation = if (portrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
+            val rotation = if (portrait) android.app.UiAutomation.ROTATION_FREEZE_90 else android.app.UiAutomation.ROTATION_FREEZE_0
+            check(automation.setRotation(rotation))
             rule.waitUntil(10000) { original.resources.configuration.orientation == target }
             rule.waitForIdle()
             assertSame(original,rule.activity)
             rule.onNodeWithTag("quickInput").assertTextContains("جلسه فردا")
             rule.onNodeWithTag("quickInput").performTextClearance()
         } finally {
-            rule.runOnIdle { original.requestedOrientation = initial }
+            automation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+            automation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
         }
         rule.onNodeWithTag("closeCapture").performClick()
     }

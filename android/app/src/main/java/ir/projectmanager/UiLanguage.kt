@@ -18,7 +18,9 @@ internal object UiLanguage {
     }
 
     fun localized(base: Context): Context {
-        val configuration = Configuration(base.resources.configuration)
+        // Override only language. Copying the entire current configuration would
+        // also pin orientation, density and window bounds after a resize.
+        val configuration = Configuration()
         configuration.setLocale(Locale.forLanguageTag(code))
         return base.createConfigurationContext(configuration)
     }

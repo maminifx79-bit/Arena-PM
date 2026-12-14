@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
 case $(adb shell getprop ro.build.version.sdk) in
-    30|35)
+    35)
         adb shell wm size 720x1600
         adb shell wm density 320
         adb shell am wait-for-broadcast-idle
