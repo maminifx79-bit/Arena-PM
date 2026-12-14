@@ -19,6 +19,8 @@ fi
 adb shell monkey "${args[@]}" -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
+    # Preserve the app exception and top stack frames before less specific diagnostics.
+    adb logcat -b crash -d -v brief | grep -A 12 -F "Process: $pkg," | head -13 | tr '\n' ' ' | cut -c1-1800 | sed 's/^/::notice::App exception: /' || true
     adb shell dumpsys window lastanr | grep -E 'mCurrentFocus=|mFocusedApp=|AtchDlg:|mLastFocus=' | cut -c1-220 | head -10 | sed 's/^/::notice::/' || true
     adb shell dumpsys gfxinfo "$pkg" | grep -E 'DecorView|PopupLayout|Window: ' | head -12 | cut -c1-180 | sed 's/^/::notice::/' || true
     # Retain only the tested process main stack from this disposable emulator.

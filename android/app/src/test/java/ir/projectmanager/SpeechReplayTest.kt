@@ -20,4 +20,14 @@ class SpeechReplayTest {
         assertTrue(result.uncertain)
         assertEquals(base.take(3),result.copy(replay=listOf("پروژه بارن"," ")).choices())
     }
+    @Test fun markOnlyAlignedUncertainWordsAndClearOnEdit() {
+        val item = Transcript.parse("""{"text":"جلسه فردا صبح","result":[{"word":"جلسه","conf":1},{"word":"فردا","conf":0.51},{"word":"صبح","conf":1}]}""")
+        assertEquals(setOf(1),item.weak)
+        val phrase = SpeechPhrase(item.words,emptyList(),true,doubtful=item.weak)
+        assertEquals(listOf(5..8),phrase.markedRanges())
+        assertTrue(phrase.edit("جلسه امروز صبح").markedRanges().isEmpty())
+        assertTrue(Transcript.parse("""{"text":"جلسه فردا","result":[{"word":"جلسه","conf":0.1}]}""").weak.isEmpty())
+        val variants = SpeechReplay.merge("جلسه فردا صبح با علی",emptyList(),listOf("جلسه شنبه صبح با مریم"),setOf(1))
+        assertEquals("جلسه شنبه صبح با علی",variants.first())
+    }
 }

@@ -25,6 +25,9 @@ import java.time.DayOfWeek
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -69,34 +72,31 @@ class MainActivity : ComponentActivity() {
     // Keep buttons, keyboard events and touch input on their normal paths.
     private var horizontal = 0f
     private var vertical = 0f
-    private data class BallMove(val metaState: Int,val deviceId: Int)
-    private var pendingMove: BallMove? = null
+    private var focusManager: androidx.compose.ui.focus.FocusManager? = null
+    private var pendingMove = false
     private val navigate = Runnable {
-        val sample = pendingMove ?: return@Runnable
-        pendingMove = null
+        if (!pendingMove) return@Runnable
+        pendingMove = false
         val x = horizontal
         val y = vertical
         horizontal = 0f
         vertical = 0f
         if (!hasWindowFocus() || isFinishing || isDestroyed) return@Runnable
-        val key = when {
-            kotlin.math.abs(x) > kotlin.math.abs(y) ->
-                if (x > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-            y > 0 -> KeyEvent.KEYCODE_DPAD_DOWN
-            y < 0 -> KeyEvent.KEYCODE_DPAD_UP
+        // Move spatial focus directly. Sending a delayed DPAD key to an
+        // editor can move a cursor after its text has already changed.
+        val direction = when {
+            kotlin.math.abs(x) > kotlin.math.abs(y) -> if (x > 0) FocusDirection.Right else FocusDirection.Left
+            y > 0 -> FocusDirection.Down
+            y < 0 -> FocusDirection.Up
             else -> return@Runnable
         }
-        val now = android.os.SystemClock.uptimeMillis()
-        val move = KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0,sample.metaState,
-            sample.deviceId,0,0,InputDevice.SOURCE_DPAD)
-        window.superDispatchKeyEvent(move)
-        window.superDispatchKeyEvent(KeyEvent.changeAction(move,KeyEvent.ACTION_UP))
+        focusManager?.moveFocus(direction)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && pendingMove != null) {
+        if (!hasFocus && pendingMove) {
             window.decorView.removeCallbacks(navigate)
-            pendingMove = null
+            pendingMove = false
             horizontal = 0f
             vertical = 0f
         }
@@ -108,8 +108,8 @@ class MainActivity : ComponentActivity() {
         }
         horizontal += event.x
         vertical += event.y
-        if (pendingMove == null) {
-            pendingMove = BallMove(event.metaState,event.deviceId)
+        if (!pendingMove) {
+            pendingMove = true
             window.decorView.postOnAnimation(navigate)
         }
         return true
@@ -129,6 +129,11 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
+            val manager = androidx.compose.ui.platform.LocalFocusManager.current
+            DisposableEffect(manager) {
+                focusManager = manager
+                onDispose { focusManager = null }
+            }
             val rows by remember { store.records().preferences() }.collectAsState(emptyList())
             val prefs = rows.associate { it.key to it.value }
             val dark = when (prefs["theme"]) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
@@ -285,9 +290,10 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }
     val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
+    val menuFocus = remember { FocusRequester() }
     val actions: @Composable () -> Unit = {
             if (project != null && mySections.any { it.archived }) DropdownMenuItem(text = { Text(if (showArchive) tr("Hide archive", "مخفی کردن بایگانی") else tr("Archived sections", "سکشن‌های بایگانی")) },onClick = { showArchive = !showArchive; menu = false })
-            DropdownMenuItem(text = { Text(if (showDone) tr("Hide completed", "پنهان کردن انجام‌شده‌ها") else tr("Show completed", "نمایش انجام‌شده‌ها")) },onClick = { showDone = !showDone; menu = false })
+            DropdownMenuItem(modifier = if (inlineMenu) Modifier.focusRequester(menuFocus) else Modifier,text = { Text(if (showDone) tr("Hide completed", "پنهان کردن انجام‌شده‌ها") else tr("Show completed", "نمایش انجام‌شده‌ها")) },onClick = { showDone = !showDone; menu = false })
             DropdownMenuItem(text = { Text(if (prioritySort) tr("Sort by time", "مرتب‌سازی زمانی") else tr("Sort by priority", "مرتب‌سازی با اولویت")) },onClick = { prioritySort = !prioritySort; menu = false })
             DropdownMenuItem(text = { Text(tr("All tasks", "همهٔ کارها")) },onClick = { go(Page.ALL) })
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
@@ -343,8 +349,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 if (project != null) IconButton({ projectDraft = project }) { Icon(Icons.Rounded.Edit,tr("Edit project", "ویرایش پروژه")) }
                 if (browse) IconButton({ settings = true }) { Icon(Icons.Rounded.Settings,tr("Settings", "تنظیمات")) }
                 else Box {
-                    if (!inlineMenu) DropdownMenu(menu,{ menu = false },containerColor = colors.surface) { actions() }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz,tr("More options", "گزینه‌ها")) }
+                    if (!inlineMenu) DropdownMenu(menu,{ menu = false },containerColor = colors.surface) { actions() }
                 }
             }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
@@ -442,6 +448,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     // the focused input channel during rapid navigation can strand events.
     if (inlineMenu && menu && !browse && page != Page.NOTES) {
         BackHandler { menu = false }
+        LaunchedEffect(Unit) { menuFocus.requestFocus() }
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
             Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null,
                 onClickLabel = tr("Dismiss menu", "بستن فهرست")) { menu = false })

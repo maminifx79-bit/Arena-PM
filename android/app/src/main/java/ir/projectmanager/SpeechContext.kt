@@ -58,7 +58,11 @@ internal object SpeechContext {
 /** Holds text only for the current microphone session; the initial reading
  * always remains selectable. No edits are made to earlier typed content. */
 internal data class SpeechPhrase(val text: String,val others: List<String>,val needsReview: Boolean = others.isNotEmpty(),
-                                 private val original: String = text) {
+                                 private val original: String = text,private val doubtful: Set<Int> = emptySet()) {
+    fun markedRanges(): List<IntRange> {
+        if (text != original || doubtful.isEmpty()) return emptyList()
+        return Regex("\\S+").findAll(text).mapIndexedNotNull { i,m -> m.range.takeIf { i in doubtful } }.toList()
+    }
     fun edit(value: String): SpeechPhrase {
         require(value.isNotBlank() && '\n' !in value && '\r' !in value)
         if (value == text) return this

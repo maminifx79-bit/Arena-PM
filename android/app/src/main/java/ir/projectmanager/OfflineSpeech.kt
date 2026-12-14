@@ -79,8 +79,8 @@ internal object PersianModel {
 }
 
 internal data class Transcript(val words: String, val uncertain: Boolean, val alternatives: List<String> = emptyList(),
-                               val replay: List<String> = emptyList()) {
-    fun choices() = SpeechReplay.merge(words,alternatives,replay)
+                               val replay: List<String> = emptyList(),val weak: Set<Int> = emptySet()) {
+    fun choices() = SpeechReplay.merge(words,alternatives,replay,weak)
     // Even high-posterior synthetic «ده» can sound like «نه». Require manual review.
     fun confusableClock() = Regex("(?:^| )(?:ساعت )?(?:نه|ده)(?: |$)").containsMatchIn(words)
 
@@ -90,10 +90,16 @@ internal data class Transcript(val words: String, val uncertain: Boolean, val al
             val words = result.optString("text").trim().replace('ي','ی').replace('ك','ک')
             val tokens = result.optJSONArray("result")
             // Vosk alternatives have uncalibrated lattice scores. Use per-word posteriors instead.
-            val doubtful = tokens == null || tokens.length() == 0 || (0 until tokens.length()).any {
-                !(tokens.getJSONObject(it).optDouble("conf") in 0.85..1.0)
+            if (tokens == null || tokens.length() == 0) return Transcript(words,true)
+            val weak = (0 until tokens.length()).filterNot {
+                tokens.getJSONObject(it).optDouble("conf") in 0.85..1.0
+            }.toSet()
+            val aligned = words.split(' ').let { parts ->
+                parts.size == tokens.length() && parts.indices.all {
+                    Persian.key(tokens.getJSONObject(it).optString("word")) == Persian.key(parts[it])
+                }
             }
-            return Transcript(words,doubtful)
+            return Transcript(words,weak.isNotEmpty(),weak=if (aligned) weak else emptySet())
         }
     }
 }
@@ -147,10 +153,14 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                 val audio = SpeechReplay.resample(buffer,length,rate)
                 try {
                     Recognizer(model,16000f).use { decoder ->
+                        decoder.setMaxAlternatives(4)
                         decoder.acceptWaveForm(ShortArray(3200),3200)
                         decoder.acceptWaveForm(audio,audio.size)
                         decoder.acceptWaveForm(ShortArray(9600),9600)
-                        extra += Transcript.parse(decoder.finalResult).words
+                        val options = JSONObject(decoder.finalResult).optJSONArray("alternatives") ?: return@use
+                        for (i in 0 until options.length()) {
+                            extra += options.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')
+                        }
                     }
                 } catch (_: RuntimeException) {
                     break // preserve the original alternatives on optional pass failure
@@ -179,10 +189,25 @@ internal object SpeechReplay {
         }
     }
 
-    fun merge(primary: String,original: List<String>,extra: List<String>): List<String> {
+    // When a different speed changes multiple words, only suggest a local
+    // substitution if the nearby words align. Do not mix unrelated positions.
+    fun merge(primary: String,original: List<String>,extra: List<String>,weak: Set<Int>): List<String> {
         val seen = hashSetOf(Persian.key(primary))
-        return (original.take(3)+extra).filter {
-            it.isNotBlank() && seen.add(Persian.key(it))
+        val initial = original.take(3)
+        if (extra.isEmpty()) return initial
+        val parts = primary.split(' ')
+        val targeted = mutableListOf<String>()
+        for (option in extra) {
+            val words = option.split(' ')
+            if (words.size != parts.size || parts.size > 64) continue
+            for (i in weak) {
+                if (i !in parts.indices || parts[i] == words[i]) continue
+                if (words.getOrNull(i-1) != parts.getOrNull(i-1) || words.getOrNull(i+1) != parts.getOrNull(i+1)) continue
+                targeted += parts.toMutableList().also { it[i] = words[i] }.joinToString(" ")
+            }
         }
+        return (initial+targeted+extra).filter {
+            it.isNotBlank() && seen.add(Persian.key(it))
+        }.take(5)
     }
 }

@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -582,8 +585,13 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> U
         key(index,item) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 var editing by remember { mutableStateOf(false) }
+                val marked = remember(item) { buildAnnotatedString {
+                    append(item.text)
+                    for (range in item.markedRanges()) addStyle(SpanStyle(fontWeight=FontWeight.Bold,
+                        textDecoration=TextDecoration.Underline),range.first,range.last+1)
+                } }
                 FilterChip(selected=true,onClick={ editing = true },modifier=Modifier.testTag("editSpeech"),
-                    leadingIcon={ Icon(Icons.Rounded.Edit,tr("Edit phrase", "ویرایش عبارت")) },label={ Text(item.text) })
+                    leadingIcon={ Icon(Icons.Rounded.Edit,tr("Edit phrase", "ویرایش عبارت")) },label={ Text(marked) })
                 if (editing) {
                     var draft by remember { mutableStateOf(item.text) }
                     AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={

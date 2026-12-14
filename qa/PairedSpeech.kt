@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
-/** CI-only: compare best achievable text with one manual phrase selection. */
+/** CI-only: compare speed-specific N-best and local word repairs for best achievable text with one manual phrase selection. */
 class PairedSpeech {
     private fun normalized(text: String) = Persian.normalize(text).filter(Char::isLetterOrDigit)
     private fun distance(a: String,b: String): Int {

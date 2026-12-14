@@ -106,7 +106,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 else (listOf(segment.words) + segment.choices()).map { if (notes) it else SpeechText.taskSegment(it) }
                     .filter { it.isNotBlank() && it != words }.distinct().take(if (enhanced) 5 else 3)
                 voice.phrases.add(SpeechPhrase(words,alternatives,alternatives.isNotEmpty() || segment.uncertain ||
-                    corrected != segment.words || (!notes && segment.confusableClock())))
+                    corrected != segment.words || (!notes && segment.confusableClock()),
+                    doubtful=if (words == segment.words) segment.weak else emptySet()))
                 receive(words)
             }
             try {
