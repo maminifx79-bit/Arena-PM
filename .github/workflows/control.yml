@@ -1,0 +1,48 @@
+name: Android 11 framework control and input trace
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/control.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ir.projectmanager.preview0, ir.projectmanager.preview3]
+        trace: [0, 1]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        if: matrix.package == 'ir.projectmanager.preview3'
+        with:
+          name: Project-Manager
+          run-id: 49233788377
+          github-token: ${{ github.token }}
+          path: delivery
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 6144M
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            if [ '${{ matrix.package }}' = ir.projectmanager.preview0 ]; then bash scripts/android_control.sh; else scripts/smoke_preview.sh; fi
+            PM_INPUT_TRACE=${{ matrix.trace }} python scripts/pressure.py ${{ matrix.package }} 3029 10000
+        env:
+          PM_TEST_PACKAGE: ${{ matrix.package }}
+      - if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          if test -f input.atrace; then python "$GITHUB_WORKSPACE/scripts/input_trace.py" input.atrace | sed 's/^/::notice::/'; fi
+          grep -E 'ANR in |Reason: Input dispatching|am_anr:|am_crash:|NOT RESPONDING:|Events injected:|CRASH:|Janky frames:|99th percentile:' monkey.txt perf.txt | head -16 | cut -c1-400 | sed 's/^/::notice::/' || true

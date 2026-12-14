@@ -6,6 +6,7 @@
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/audit-preview2.yml`
 - `.github/workflows/ci.yml`
+- `.github/workflows/control.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
@@ -171,6 +172,7 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
+- `scripts/android_control.sh`
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
