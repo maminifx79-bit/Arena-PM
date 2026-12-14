@@ -49,8 +49,8 @@ class QuickAddTest {
         rule.onNodeWithTag("confirmQuick").assertIsEnabled().performClick()
         rule.waitUntil(8000) { runBlocking { dao.tasksIncludingTrash().first().any { it.title == "گزارش جلسه بنویسم" } } }
         val task = runBlocking { dao.tasksIncludingTrash().first().first { it.title == "گزارش جلسه بنویسم" } }
-        val alarm = runBlocking { dao.reminders(task.id).single() }
-        assertEquals(task.due_at_utc!! - 1800000L,alarm.reminder_at_utc)
+        val times = runBlocking { dao.reminders(task.id).map { it.reminder_at_utc }.sorted() }
+        assertEquals(listOf(task.due_at_utc!! - 1800000L,task.due_at_utc),times)
     }
 
     @Test fun replacingLargeBatchCannotSaveSupersededRows() {

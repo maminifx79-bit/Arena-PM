@@ -78,6 +78,10 @@ internal suspend fun Context.refreshAlerts() = queueLock.withLock {
             }
         }
     }
+    // Keep unsent reminders pending while permission/a channel is blocked.
+    // A resume/settings change retries immediately, otherwise use a bounded
+    // backoff rather than silently waiting for the next unrelated reminder.
+    if (plan.due.any { state[it.key] == it.at }) next = minOf(next ?: Long.MAX_VALUE,now + 15*60_000L)
     if (state != previous) {
         val edit = ledger.edit().clear()
         state.forEach { (key,stamp) -> edit.putLong(key,stamp) }

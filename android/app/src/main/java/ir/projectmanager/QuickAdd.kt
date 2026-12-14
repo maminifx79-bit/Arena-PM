@@ -208,10 +208,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var started by rememberSaveable { mutableStateOf(false) }
     val voiceInput = (fromVoice || speech.listening) && !manualEdit
     val compact = prefs["compact"] != "false"
-    val auto = (prefs["automatic"] ?: "0").toIntOrNull()
+    val schedulePrefs = prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic","undated","alsoDue") }
     // Each request owns its result slot. A cancelled worker can never populate
     // a newer slot, even when the user changes A -> B -> A while it runs.
-    val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,auto,initial,today,voiceInput,zone) {
+    val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,schedulePrefs,initial,today,voiceInput,zone) {
         mutableStateOf(if (typed.isBlank()) CapturePreview() else null)
     }
     LaunchedEffect(slot) {
@@ -223,9 +223,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             slot.value = withContext(Dispatchers.Default) {
                 val action = LocalCommand.parse(typed,today)
                 if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
-                val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone)).map { row ->
-                    if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
-                }
+                val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone),schedulePrefs = schedulePrefs)
                 openKeys.value // Warm the duplicate index off the UI thread before showing cards.
                 CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
             }
@@ -480,14 +478,14 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = if (rows.size == 1) Int.MAX_VALUE else 3,overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(p?.let { "# ${it.displayName}" } ?: row.newProject?.let { tr("New project: $it", "پروژهٔ جدید: $it") } ?: tr("Inbox", "ورودی"),sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
-                                    row.reminderPreview(zone),row.repeat?.let { tr("Repeat", "تکرار") },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint?.let { localizedWarnings(it) }).joinToString("  ·  "),
+                                    if (row.defaultedTime) tr("Suggested time", "ساعت پیشنهادی") else null,row.reminderPreview(zone),row.repeat?.let { tr("Repeat", "تکرار") },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint?.let { localizedWarnings(it) }).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
                                 if (row.hasPastAlert(zone)) Text(tr("A reminder time has passed. Change it to receive an alert.", "زمان یکی از هشدارها گذشته است؛ برای دریافت آن، زمان را تغییر دهید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.note.isNotEmpty()) Text(localizedWarnings(row.note),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.ambiguousHour != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for (h in listOf(row.ambiguousHour%12,row.ambiguousHour%12+12)) {
                                         val t = LocalTime.of(h,row.time?.minute ?: 0)
-                                        OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null)) }) { Text(t.toString().faDigits()) }
+                                        OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null,defaultedTime = false)) }) { Text(t.toString().faDigits()) }
                                     }
                                 }
                                 if (i in repeated) {
@@ -522,17 +520,27 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         }
     }
     rows.firstOrNull { it.first == editing }?.let { (index,value) ->
-        SuggestionEditor(value,projects,sections,today,{ editing = -1 }) { beforeJoin = null; changes = changes + (index to it); editing = -1 }
+        SuggestionEditor(value,projects,sections,today,zone,schedulePrefs,{ editing = -1 }) { beforeJoin = null; changes = changes + (index to it); editing = -1 }
     }
 }
 
 @Composable
-private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections: List<Section>,today: LocalDate,close: () -> Unit,save: (Suggestion) -> Unit) {
+private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections: List<Section>,today: LocalDate,zone: ZoneId,prefs: Map<String,String>,close: () -> Unit,save: (Suggestion) -> Unit) {
     var row by remember { mutableStateOf(value) }
     var labels by remember { mutableStateOf(row.tags.joinToString(tr(", ", "، "))) }
     var date by remember { mutableStateOf(row.date?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
     var hour by remember { mutableStateOf(row.time?.toString()?.faDigits().orEmpty()) }
+    var reminderChosen by remember { mutableStateOf(false) }
     val day = SolarDate.parse(date)
+    LaunchedEffect(day) {
+        if (day != null && hour.isBlank()) hour = DayParts.fallback(day,today,LocalTime.now(zone),DayParts.clock(prefs,"default")).toString().faDigits()
+    }
+    LaunchedEffect(hour) {
+        if (hour.isNotBlank() && row.reminder == null && !reminderChosen) {
+            val defaults = DayParts.offsets(prefs,emptyList())
+            row = row.copy(reminder = defaults.firstOrNull(),extraReminders = defaults.drop(1))
+        }
+    }
     val time = runCatching { LocalTime.parse(Persian.normalize(hour)) }.getOrNull()
     val valid = row.title.isNotBlank() && row.newProject?.isBlank() != true && (row.repeat == null || day != null) && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
     AlertDialog(onDismissRequest = close, title = { Text(tr("Edit task", "ویرایش کار")) },text = {
@@ -546,7 +554,7 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
             SectionChoice(sections,row.project,row.section) { row = row.copy(section = it) }
             if (row.detail.isNotBlank()) Text(tr("Original: ${row.detail}", "عبارت اولیه: ${row.detail}"),style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf(today,today.plusDays(1),null).forEach { d -> TextButton({ date = d?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty() }) { Text(d?.let { shortDate(it,today) } ?: tr("No date", "بدون تاریخ")) } }
+                listOf(today,today.plusDays(1),null).forEach { d -> TextButton({ if (d == null) { hour = ""; row = row.copy(reminder = null,extraReminders = emptyList()) }; date = d?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty() }) { Text(d?.let { shortDate(it,today) } ?: tr("No date", "بدون تاریخ")) } }
             }
             Field(tr("Solar Hijri date", "تاریخ شمسی"),date) { date = it }
             Field(tr("24-hour time, e.g. 18:30", "ساعت ۲۴ ساعته، مثلاً ۱۸:۳۰"),hour) { hour = it }
@@ -562,11 +570,12 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
                 if (it == 0) tr("At due time", "سر موعد") else tr("${-it} min before", "${-it} دقیقه قبل").faDigits()
             }
             Choice(tr("Reminder", "یادآور"),if (row.extraReminders.isNotEmpty()) "multiple" else row.reminder?.toString().orEmpty(),options) {
+                reminderChosen = true
                 if (it != "multiple") row = row.copy(reminder = it.toIntOrNull(),extraReminders = emptyList())
             }
             if (!valid) Text(tr("Check the title and date. Reminders require a date and time.", "عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد."))
         }
-    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,repeat = row.repeatFor(day),ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text(tr("Confirm", "تأیید")) } },
+    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,defaultedTime = false,repeat = row.repeatFor(day),ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text(tr("Confirm", "تأیید")) } },
     dismissButton = { TextButton(close) { Text(tr("Cancel", "لغو")) } })
 }
 

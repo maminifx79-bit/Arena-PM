@@ -156,6 +156,7 @@ fun ProjectEditor(original: Project, projects: List<Project>, dao: Records, clos
 fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () -> Unit) {
     var t by remember { mutableStateOf(original) }
     val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
+    var fallback by remember { mutableStateOf(LocalTime.of(9,0)) }
     var defaultOffset by remember { mutableStateOf("") }
     var offsetText by remember { mutableStateOf("") }
     val offsets = offsetText.replace('-', '−').let(Persian::normalize).replace('−','-').split(' ', ',').filter { it.isNotBlank() }
@@ -172,11 +173,20 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
     val timeError = time.isNotBlank() && (day == null || hour == null || time.trim().length != 5)
     LaunchedEffect(original.id) {
         existing = dao.task(original.id) != null
-        defaultOffset = (dao.setting("automatic") ?: "0").toIntOrNull()?.toString().orEmpty()
+        val prefs = listOf("clock.default","automatic","alsoDue").associateWith { dao.setting(it).orEmpty() }.filterValues(String::isNotBlank)
+        fallback = DayParts.clock(prefs,"default")
+        defaultOffset = DayParts.offsets(prefs,emptyList()).joinToString(",")
         children = dao.steps(original.id)
         offsetText = dao.reminders(original.id).mapNotNull { it.offset_minutes }.joinToString(",")
         tags = dao.labels(original.id).joinToString(tr(", ", "، "))
         ready = true
+    }
+    LaunchedEffect(day,ready) {
+        if (ready && day != null && day.toString() != original.due_date && time.isBlank()) {
+            val now = java.time.ZonedDateTime.now(ZoneId.of(t.timezone))
+            time = DayParts.fallback(day,now.toLocalDate(),now.toLocalTime(),fallback).toString().faDigits()
+            offsetText = defaultOffset
+        }
     }
     Form(if (existing) tr("Edit task", "ویرایش کار") else tr("New task", "کار جدید"), ready && t.title.isNotBlank() && !dateError && !timeError && (repeat.isBlank() || day != null) &&
             (offsets.isEmpty() || (hour != null && offsets.all { (it.toIntOrNull() ?: Int.MAX_VALUE) in -525600..525600 })),
@@ -277,8 +287,10 @@ internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val allowed = ctx.notificationsAllowed()
             val blocked = if (showChannels && allowed) {
+                val profile = ctx.alertProfile()
+                val active = alertKinds.keys.map(profile::channel) + "late"
                 ctx.getSystemService(android.app.NotificationManager::class.java).notificationChannels
-                    .filter { it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
+                    .filter { it.id in active && it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
             } else emptyList()
             ReminderPermissions(allowed,ctx.exactAllowed(),blocked)
         }
@@ -291,7 +303,7 @@ fun ReminderAccess(showChannels: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var revision by remember(ctx) { mutableIntStateOf(0) }
     val request = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { revision++ }
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { revision++; (ctx.applicationContext as ProjectManagerApp).requestAlertRefresh() }
     val (allowed,exact,blocked) = reminderPermissions(showChannels,revision) ?: return
     if (!allowed) {
         Text(tr("Notifications are off. Allow notifications to receive reminders.", "اعلان‌ها خاموش‌اند. برای دریافت یادآور اجازه دهید."))

@@ -58,7 +58,7 @@ class ReadinessStressTest {
             } }
             val plan = AlarmPlan.build(now,tickets,previous)
             val recoverable = tickets.filter { it.at in (now-AlarmPlan.GRACE)..now && previous[it.key]==it.at }
-            val expected = recoverable.groupBy { it.owner }.values.map { rows -> rows.maxBy { it.at } }
+            val expected = recoverable
             assertEquals(expected.toSet(),plan.due.toSet())
             assertEquals(expected.size,plan.due.size)
             val future = tickets.filter { it.at > now && previous[it.key]!=-it.at }

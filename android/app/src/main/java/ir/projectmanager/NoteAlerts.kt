@@ -15,14 +15,16 @@ private fun Context.noteAction(row: NoteAlarm,verb: String, minutes: Int = 0): P
 internal fun Context.postNote(note: Note, row: NoteAlarm, minutes: Int, privateText: Boolean): Boolean {
     if (!notificationsAllowed()) return false
     val manager = getSystemService(NotificationManager::class.java)
-    if (manager.getNotificationChannel("notes")?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val profile = alertProfile()
+    val channel = ensureAlertChannel("notes",profile)
+    if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val data = Uri.Builder().scheme("projectmanager").authority("note").appendPath(note.id).build()
     val open = Intent(this,MainActivity::class.java).setData(data).putExtra("openNote",note.id)
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val notification = NotificationCompat.Builder(this,"notes").setContentTitle(tr("Note reminder", "یادآور یادداشت"))
+    val notification = NotificationCompat.Builder(this,channel).setContentTitle(tr("Note reminder", "یادآور یادداشت"))
         .setContentText(if (privateText) tr("Tap to read", "برای خواندن لمس کنید") else note.label())
-        .setCategory(NotificationCompat.CATEGORY_REMINDER).setOnlyAlertOnce(true)
-        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER).setOnlyAlertOnce(false)
+        .lockScreen(this,channel,profile.publicText && !privateText).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setContentIntent(PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE))
         .addAction(0,tr("Snooze $minutes min", "$minutes دقیقه بعد").faDigits(),noteAction(row,"later",minutes))
         .addAction(0,tr("Dismiss reminder", "پایان یادآوری"),noteAction(row,"dismiss")).build()

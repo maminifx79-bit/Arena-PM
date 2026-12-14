@@ -23,6 +23,10 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var zone by remember { mutableStateOf(prefs["timezone"] ?: "Asia/Tehran") }
     var digest by remember { mutableStateOf(prefs["digest"] != "false") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    var profile by remember { mutableStateOf(ctx.alertProfile()) }
+    var clocks by remember { mutableStateOf(DayParts.times.mapValues { DayParts.clock(prefs,it.key).toString() }) }
+    var alsoDue by remember { mutableStateOf(prefs["alsoDue"] != "false") }
+    var undated by remember { mutableStateOf(prefs["undated"] != "off") }
     var automatic by remember { mutableStateOf(prefs["automatic"] ?: "0") }
     var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
@@ -45,7 +49,9 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
+                                dao.storeSettings(listOf(Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()),Setting("alsoDue",alsoDue.toString()),Setting("undated",if (undated) "on" else "off")) + clocks.map { Setting("clock.${it.key}",it.value) })
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profile.save(ctx) }
+                            }.onSuccess {
                                     close()
                                     if (language != UiLanguage.code) UiLanguage.apply(ctx,language)
                                 }
@@ -92,6 +98,10 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         else tr("Use unique pairs, up to 80 characters per side.", "هر دو طرف را بنویسید؛ بدون تکرار، حداکثر ۸۰ نویسه در هر طرف.")) })
                 Text(tr("Notifications", "اعلان‌ها"),style = MaterialTheme.typography.titleMedium)
                 Choice(tr("Default reminder for timed tasks", "یادآور خودکار برای کار زمان‌دار"),automatic,mapOf("off" to tr("Off", "خاموش"),"0" to tr("At due time", "سر موعد"),"-10" to tr("10 minutes before", "۱۰ دقیقه قبل"),"-30" to tr("30 minutes before", "نیم ساعت قبل"),"-60" to tr("1 hour before", "یک ساعت قبل"),"-1440" to tr("1 day before", "یک روز قبل"))) { automatic = it }
+                if (automatic != "off") AlertSwitch(tr("Also notify at the due time after advance reminders","علاوه بر هشدار قبلی، سر موعد هم اعلان بده"),alsoDue) { alsoDue = it }
+                AlertSwitch(tr("Schedule undated inbox entries for today", "برای کارهای بدون تاریخ ورودی هم موعد بگذار"),undated) { undated = it }
+                ClockOptions(clocks) { clocks = it }
+                SoundOptions(profile) { profile = it }
                 Choice(tr("Snooze", "تعویق"),snooze,listOf(5,10,15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { snooze = it }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Overdue summary", "خلاصهٔ عقب‌افتاده‌ها"),Modifier.weight(1f)); Switch(digest,{ digest = it }) }
                 if (digest) Choice(tr("Starting at", "از ساعت"),digestHour,(0..23).associate { it.toString() to "$it:00".faDigits() }) { digestHour = it }

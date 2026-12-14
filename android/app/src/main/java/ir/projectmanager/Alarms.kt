@@ -33,11 +33,12 @@ fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: St
     if (!notificationsAllowed()) return false
     val notifications = getSystemService(NotificationManager::class.java)
     val urgent = task?.priority == "urgent"
-    val channel = if (urgent) "urgent" else "reminders"
+    val profile = alertProfile()
+    val channel = ensureAlertChannel(if (urgent) "urgent" else "reminders",profile)
     if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val content = if (task == null) tr("Project Manager test notification", "اعلان آزمایشی Project Manager") else listOf(location,task.due_time?.faDigits().orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
-    val builder = NotificationCompat.Builder(this,channel).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-        .setCategory(NotificationCompat.CATEGORY_REMINDER).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+    val builder = NotificationCompat.Builder(this,channel).setOnlyAlertOnce(false).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER).lockScreen(this,channel,profile.publicText)
         .setContentTitle(task?.title ?: tr("Reminders are on", "یادآورها فعال‌اند")).setContentText(content)
         .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(if (task == null) tr("Reminders are on", "یادآورها فعال‌اند") else content.ifBlank { tr("Task reminder", "یادآور کار") }).bigText(task?.title ?: content)).setContentIntent(openReminder(task?.id)).setAutoCancel(true)
     if (row != null) builder.addAction(0,tr("Done", "انجام شد"),action(row,"complete"))
@@ -48,6 +49,11 @@ fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: St
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
+        // Keep the CPU awake only until the asynchronous Room read and the next
+        // alarm have completed. Android releases its broadcast wake lock on return.
+        val lock = context.getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"ProjectManager:delivery")
+        lock.acquire(9000L)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (intent.data?.host == "action") {
@@ -69,7 +75,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     }
                 }
                 context.refreshAlerts()
-            } finally { pending.finish() }
+            } finally { if (lock.isHeld) lock.release(); pending.finish() }
         }
     }
 }
@@ -77,7 +83,7 @@ class AlarmReceiver : BroadcastReceiver() {
 internal fun Context.createAlertChannels() {
     val high = NotificationManager.IMPORTANCE_HIGH
     getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-        NotificationChannel("reminders",tr("Reminders", "یادآورها"),high), NotificationChannel("urgent",tr("Urgent tasks", "کارهای فوری"),high),
-        NotificationChannel("notes",tr("Notes", "یادداشت‌ها"),high),NotificationChannel("late",tr("Overdue tasks", "وظایف عقب‌افتاده"),NotificationManager.IMPORTANCE_DEFAULT)
+        NotificationChannel("reminders",tr("Reminders", "یادآورها"),high).apply { enableVibration(true) }, NotificationChannel("urgent",tr("Urgent tasks", "کارهای فوری"),high).apply { enableVibration(true) },
+        NotificationChannel("notes",tr("Notes", "یادداشت‌ها"),high).apply { enableVibration(true) },NotificationChannel("late",tr("Overdue tasks", "وظایف عقب‌افتاده"),NotificationManager.IMPORTANCE_DEFAULT)
     ))
 }

@@ -387,6 +387,15 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     if (!inlineMenu) DropdownMenu(menu,{ menu = false },containerColor = colors.surface) { actions() }
                 }
             }
+            if (alarms.isNotEmpty() || noteAlarms.isNotEmpty()) {
+                val access = reminderPermissions(showChannels = true,revision = if (settings) 1 else 0)
+                if (access != null && (!access.allowed || !access.exact || access.blocked.isNotEmpty())) {
+                    TextButton({ settings = true },Modifier.fillMaxWidth().testTag("fixAlerts")) {
+                        Text(if (!access.allowed || access.blocked.isNotEmpty()) tr("Notifications blocked · Check settings", "اعلان‌ها مسدودند · بررسی تنظیمات")
+                            else tr("Allow exact alarms for on-time reminders", "برای هشدار به‌موقع، آلارم دقیق را مجاز کنید"),color = colors.error)
+                    }
+                }
+            }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
             if (page == Page.SEARCH) EditorOutline(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search,null) },

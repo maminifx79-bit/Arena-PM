@@ -7,7 +7,7 @@ internal data class AlarmPlan(val next: Long?, val due: List<Ticket>, val armed:
         const val GRACE = 24 * 60 * 60 * 1000L
         fun build(now: Long, rows: List<Ticket>, previous: Map<String,Long>): AlarmPlan {
             val armed = mutableMapOf<String,Long>()
-            val overdue = mutableMapOf<String,Ticket>()
+            val overdue = mutableListOf<Ticket>()
             var next: Long? = null
             for (row in rows) {
                 if (previous[row.key] == -row.at) continue
@@ -16,10 +16,10 @@ internal data class AlarmPlan(val next: Long?, val due: List<Ticket>, val armed:
                     next = minOf(next ?: row.at,row.at)
                 } else if (row.at >= now - GRACE && previous[row.key] == row.at) {
                     // Only recover previously scheduled alerts, never import a backlog of past reminders.
-                    if ((overdue[row.owner]?.at ?: Long.MIN_VALUE) < row.at) overdue[row.owner] = row
+                    overdue += row
                 }
             }
-            val due = overdue.values.sortedBy { it.at }
+            val due = overdue.sortedBy { it.at }
             for (row in due) armed[row.key] = row.at
             return AlarmPlan(next,due,armed)
         }

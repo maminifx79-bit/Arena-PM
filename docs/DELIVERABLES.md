@@ -62,6 +62,7 @@
 - `android/app/src/main/java/ir/projectmanager/AboutPanel.kt`
 - `android/app/src/main/java/ir/projectmanager/AlarmPlan.kt`
 - `android/app/src/main/java/ir/projectmanager/Alarms.kt`
+- `android/app/src/main/java/ir/projectmanager/AlertProfile.kt`
 - `android/app/src/main/java/ir/projectmanager/AlertQueue.kt`
 - `android/app/src/main/java/ir/projectmanager/Backup.kt`
 - `android/app/src/main/java/ir/projectmanager/BackupPanel.kt`
@@ -81,6 +82,7 @@
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteSpace.kt`
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
+- `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
 - `android/app/src/main/java/ir/projectmanager/OfflineSpeech.kt`
 - `android/app/src/main/java/ir/projectmanager/Persian.kt`
 - `android/app/src/main/java/ir/projectmanager/ProjectVocabulary.kt`
@@ -106,6 +108,22 @@
 - `android/app/src/main/res/drawable/pm_icon.xml`
 - `android/app/src/main/res/drawable/pm_letters.xml`
 - `android/app/src/main/res/mipmap-anydpi-v26/pm_launcher.xml`
+- `android/app/src/main/res/raw/pm_bell.wav`
+- `android/app/src/main/res/raw/pm_breeze.wav`
+- `android/app/src/main/res/raw/pm_cedar.wav`
+- `android/app/src/main/res/raw/pm_chord.wav`
+- `android/app/src/main/res/raw/pm_dawn.wav`
+- `android/app/src/main/res/raw/pm_flight.wav`
+- `android/app/src/main/res/raw/pm_glass.wav`
+- `android/app/src/main/res/raw/pm_moon.wav`
+- `android/app/src/main/res/raw/pm_pearl.wav`
+- `android/app/src/main/res/raw/pm_piano.wav`
+- `android/app/src/main/res/raw/pm_pulse.wav`
+- `android/app/src/main/res/raw/pm_rain.wav`
+- `android/app/src/main/res/raw/pm_signal.wav`
+- `android/app/src/main/res/raw/pm_spring.wav`
+- `android/app/src/main/res/raw/pm_star.wav`
+- `android/app/src/main/res/raw/pm_wave.wav`
 - `android/app/src/main/res/values/colors.xml`
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/preview/res/values/strings.xml`
@@ -210,6 +228,7 @@
 - `scripts/gen_json_schema.py`
 - `scripts/input_trace.py`
 - `scripts/install_matrix.sh`
+- `scripts/make_chimes.py`
 - `scripts/offline_emulator.sh`
 - `scripts/phone_profile.sh`
 - `scripts/pinned_pressure.py`
