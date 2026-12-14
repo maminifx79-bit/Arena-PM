@@ -508,15 +508,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 FilledTonalIconButton(onClick = { if (speech.listening) speech.finish() else speech.start() },enabled = !busy,modifier = Modifier.size(52.dp)) {
                     Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,if (speech.listening) tr("Finish dictation", "پایان گفتار") else tr("Persian voice", "گفتار فارسی"))
                 }
-                if (!speech.listening && !busy && beforeSpeech != null && changes.isEmpty()) {
-                Alternatives(speech.alternatives) { choice ->
-                    input = listOf(beforeSpeech.orEmpty(),choice).filter(String::isNotBlank).joinToString("\n")
-                    beforeSpeech = null
-                    reviewRequired = true
-                    speech.completed = false
-                }
-            }
-            if (command != null && !speech.listening) TextButton(close,enabled = !busy) { Text(tr("Close", "بستن")) }
+                if (command != null && !speech.listening) TextButton(close,enabled = !busy) { Text(tr("Close", "بستن")) }
                 else Button(onClick = {
                     if (busy) return@Button
                     if (speech.listening) { speech.finish(); return@Button }

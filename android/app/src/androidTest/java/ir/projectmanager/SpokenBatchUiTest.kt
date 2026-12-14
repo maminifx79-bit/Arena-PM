@@ -2,6 +2,7 @@ package ir.projectmanager
 
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import java.time.LocalDate
 import java.time.ZoneId
@@ -67,5 +68,35 @@ class SpokenBatchUiTest {
             assertNotNull(dao.project(existing.id))
             dao.removeProject(existing.id,null)
         }
+    }
+
+    @Test fun alternativesCanCorrectEarlierSegmentsWithoutDroppingLaterTasks() {
+        val activity = rule.activity
+        val voice = Dictation().apply { start = { listening = true } }
+        lateinit var send: (String) -> Unit
+        rule.runOnUiThread {
+            activity.setContent {
+                QuickAdd(true,LocalDate.now(),ZoneId.of("Asia/Tehran"),null,null,emptyList(),emptyList(),
+                    emptyList(),emptyList(),null,emptyMap(),{},dictation = { _,receive ->
+                        SideEffect { send = receive }
+                        voice
+                    }) { error("Never auto-save uncertain choices") }
+            }
+        }
+        rule.waitUntil(8000) { voice.listening }
+        val phrase = SpeechPhrase("پروژه بارن گزارش بفرستم",listOf("پروژه باران گزارش بفرستم"))
+        val tail = "پروژه سبز نان بخرم"
+        rule.runOnIdle {
+            voice.uncertain = true
+            voice.phrases.add(phrase)
+            send(phrase.text)
+            voice.phrases.add(SpeechPhrase(tail,emptyList()))
+            send(tail)
+            voice.listening = false
+        }
+        rule.onNodeWithText(phrase.others.single()).performScrollTo().performClick()
+        rule.onNodeWithTag("quickInput").assertTextContains(phrase.others.single()+"\n"+tail)
+        rule.onNodeWithText(phrase.text).performScrollTo().performClick()
+        rule.onNodeWithTag("quickInput").assertTextContains(phrase.text+"\n"+tail)
     }
 }
