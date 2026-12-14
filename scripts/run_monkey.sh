@@ -13,6 +13,9 @@ result=0
 adb shell monkey -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
+    tail -15 "$logs" | cut -c1-220 | sed 's/^/::notice::/'
+    adb logcat -b events -d | grep -E 'am_anr|am_crash' | tail -6 | sed 's/^/::notice::/' || true
+    adb logcat -d | grep -E 'ANR in |Reason: Input dispatching|FATAL EXCEPTION|am_crash|Fatal signal' | tail -8 | cut -c1-360 | sed 's/^/::notice::/' || true
     grep -E 'ANR in |CRASH: |NOT RESPONDING: |Monkey aborted|Events injected:|Exception|// Reason:' "$logs" | tail -12 | cut -c1-300 | sed 's/^/::notice::/' || true
     exit 1
 fi

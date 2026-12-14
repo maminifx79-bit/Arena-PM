@@ -7,11 +7,36 @@ permissions:
   contents: read
   actions: read
 jobs:
+  read-traces:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - run: 49212541555
+            id: 16718151998
+          - run: 49213718404
+            id: 16717923809
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: ${{ matrix.run }}
+          artifact-ids: ${{ matrix.id }}
+          github-token: ${{ github.token }}
+          path: reports
+      - run: |
+          python - <<'PY2'
+          import pathlib
+          log=next(pathlib.Path('reports').rglob('monkey.txt')).read_text(errors='replace').splitlines()
+          for i,line in enumerate(log):
+              if any(v in line for v in ('CRASH:', 'NOT RESPONDING:', 'ANR in ', 'Error:', 'Reason:', 'Exception:')) and 'flipjava' not in line:
+                  print('::notice::'+' '.join(log[i:i+15])[:1700])
+          print('::notice::'+' '.join(log[-14:])[:1600])
+          PY2
   offline:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 33]
+        api: [30, 33, 34, 35, 36]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
