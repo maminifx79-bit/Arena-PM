@@ -96,6 +96,31 @@ internal fun XiaomiReminderGuide() {
         Text(tr("Xiaomi reminders · MIUI / HyperOS", "یادآورهای شیائومی · MIUI / HyperOS"))
     }
     if (!expanded) return
+    val resume = reminderResumeRevision()
+    val power by produceState<Pair<Boolean?, Boolean?>?>(null, ctx, resume) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val saver = runCatching { ctx.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode }.getOrNull()
+            val limited = runCatching { ctx.getSystemService(android.app.ActivityManager::class.java).isBackgroundRestricted }.getOrNull()
+            saver to limited
+        }
+    }
+    power?.let { (saver, limited) ->
+        Text(when (saver) {
+            true -> tr("Phone battery saver: on", "ذخیرهٔ باتری گوشی: روشن")
+            false -> tr("Phone battery saver: off", "ذخیرهٔ باتری گوشی: خاموش")
+            null -> tr("Phone battery saver: unknown", "ذخیرهٔ باتری گوشی: نامشخص")
+        })
+        Text(when (limited) {
+            true -> tr("Android restricts background activity. Reminders may be delayed.", "اندروید فعالیت پس‌زمینه را محدود کرده است. یادآور ممکن است دیر برسد.")
+            false -> tr("Android reports no background restriction.", "اندروید محدودیتی برای فعالیت پس‌زمینه گزارش نمی‌کند.")
+            null -> tr("Android background restriction: unknown", "محدودیت پس‌زمینهٔ اندروید: نامشخص")
+        })
+        if (saver == true) TextButton({
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }.onFailure {
+                android.widget.Toast.makeText(ctx, tr("Open Settings → Battery.", "در تنظیمات گوشی به بخش باتری بروید."), android.widget.Toast.LENGTH_LONG).show()
+            }
+        }) { Text(tr("Phone battery saver settings", "تنظیمات ذخیرهٔ باتری گوشی")) }
+    }
     val app = remember(ctx) { ctx.applicationInfo.loadLabel(ctx.packageManager).toString() }
     Text(tr("Check $app manually. Android's permission indicators above do not verify Xiaomi settings.",
         "تنظیمات «$app» را دستی بررسی کنید. وضعیت مجوزهای اندروید در بالا، تنظیمات شیائومی را تأیید نمی‌کند."))

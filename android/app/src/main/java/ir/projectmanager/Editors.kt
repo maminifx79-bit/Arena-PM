@@ -269,10 +269,8 @@ internal data class ReminderPermissions(
     val blocked: List<android.app.NotificationChannel>,
 )
 
-// Binder queries may stall under load. Do not perform them in composition,
-// lazy-list measurement, or a synchronous lifecycle callback.
 @Composable
-internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 0): ReminderPermissions? {
+internal fun reminderResumeRevision(): Int {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var resume by remember(ctx) { mutableIntStateOf(0) }
     DisposableEffect(ctx) {
@@ -283,6 +281,15 @@ internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
     }
+    return resume
+}
+
+// Binder queries may stall under load. Do not perform them in composition,
+// lazy-list measurement, or a synchronous lifecycle callback.
+@Composable
+internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 0): ReminderPermissions? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val resume = reminderResumeRevision()
     val permissions by produceState<ReminderPermissions?>(null,ctx,showChannels,revision,resume) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val allowed = ctx.notificationsAllowed()
