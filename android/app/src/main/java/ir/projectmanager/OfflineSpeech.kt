@@ -61,7 +61,7 @@ internal object PersianModel {
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
-                    recognizer.setEndpointerDelays(10f,0.85f,15f)
+                    recognizer.setEndpointerDelays(10f,if (notes) 1.15f else 0.85f,15f)
                     block(PersianDecoder(recognizer,model,notes,enhanced))
                 }
             } finally {
@@ -111,7 +111,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
     init {
         // Short commands often start in the very first audio frame. Supply
         // quiet context at the edge, not between actual words of a sentence.
-        if (!notes) engine.acceptWaveForm(ShortArray(3200),3200)
+        engine.acceptWaveForm(ShortArray(3200),3200)
     }
     private val buffer = ShortArray(16000*15)
     private var length = 0
@@ -126,16 +126,30 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
     }
     fun partial(): String = JSONObject(engine.partialResult).optString("partial")
     fun finish(): Transcript {
-        if (!notes && length > 0) engine.acceptWaveForm(ShortArray(9600),9600)
+        if (length > 0) engine.acceptWaveForm(ShortArray(9600),9600)
         return resolve(engine.finalResult)
     }
 
     private fun resolve(json: String): Transcript {
-        val primary = Transcript.parse(json)
+        var primary = Transcript.parse(json)
         try {
+            if (notes && !overflow && length >= 12000 && NoteAudio.noisy(buffer,length)) {
+                // A different acoustic view, never an instruction or a generated sentence.
+                val filtered = NoteAudio.filter(buffer,length)
+                try {
+                    val cleaned = Recognizer(model,16000f).use { decoder ->
+                        decoder.setWords(true)
+                        decoder.acceptWaveForm(ShortArray(3200),3200)
+                        decoder.acceptWaveForm(filtered,length)
+                        decoder.acceptWaveForm(ShortArray(9600),9600)
+                        Transcript.parse(decoder.finalResult)
+                    }
+                    primary = NoteAudio.choose(primary,cleaned)
+                } finally { filtered.fill(0) }
+            }
             if (overflow || length < 3200 || primary.words.isEmpty() ||
                 (!primary.uncertain && !primary.confusableClock() && "پروژه" !in primary.words)) return primary
-            val other = Recognizer(model,16000f).use { second ->
+            val other = (primary.alternatives + Recognizer(model,16000f).use { second ->
                 second.setMaxAlternatives(5)
                 if (notes) second.acceptWaveForm(ShortArray(3200),3200)
                 second.acceptWaveForm(buffer,length)
@@ -144,7 +158,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                 (0 until list.length()).map { i ->
                     list.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')
                 }.filter { it.isNotBlank() && Persian.key(it) != Persian.key(primary.words) }.distinctBy(Persian::key)
-            }
+            }).distinctBy(Persian::key)
             if (!enhanced || !primary.uncertain || length > 8*16000) return primary.copy(alternatives=other)
             // Alternate sample rates give the same model a second view of a
             // fast or slow voice. Do not replace primary text or confidence.

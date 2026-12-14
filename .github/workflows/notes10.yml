@@ -1,0 +1,85 @@
+name: Paired Persian note speech Preview 9 to 10
+on:
+  workflow_call:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/notes10.yml','qa/NoteReplay.kt','qa/notes10.tsv']
+permissions:
+  contents: read
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {voice: amir, sha: b79dbf0b6b9629a36fd541bfda83817ec12e2697557d87b918638445971eac46}
+          - {voice: gyro, sha: 99bd3b912261c1a87a3f7930555622b36174b3e459e6bc153ba5fc743b931d9d}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 16f3c6817fe6b561d0b8ad2dc31646f54c5a0d31
+          path: baseline
+          sparse-checkout: android/app/src/main/java/ir/projectmanager
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Reuse the checksum-pinned offline model from the published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download project-manager-9 --repo "$GITHUB_REPOSITORY" -p Project-Manager.apk -O baseline.apk
+          echo '3b64606b66d721a6aeafa7f3ab303ce953421c10d86763ab3b010b18018e9abd  baseline.apk' | sha256sum -c -
+          unzip -p baseline.apk assets/fa.zip > fa.zip
+          echo "PM_FA_ZIP=$RUNNER_TEMP/fa.zip" >> "$GITHUB_ENV"
+      - name: Generate synthetic speaker PCM in test assets only
+        run: |
+          tests=android/app/src/androidTest/java/ir/projectmanager
+          old=baseline/android/app/src/main/java/ir/projectmanager
+          cp qa/NoteReplay.kt "$tests/"
+          cp qa/notes10.tsv android/app/src/androidTest/assets/
+          for file in SmartNote SpeechText OfflineSpeech; do
+            sed -E 's/(SmartNote|SpeechText|NoteText|PersianModel|PersianDecoder|Transcript|SpeechReplay)/\19/g' "$old/$file.kt" > "$tests/${file}9.kt"
+          done
+          cd "$RUNNER_TEMP"
+          file=vits-piper-fa_IR-${{ matrix.voice }}-medium-int8.tar.bz2
+          curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$file" -o "$file"
+          echo '${{ matrix.sha }}  '"$file" | sha256sum -c -
+          tar -xjf "$file"
+          pip install piper-phonemize==1.1.0 sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
+          python "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" "$GITHUB_WORKSPACE/android/app/src/androidTest/assets/paired" "$GITHUB_WORKSPACE/qa/notes10.tsv"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain 2>&1 | tee "$RUNNER_TEMP/intent-build.log" || {
+            grep -E '^e: |^Execution failed' "$RUNNER_TEMP/intent-build.log" | head -8 | sed 's/^/::error::/'
+            exit 1
+          }
+        working-directory: android
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class ir.projectmanager.NoteReplay ir.projectmanager.test/androidx.test.runner.AndroidJUnitRunner > /tmp/bench.txt
+            adb logcat -d -s PMpair:I | grep SUMMARY | sed 's/^/::notice::/' || true
+            head -c 700 /tmp/bench.txt | sed 's/^/::notice::/'
+            grep -q 'OK (1 test)' /tmp/bench.txt

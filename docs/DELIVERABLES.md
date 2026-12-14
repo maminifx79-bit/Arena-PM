@@ -13,6 +13,7 @@
 - `.github/workflows/endurance.yml`
 - `.github/workflows/intent-android.yml`
 - `.github/workflows/locked-pair.yml`
+- `.github/workflows/notes10.yml`
 - `.github/workflows/paired-android.yml`
 - `.github/workflows/pause-comparison.yml`
 - `.github/workflows/permissions.yml`
@@ -87,6 +88,7 @@
 - `android/app/src/main/java/ir/projectmanager/LocalCommand.kt`
 - `android/app/src/main/java/ir/projectmanager/MainActivity.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
+- `android/app/src/main/java/ir/projectmanager/NoteAudio.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteSpace.kt`
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
 - `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
@@ -231,7 +233,9 @@
 - `docs/artwork/PM.svg`
 - `qa/ComparePauses.kt`
 - `qa/IntentReplay.kt`
+- `qa/NoteReplay.kt`
 - `qa/PairedSpeech.kt`
+- `qa/notes10.tsv`
 - `qa/persian-intent.tsv`
 - `scripts/android_control.sh`
 - `scripts/assemble_release.sh`
