@@ -40,13 +40,22 @@ object QuickParser {
     private fun number(text: String) = SpokenClock.number(text)
     private val num = SpokenClock.num
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
-    private val relative = "(?:پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
+    private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه) (?:دیگه|دیگر|بعد)(?!\\S)")
+    private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
+    private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
+    private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
+    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
     private val weekday = Regex(weekdays)
     private val corrections = setOf("نه","نه ببخشید","نه منظورم","نه اشتباه گفتم")
 
     private fun dateHint(match: MatchResult, today: LocalDate): DateHint {
+        if (" روز " in match.value) {
+            val days = number(match.value.substringBefore(" روز ")) ?: return DateHint()
+            return DateHint(today.plusDays(days.toLong()).takeIf { SolarDate.supports(it) })
+        }
         if (match.groupValues[1].isEmpty()) return RelativeDates.resolve(match.value,today)
         val (day,month,year) = match.destructured
         val resolved = runCatching {
@@ -107,7 +116,7 @@ object QuickParser {
     private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بشورم|بچینم|فوریه|داره)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val onlyJoins = Regex("(?:و )*+و")
-    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )بعد)(?!\\S))\\s*")
+    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد)(?!\\S))\\s*")
 
     // A pause from the recognizer after a date or time is not a task boundary.
     private val scheduleOnly = Regex("(?:$relative )?${SpokenClock.expression}")
@@ -133,7 +142,9 @@ object QuickParser {
             for (word in SpokenClock.clauses(phrase)) {
                 val tail = word.trim()
                 if (onlyJoins.matches(tail)) continue
-                val metadata = offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
+                val sharedWeek = !endsAction && weekday.matchAt(tail,0) != null &&
+                    weeklyPrefix.containsMatchIn(current.takeLast(96))
+                val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
                     schedule(tail) || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
                 if (current.isNotBlank() && !metadata && (endsAction || newStart.containsMatchIn(tail) || SpokenClock.startsAction(tail))) {
                     parts += current.toString()
@@ -156,7 +167,12 @@ object QuickParser {
                 joined[joined.lastIndex] = "$previous $part"
             } else joined += part
         }
-        return joined
+        // Each weekday needs its own recurrence series and the same task body.
+        return joined.flatMap { part ->
+            val group = weeklyList.find(part)
+            if (group == null) listOf(part) else group.value.removePrefix("هر ").split(" و ")
+                .distinctBy(Persian::key).map { part.replaceRange(group.range,"هر $it") }
+        }
     }
 
     private data class Hit(val id: String, val text: String, val explicit: Boolean, val score: Int)
@@ -192,9 +208,9 @@ object QuickParser {
 
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
-              compact: Boolean = true, voice: Boolean = false): List<Suggestion> {
+              compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val transcript = if (voice) SpeechText.taskBatch(input) else input
+        val transcript = (if (voice) SpeechText.taskBatch(input) else input).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")
@@ -241,6 +257,9 @@ object QuickParser {
             val pattern = repeatPattern.find(text)
             val freq = pattern?.groupValues?.get(1)
             if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")
+            val timers = countdown.findAll(text).take(2).toList()
+            val timer = timers.firstOrNull()
+            if (timer != null) text = text.replaceRange(timer.range," ")
             val dated = extractDate(text,today)
             val scope = Triple(owner,route.proposed,route.section)
             val followUp = seriesOwner == scope && SpokenClock.startsAction(text)
@@ -263,19 +282,39 @@ object QuickParser {
                 var h = number(hour) ?: -1
                 val minute = digits.toIntOrNull() ?: when(fraction) { "نیم" -> 30; "ربع" -> 15; else -> number(fraction.removeSuffix(" دقیقه")) ?: 0 }
                 val tonight = dated?.tonight == true
-                val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || tonight || text.contains("عصر ")
-                val am = period in listOf("صبح","قبل از ظهر") || text.contains("صبح ")
+                val dawn = period == "بامداد"
+                val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || (tonight && !dawn) || text.contains("عصر ")
+                val am = dawn || period in listOf("صبح","قبل از ظهر") || text.contains("صبح ")
                 if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
                 if (pm && am || period.isNotEmpty() && h !in 1..12 || tonight && period == "ظهر") h = -1
                 if (pm && h in 1..11) h += 12
                 if ((am || period == "شب" || tonight) && h == 12) h = 0
-                if (tonight && h == 0 && day != null) {
+                if (tonight && (h == 0 || dawn && h in 1..11) && day != null) {
                     day = day.plusDays(1).takeIf { SolarDate.supports(it) }
                     if (day == null) warnings += "تاریخ را بررسی کنید"
                 }
                 at = runCatching { LocalTime.of(h,minute) }.getOrNull()
                 if (at != null) text = text.replaceRange(match.range," ") else {
                     ambiguous = null
+                    warnings += "ساعت را بررسی کنید"
+                }
+            }
+            var checkTimer = false
+            if (timer != null) {
+                val (amount,unit) = timer.destructured
+                val scale = if (unit == "ساعت") 60 else 1
+                val delta = when (amount) {
+                    "ربع" -> scale/4
+                    "نیم" -> scale/2
+                    else -> (number(amount) ?: 0)*scale
+                }
+                val target = now?.let { today.atTime(it).withSecond(0).withNano(0).plusMinutes(delta.toLong()) }
+                if (target != null && SolarDate.supports(target.toLocalDate()) && delta > 0 &&
+                    timers.size == 1 && dated == null && clocks.isEmpty() && freq == null) {
+                    day = target.toLocalDate()
+                    at = target.toLocalTime()
+                } else {
+                    checkTimer = true
                     warnings += "ساعت را بررسی کنید"
                 }
             }
@@ -302,7 +341,7 @@ object QuickParser {
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (checkDate || linked || compact && summary != source) source else "",checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1))
+                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1))
         }
     }
 }

@@ -98,6 +98,7 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
             next.title.startsWith("جلسه ") || next.title.endsWith(" بنویسم")
         if (contact(rows.first()) && !contact(next) && !independent) return false
     }
+    val existing = DuplicateIndex(tasks)
     val seen = mutableSetOf<Triple<String?,String?,String>>()
     return rows.size in 1..30 && rows.all { r ->
         val destination = r.project ?: r.newProject?.let(Persian::key)
@@ -108,10 +109,8 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
         (destination != null || inbox) && key.isNotEmpty() && !SpeechText.ghostTask(r.title) &&
             (r.namedProject || r.title.contains(' ')) && r.note.isBlank() && !r.needsReview &&
             r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) &&
-            seen.add(Triple(destination,r.date?.toString(),key)) && tasks.none {
-                r.project != null && it.project_id == r.project && !it.is_completed && it.deleted_at == null &&
-                    it.due_date == r.date?.toString() && Persian.key(it.title) == key
-            }
+            seen.add(Triple(destination,r.date?.toString(),key)) &&
+            !existing.contains(destination,r.date?.toString(),r.title)
     }
 }
 
@@ -130,9 +129,8 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
     val known = dao.projects().first().toMutableList()
     val aliases = dao.vocabulary().first().filter { it.kind == "alias" }.groupBy { it.project_id }
     // Check again inside the writer transaction: flows can lag another save/restore.
-    val openKeys: MutableSet<Triple<String?,String?,String>> = if (!automatic) mutableSetOf() else dao.tasksIncludingTrash().first()
-        .filter { !it.is_completed && it.deleted_at == null }
-        .mapTo(mutableSetOf()) { Triple(it.project_id,it.due_date,Persian.key(it.title)) }
+    val existing = if (automatic) DuplicateIndex(dao.tasksIncludingTrash().first()) else null
+    val seen = mutableSetOf<Triple<String?,String?,String>>()
     val rows = items.mapIndexed { index,item ->
         require(!automatic || !SpeechText.ghostTask(item.title))
         require(!item.needsReview && item.ambiguousHour == null && (item.reminder == null || item.time != null && item.date != null))
@@ -149,7 +147,10 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         if (id != null) require(known.any { it.id == id && !it.is_archived })
         val row = item.copy(project = id,newProject = null)
         val task = row.asTask(zone,spoken,batch,index)
-        if (automatic) require(openKeys.add(Triple(task.project_id,task.due_date,Persian.key(task.title))))
+        if (existing != null) {
+            require(!existing.contains(task.project_id,task.due_date,task.title))
+            require(seen.add(Triple(task.project_id,task.due_date,Persian.key(task.title))))
+        }
         dao.save(task,emptyList(),row.tags,row.offsets)
         taskIds += task.id
         row
@@ -186,10 +187,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val vocabulary = remember(projects,aliases,tasks) {
         lazy { ProjectVocabulary.build(projects,aliases,tasks) }
     }
-    val openKeys = remember(tasks) {
-        lazy { tasks.filterNot { it.is_completed || it.deleted_at != null }
-            .mapTo(hashSetOf()) { Triple(it.project_id,it.due_date,Persian.key(it.title)) } }
-    }
+    val openKeys = remember(tasks) { lazy { DuplicateIndex(tasks) } }
     val colors = MaterialTheme.colorScheme
     val batch = rememberSaveable { newId() }
     var input by rememberSaveable { mutableStateOf("") }
@@ -210,7 +208,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val auto = (prefs["automatic"] ?: "0").toIntOrNull()
     // Each request owns its result slot. A cancelled worker can never populate
     // a newer slot, even when the user changes A -> B -> A while it runs.
-    val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,auto,initial,today,voiceInput) {
+    val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,auto,initial,today,voiceInput,zone) {
         mutableStateOf(if (typed.isBlank()) CapturePreview() else null)
     }
     LaunchedEffect(slot) {
@@ -222,7 +220,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             slot.value = withContext(Dispatchers.Default) {
                 val action = LocalCommand.parse(typed,today)
                 if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
-                val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput).map { row ->
+                val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone)).map { row ->
                     if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
                 }
                 openKeys.value // Warm the duplicate index off the UI thread before showing cards.
@@ -247,7 +245,6 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val draftLock = remember { Mutex() }
     var touched by rememberSaveable { mutableStateOf(false) }
     var draftConflict by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun draftFailure(error: Throwable) {
         if (error is StaleCaptureDraft) draftConflict = true
         else if (error !is kotlinx.coroutines.CancellationException) {
@@ -284,7 +281,6 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 .onFailure {
                     busy = false
                     draftFailure(it)
-                    if (!sheetState.isVisible) sheetState.show()
                 }
         }
     }
@@ -309,9 +305,11 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && preview.automatic) submit(automatic = true)
         }
     }
-    ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = sheetState,
-        containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+    // Keep the editor and IME in the activity window. In particular, Android 11
+    // no longer needs to transfer focus to an attached bottom-sheet dialog.
+    androidx.activity.compose.BackHandler { dismissCapture() }
+    Surface(Modifier.fillMaxSize(),color = colors.surface) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (speech.preparing) tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…") else if (speech.listening) tr("Listening…  ${speech.elapsed} s", "گوش می‌دهم…  ${speech.elapsed} ثانیه").faDigits() else if (fromVoice) tr("Voice capture", "ثبت با صدا") else tr("Quick add", "افزودن سریع"),Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,tr("Close", "بستن")) }
@@ -374,7 +372,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             if (command != null && !speech.listening) {
                 val targets = preview?.targets.orEmpty()
                 val date = command.date?.let { SolarDate.from(it).display() }
+                var deleting by remember(command,typed) { mutableStateOf<Task?>(null) }
                 val label = when (command.intent) {
+                    "delete_task" -> tr("Choose a task to move to Trash", "برای انتقال به سطل بازیابی، کار را انتخاب کنید")
+                    "update_priority" -> tr("Choose a task • ${priorities[command.priority]}", "انتخاب کار • اولویت ${priorities[command.priority]}")
                     "query_tasks" -> tr("Tasks for $date", "کارهای $date")
                     "complete_task" -> tr("Choose a task to complete", "برای تکمیل، کار را انتخاب کنید")
                     "update_task" -> tr("Choose a task to reschedule to $date", "تغییر موعد به $date؛ کار را انتخاب کنید")
@@ -390,6 +391,11 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         },trailingContent = {
                             if (command.intent != "query_tasks") TextButton({
                                 if (!busy && input == sourceText && !speech.listening) {
+                                    if (command.intent == "delete_task" && deleting != task) {
+                                        deleting = task
+                                        return@TextButton
+                                    }
+                                    deleting = null
                                     busy = true
                                     scope.launch {
                                         runCatching {
@@ -403,7 +409,12 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                     }
                                 }
                             },enabled = !busy,modifier = Modifier.testTag("confirmCommand")) {
-                                Text(if (command.intent == "complete_task") tr("Complete", "تکمیل") else tr("Reschedule", "تغییر موعد"))
+                                Text(when(command.intent) {
+                                    "delete_task" -> if (deleting == task) tr("Confirm trash", "تأیید حذف") else tr("Trash…", "حذف…")
+                                    "update_priority" -> tr("Set priority", "تغییر اولویت")
+                                    "complete_task" -> tr("Complete", "تکمیل")
+                                    else -> tr("Reschedule", "تغییر موعد")
+                                })
                             }
                         })
                     }
@@ -451,7 +462,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                         OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null)) }) { Text(t.toString().faDigits()) }
                                     }
                                 }
-                                if (Triple(row.project,row.date?.toString(),Persian.key(row.title)) in openKeys.value) {
+                                if (openKeys.value.contains(row.project,row.date?.toString(),row.title)) {
                                     Text(tr("A similar task exists. Saving will create another copy.", "کار مشابهی دارید؛ ثبت، نسخهٔ دیگری می‌سازد."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 }
                             }

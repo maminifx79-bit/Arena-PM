@@ -1,4 +1,5 @@
 """Exercise the ordinary Files -> Package Installer route on a fresh, offline AOSP emulator."""
+import os
 import re
 import subprocess
 import time
@@ -24,7 +25,7 @@ if __name__ == '__main__':
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'
     apk = 'Project-Manager.apk'
-    target = 'ir.projectmanager.preview2'
+    target = os.getenv('PM_TEST_PACKAGE', 'ir.projectmanager.preview2')
     assert not adb('shell', 'pm', 'list', 'packages', target)
     adb('push', 'delivery/' + apk, '/sdcard/Download/' + apk)
     adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-t', 'vnd.android.document/directory', '-d', 'content://com.android.externalstorage.documents/document/primary%3ADownload')

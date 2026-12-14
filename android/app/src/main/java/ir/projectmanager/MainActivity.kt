@@ -210,7 +210,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             }
         }
     }
-    Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
+    if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
         Column {
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {

@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
 trap 'echo "::error::Installation matrix failed at line $LINENO"' ERR
 apk=delivery/Project-Manager.apk
-pkg=ir.projectmanager.preview2
+pkg=${PM_TEST_PACKAGE:-ir.projectmanager.preview2}
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 api=$(adb shell getprop ro.build.version.sdk)
 page=$(adb shell getconf PAGE_SIZE 2>/dev/null || echo unavailable)
@@ -18,17 +18,17 @@ install() {
     fi
     grep -q Success <<< "$log"
 }
-for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk; do
+for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk; do
     install --no-streaming "$file"
 done
 install --no-streaming "$apk"
 install -r "$apk"
-for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk "$apk"; do
+for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk "$apk"; do
     installed=$(aapt dump badging "$file" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
     test -n "$installed"
     adb shell pm path "$installed" | grep -q base.apk
 done
-echo '::notice::Side by side with five previous releases and same-signature reinstall succeeded'
+echo '::notice::Side by side with six previous releases and same-signature reinstall succeeded'
 adb uninstall "$pkg"
 if [[ "$api" == 34 ]]; then
     python scripts/files_install.py

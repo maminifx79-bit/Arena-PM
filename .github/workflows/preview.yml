@@ -14,6 +14,8 @@ on:
         description: Capture Android 11 input and scheduling trace (adds overhead)
         type: boolean
         default: false
+env:
+  PM_TEST_PACKAGE: ir.projectmanager.preview3
 permissions:
   contents: read
 jobs:
@@ -65,7 +67,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
-          grep -q "package: name='ir.projectmanager.preview2'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='ir.projectmanager.preview3' versionCode='10002' versionName='1.0.0-preview.3'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -119,15 +121,18 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.api == 35 && 'google_apis_ps16k' || 'default' }}
-          disk-size: 4096M
+          ram-size: 4096M
+          disk-size: 6144M
           arch: x86_64
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
-            scripts/smoke_preview.sh
+            adb install delivery/Project-Manager.apk
             python scripts/smoke_locale.py
             python scripts/smoke_reminders.py
             python scripts/smoke_voice.py
+  instrumented:
+    uses: ./.github/workflows/android-emulator.yml
   signed-install:
     needs: build
     strategy:
@@ -142,7 +147,7 @@ jobs:
         with:
           name: Project-Manager
           path: delivery
-      - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and both previous releases for compatibility tests
+      - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and previous releases for compatibility tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,6 +158,8 @@ jobs:
           echo 'f8ed1f6b7d6f58f2fa69b353732c6cc3105beb50e7b4a3f6246c665e6e207175  rc-7.apk' | sha256sum -c -
           echo 'd4cd2933f09e8aceefee105bd9af1838e91ceb64521464655b8f360b07081a38  rc-5.apk' | sha256sum -c -
           echo '765a446a688812ffc732c35df66a38c2f651a0c9d278e5c54e7479efe333a776  rc-6.apk' | sha256sum -c -
+          gh release download project-manager-2 -p Project-Manager.apk -O pm2.apk
+          echo 'ef7720f48411cc1faeb38123d00fef9bfc2d2cd14f7a49cd4c534fd16d06b413  pm2.apk' | sha256sum -c -
           gh release download project-manager-1 -p Project-Manager.apk -O pm1.apk
           echo '3ca09c2bbac66981c5d0cfc53eae81ff1bb071afa0ddc5973fa69772185e77c9  pm1.apk' | sha256sum -c -
           gh release download voice-batch -p '*.apk' -O previous.apk
@@ -168,7 +175,8 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           target: ${{ matrix.api == 35 && 'google_apis_ps16k' || matrix.api == 36 && 'google_apis' || 'default' }}
-          disk-size: 4096M
+          ram-size: 4096M
+          disk-size: 6144M
           arch: x86_64
           disable-animations: true
           script: |
@@ -177,9 +185,14 @@ jobs:
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview2 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
-            adb uninstall ir.projectmanager.preview2
-            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview2
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
+            adb uninstall ir.projectmanager.preview3
+            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview3
+      - name: Identify failing process
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          grep -E 'ANR in |CRASH:|Events injected:|Reason: Input dispatching' monkey.txt | cut -c1-400 | tail -5 | sed 's/^/::notice::/' || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:

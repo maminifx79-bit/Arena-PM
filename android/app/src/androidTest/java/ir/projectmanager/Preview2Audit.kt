@@ -77,4 +77,39 @@ class Preview2Audit {
             assertEquals(at.atZone(ZoneId.of("Europe/Istanbul")).toInstant().toEpochMilli(),alarm.reminder_at_utc)
         } finally { db.close() }
     }
+
+    @Test fun explicitRelativeClockAndSharedWeekdays() {
+        fun rows(text: String) = QuickParser.parse("پروژه کاری $text",today,vocabulary,
+            defaultDay=today,voice=true,now=LocalTime.of(23,55))
+        val timer = rows("پانزده دقیقه دیگه به سارا زنگ بزنم").single()
+        assertEquals(today.plusDays(1),timer.date)
+        assertEquals(LocalTime.of(0,10),timer.time)
+        val weekly = rows("هر شنبه و دوشنبه ساعت هشت صبح گزارش بفرستم")
+        assertEquals(listOf("FREQ=WEEKLY;BYDAY=SA","FREQ=WEEKLY;BYDAY=MO"),weekly.map { it.repeat })
+        assertTrue(weekly.all { it.time == LocalTime.of(8,0) && "گزارش" in it.title })
+    }
+
+    @Test fun mutationsOnlyAffectSelectedFreshTask() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),Store::class.java).build()
+        try {
+            val dao = db.records()
+            val first = Task(title="بررسی مدل‌ها",due_at_utc=2000000000000L)
+            val second = first.copy(id=newId())
+            for (item in listOf(first,second)) dao.save(item,emptyList(),listOf("کار"),listOf(-30))
+            val before = dao.task(first.id)!!
+            val priority = LocalCommand.parse("بررسی مدل‌ها رو فوری کن",today)!!
+            val remove = LocalCommand.parse("کار بررسی مدل‌ها رو حذف کن",today)!!
+            assertEquals(2,remove.matches(listOf(before,second)).size)
+            db.confirmCommand(priority,before)
+            val updated = dao.task(first.id)!!
+            assertEquals("urgent",updated.priority)
+            assertEquals(listOf("کار"),dao.labels(first.id))
+            assertEquals(-30,dao.reminders(first.id).single().offset_minutes)
+            assertTrue(runCatching { db.confirmCommand(remove,before) }.isFailure)
+            db.confirmCommand(remove,updated)
+            assertNotNull(dao.task(first.id)!!.deleted_at)
+            assertNull(dao.task(second.id)!!.deleted_at)
+            assertEquals("none",dao.task(second.id)!!.priority)
+        } finally { db.close() }
+    }
 }

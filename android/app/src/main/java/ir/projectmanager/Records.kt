@@ -43,6 +43,8 @@ abstract class Records {
     abstract suspend fun purgeOrphanHistory()
     @Query("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND status!='ARCHIVED' AND due_date < :day AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=tasks.section_id AND s.archived=1)")
     abstract suspend fun overdue(day: String): Int
+    @Query("UPDATE tasks SET timezone=:zone, updated_at=:now WHERE is_completed=0 AND (due_date IS NULL OR due_time IS NULL) AND timezone!=:zone")
+    protected abstract suspend fun updateUntimedZone(zone: String, now: Long)
     @Query("SELECT * FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND due_date IS NOT NULL AND due_time IS NOT NULL")
     protected abstract suspend fun timedTasks(): List<Task>
 
@@ -50,6 +52,8 @@ abstract class Records {
     open suspend fun configure(theme: String, zone: String, digest: Boolean, displayName: String) {
         val newZone = java.time.ZoneId.of(zone)
         if ((setting("timezone") ?: "Asia/Tehran") != zone) {
+            // A time added later must not inherit the previous preference.
+            updateUntimedZone(zone,System.currentTimeMillis())
             for (task in timedTasks()) {
                 val utc = java.time.LocalDate.parse(task.due_date).atTime(java.time.LocalTime.parse(task.due_time))
                     .atZone(newZone).toInstant().toEpochMilli()

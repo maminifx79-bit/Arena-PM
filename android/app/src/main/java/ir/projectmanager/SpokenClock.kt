@@ -7,7 +7,7 @@ internal object SpokenClock {
     private val units = small.drop(1).take(9).joinToString("|")
     private val words = "(?:(?:${tens.keys.joinToString("|")})(?: و (?:$units))?|${small.joinToString("|")}|یه)"
     val num = "(?:[0-9]{1,2}|$words)"
-    private const val periods = "(?:صبح|قبل از ظهر|بعد از ظهر|بعدازظهر|عصر|شب|ظهر)"
+    private const val periods = "(?:صبح|بامداد|قبل از ظهر|بعد از ظهر|بعدازظهر|عصر|شب|ظهر)"
     private val part = "(?:نیم|ربع|$num دقیقه)"
     // In «بیست و دو دقیقه» the unit belongs to the minutes, but «بیست و دو و پنج دقیقه» is 22:05.
     private val hour = "(?:بیست(?= و (?:$units) دقیقه)|$num)"

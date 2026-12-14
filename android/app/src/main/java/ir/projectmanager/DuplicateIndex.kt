@@ -1,0 +1,29 @@
+package ir.projectmanager
+
+/** Whole titles keep space-insensitive equality. Otherwise use Jaccard >= 0.8
+ * over distinct normalized words, only among open tasks in the same scope. */
+internal class DuplicateIndex(tasks: List<Task>) {
+    private class Title(value: String) {
+        val key = Persian.key(value)
+        val words = Persian.normalize(value).split(' ').filter(String::isNotBlank).toSet()
+        fun matches(other: Title): Boolean {
+            if (key == other.key) return true
+            val a = words.size
+            val b = other.words.size
+            if (minOf(a,b)*5 < maxOf(a,b)*4) return false
+            val common = words.count { it in other.words }
+            return common > 0 && 5*common >= 4*(a+b-common)
+        }
+    }
+    private val groups = mutableMapOf<Pair<String?,String?>,MutableList<Title>>()
+    init {
+        for (task in tasks) if (!task.is_completed && task.deleted_at == null) {
+            groups.getOrPut(task.project_id to task.due_date) { mutableListOf() }.add(Title(task.title))
+        }
+    }
+    fun contains(project: String?, day: String?, title: String): Boolean {
+        val candidates = groups[project to day] ?: return false
+        val value = Title(title)
+        return candidates.any { it.matches(value) }
+    }
+}

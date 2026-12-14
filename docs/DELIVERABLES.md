@@ -3,7 +3,6 @@
 - `.editorconfig`
 - `.gitattributes`
 - `.githooks/pre-commit`
-- `.github/workflows/acceptance-probes.yml`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/audit-preview2.yml`
 - `.github/workflows/ci.yml`
@@ -33,6 +32,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/NotesTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/NotificationTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/OfflineSpeechTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/Preview2Audit.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/QuickAddTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ReleaseReadinessTest.kt`
@@ -59,6 +59,7 @@
 - `android/app/src/main/java/ir/projectmanager/Dates.kt`
 - `android/app/src/main/java/ir/projectmanager/Dictation.kt`
 - `android/app/src/main/java/ir/projectmanager/Discourse.kt`
+- `android/app/src/main/java/ir/projectmanager/DuplicateIndex.kt`
 - `android/app/src/main/java/ir/projectmanager/Editors.kt`
 - `android/app/src/main/java/ir/projectmanager/ForegroundRefresh.kt`
 - `android/app/src/main/java/ir/projectmanager/LocalCommand.kt`
@@ -170,7 +171,6 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
-- `qa/Preview2Audit.kt`
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
