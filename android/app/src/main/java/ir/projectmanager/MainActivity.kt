@@ -120,8 +120,7 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(event)
     }
     override fun dispatchTrackballEvent(event: MotionEvent): Boolean {
-        if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R ||
-            !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
+        if (!event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
             return super.dispatchTrackballEvent(event)
         }
         // Focus loss can trail onPause; a callback posted during that gap
@@ -389,7 +388,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 }
             }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
-            if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
+            if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.guardCursor().fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search,null) },
                 trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Icon(Icons.Rounded.Close,tr("Clear search", "پاک کردن جست‌وجو")) } },
                 placeholder = { Text(tr("Title, description, project or section", "عنوان، توضیح، پروژه یا سکشن")) },shape = RoundedCornerShape(16.dp))

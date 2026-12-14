@@ -60,7 +60,7 @@ fun SectionDialog(row: Section, duplicate: Boolean, projects: List<Project>, dao
     val scope = rememberCoroutineScope()
     AlertDialog(onDismissRequest = { if (!busy) close() },title = { Text(if (duplicate) tr("Duplicate section", "کپی سکشن") else if (row.name.isBlank()) tr("New section", "سکشن جدید") else tr("Edit section", "ویرایش سکشن")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(name,{ name = it.take(80); error = false },Modifier.testTag("sectionName"),label = { Text(tr("Section name", "نام سکشن")) },singleLine = true)
+            OutlinedTextField(name,{ name = it.take(80); error = false },Modifier.guardCursor().testTag("sectionName"),label = { Text(tr("Section name", "نام سکشن")) },singleLine = true)
             Choice(tr("Project", "پروژه"),owner,projects.filterNot { it.is_archived }.associate { it.id to it.displayName }) { owner = it }
             if (owner != row.project_id && !duplicate) Text(tr("All tasks in this section will move with it.", "همهٔ کارهای سکشن هم منتقل می‌شوند."))
             if (error) Text(tr("Check the name and project. Section names must be unique.", "نام و پروژه را بررسی کنید؛ نام سکشن باید یکتا باشد."),color = MaterialTheme.colorScheme.error)

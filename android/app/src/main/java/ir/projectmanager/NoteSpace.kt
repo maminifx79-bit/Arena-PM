@@ -80,7 +80,7 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
                 IconButton({ reminders = !reminders }) { Icon(if (reminders) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,tr("Note reminders", "یادآورهای یادداشت"),tint = if (reminders) colors.primary else colors.onSurface) }
                 IconButton({ settings = true }) { Icon(Icons.Rounded.Tune,tr("Note settings", "تنظیمات یادداشت")) }
             }
-            if (search) OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,placeholder = { Text(tr("Search titles and text", "جست‌وجو در عنوان و متن")) })
+            if (search) OutlinedTextField(query,{ query = it },Modifier.guardCursor().fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,placeholder = { Text(tr("Search titles and text", "جست‌وجو در عنوان و متن")) })
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp,vertical = 8.dp),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(current == null,{ selected = null },label = { Text(tr("All", "همه")) }) }
                 item { AssistChip({ folder = Notebook(name = "") },label = { Text(tr("New project", "پروژهٔ جدید")) },leadingIcon = { Icon(Icons.Rounded.Add,null) },modifier = Modifier.testTag("newBook")) }
@@ -261,12 +261,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     }
                 }
                 row.remind?.let { time -> Text(tr("Reminder • ${noteTime(time,zone)}", "یادآور • ${noteTime(time,zone)}"),Modifier.clickable(enabled = !speech.listening) { alarm = true },color = colors.primary) }
-                BasicTextField(row.title,{ row = row.copy(title = it.take(200)) },Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("noteTitle"),singleLine = true,
+                BasicTextField(row.title,{ row = row.copy(title = it.take(200)) },Modifier.guardCursor().fillMaxWidth().padding(vertical = 12.dp).testTag("noteTitle"),singleLine = true,
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                         Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
                     })
                 BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) { reviewable = false; undoSmart = null }; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
-                    Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
+                    Modifier.guardCursor().fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
                     cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
                         if (body.text.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)

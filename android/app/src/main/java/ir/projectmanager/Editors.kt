@@ -75,7 +75,7 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
 
 @Composable
 fun Field(label: String, value: String, single: Boolean = true, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = single)
+    OutlinedTextField(value, change, Modifier.guardCursor().fillMaxWidth(), label = { Text(label) }, singleLine = single)
 }
 
 @Composable
@@ -240,7 +240,7 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
                     fun update(item: Subtask) { children = children.toMutableList().apply { set(index, item) } }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(child.is_completed, { update(child.copy(is_completed = it)) })
-                        OutlinedTextField(child.title, { update(child.copy(title = it)) }, Modifier.weight(1f), label = { Text(tr("Subtask", "زیرکار")) })
+                        OutlinedTextField(child.title, { update(child.copy(title = it)) }, Modifier.guardCursor().weight(1f), label = { Text(tr("Subtask", "زیرکار")) })
                         IconButton({ children = children - child }) { Icon(Icons.Default.Delete, tr("Delete subtask", "حذف زیرکار")) }
                     }
                 }

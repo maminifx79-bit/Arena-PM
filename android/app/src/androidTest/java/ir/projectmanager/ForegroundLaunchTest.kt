@@ -10,6 +10,22 @@ import org.junit.Test
 
 class ForegroundLaunchTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun rapidTypingBeforeCursorMotionDoesNotLoseText() {
+        rule.onNodeWithTag("newTask").performClick()
+        val field = rule.onNodeWithTag("quickInput")
+        field.performClick()
+        field.performTextClearance()
+        field.performKeyInput {
+            repeat(8) {
+                pressKey(androidx.compose.ui.input.key.Key.A)
+                pressKey(androidx.compose.ui.input.key.Key.DirectionRight)
+            }
+        }
+        field.assertTextContains("aaaaaaaa")
+        field.performTextClearance()
+        rule.onNodeWithTag("closeCapture").performClick()
+    }
     @Test fun rotatingTheEditorKeepsItsWindowAndText() {
         val original = rule.activity
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation

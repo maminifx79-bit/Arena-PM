@@ -350,7 +350,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }
             }
             BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
-                Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
+                Modifier.guardCursor().fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
                 readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
                 cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
@@ -597,7 +597,7 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> U
                     AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             OutlinedTextField(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
-                                modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
+                                modifier=Modifier.guardCursor().fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
                             val choices = remember(item) { item.wordChoices() }
                             if (draft == item.text && choices.isNotEmpty()) {
                                 Text(tr("Replace just one word", "فقط همین واژه را عوض کنید"),style=MaterialTheme.typography.labelLarge)
