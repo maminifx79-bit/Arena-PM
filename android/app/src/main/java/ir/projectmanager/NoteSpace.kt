@@ -183,11 +183,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     }
     var sessionStart by remember { mutableIntStateOf(row.body.length) }
     var reviewable by remember { mutableStateOf(false) }
-    fun rendered(base: String, words: String): String {
-        val commands = prefs["note.commands"] != "false"
-        val (prefix,phrase) = if (commands) NoteText.bridge(base,words,sessionStart) else base to words
-        return NoteText.append(prefix,phrase,prefs["note.clean"] != "false",commands,prefs["note.paragraph"] == "true")
-    }
+    fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
     val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
         val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
@@ -272,8 +268,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (!busy && !speech.listening && !conflict && reviewable) {
                     Alternatives(speech.phrases) { index,phrase ->
                         val selected = speech.phrases[index].select(phrase)
-                        var text = row.body.take(sessionStart)
-                        speech.phrases.forEachIndexed { i,part -> text = rendered(text,if (i == index) selected.text else part.text) }
+                        val updated = speech.phrases.toMutableList().also { it[index] = selected }
+                        val text = NoteText.replay(row.body.take(sessionStart),updated,prefs)
                         if (text.length <= NoteText.LIMIT) {
                             speech.phrases[index] = selected
                             body = TextFieldValue(text,TextRange(text.length))
@@ -347,7 +343,7 @@ private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit
     var values by remember { mutableStateOf(prefs.filterKeys { it.startsWith("note.") }) }
     AlertDialog(onDismissRequest = close,title = { Text(tr("Note settings", "تنظیمات یادداشت")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((key,label) in mapOf("note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
+            for ((key,label) in mapOf("note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.spacing" to tr("Persian half-spaces (می‌روم، کتاب‌ها)", "نیم‌فاصلهٔ فارسی (می‌روم، کتاب‌ها)"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label,Modifier.weight(1f))
                     Switch(values[key]?.toBoolean() ?: (key in listOf("note.clean","note.commands")),{ values = values + (key to it.toString()) })

@@ -38,25 +38,44 @@ object SpeechText {
     private val separate = Regex("^(?:(?:برای|توی|در|از) )?(?:پروژه|سکشن|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
     private val completed = Regex("(?:کنم|بدم|بزنم|بگیرم|بخرم|بفرستم|برم|دارم|بنویسم|بپردازم|بنداز)$")
     private val pauseDate = Regex("(?:^| )$date$")
-    private val taskHead = Regex("^(?:پروژه(?: ی)? |توی پروژه |برای پروژه |در پروژه )")
-    private fun stitched(lines: List<String>, names: Set<String>): String = buildString {
-        var prior = ""
-        for (line in lines) {
-            if (line.isBlank()) continue
-            if (isNotEmpty()) {
-                val start = Persian.normalize(line.take(140))
-                val end = Persian.normalize(prior.takeLast(140))
-                val splitName = if (names.isEmpty() || !taskHead.containsMatchIn(end)) false else {
-                    val name = end.replace(taskHead,"")
-                    val words = start.split(' ').take(9)
-                    words.indices.any { Persian.key(name+" "+words.take(it+1).joinToString(" ")) in names }
-                }
-                val join = !separate.containsMatchIn(start) && (splitName || dangling.containsMatchIn(end) ||
+    private val dateSpan = Regex("(?<!\\S)$date(?!\\S)")
+    private val nameStart = Regex("(?<!\\S)پروژه(?: ی)? ")
+    private val reference = Regex("(?<!\\S)(?:برای |توی |در )?(?:همون|همان|همین|این) پروژه(?: هم)?(?!\\S)")
+
+    // Look across *all* nearby endpoints. A two-line window cannot see a
+    // four-word project name or «ساعت / هشت و / بیست / و پنج دقیقه».
+    private fun stitched(lines: List<String>, names: Set<String>): String {
+        val parts = lines.filter(String::isNotBlank)
+        if (parts.size < 2) return parts.firstOrNull().orEmpty()
+        val normalized = parts.map(Persian::normalize)
+        val flat = normalized.joinToString(" ")
+        val inside = BooleanArray(flat.length)
+        for (pattern in listOf(SpokenClock.explicitSpan,dateSpan,reference)) for (m in pattern.findAll(flat)) {
+            inside.fill(true,m.range.first,m.range.last+1)
+        }
+        if (names.isNotEmpty()) for (marker in nameStart.findAll(flat)) {
+            var start = marker.range.last + 1
+            var name = ""
+            for (i in 1..10) {
+                if (start >= flat.length) break
+                val end = flat.indexOf(' ',start).let { if (it < 0) flat.length else it }
+                name += flat.substring(start,end)
+                if (name in names) inside.fill(true,marker.range.first,end)
+                start = end+1
+            }
+        }
+        return buildString {
+            append(parts.first())
+            var offset = normalized.first().length
+            for (i in 1 until parts.size) {
+                val start = normalized[i]
+                val end = normalized[i-1]
+                val join = inside[offset] || !separate.containsMatchIn(start) && (dangling.containsMatchIn(end) ||
                     !completed.containsMatchIn(end) && (continuation.containsMatchIn(start) || pauseDate.containsMatchIn(end)))
                 append(if (join) ' ' else '\n')
+                append(parts[i])
+                offset += start.length+1
             }
-            append(line)
-            prior = line
         }
     }
     fun taskBatch(input: String, names: Set<String> = emptySet()): String {
@@ -121,11 +140,13 @@ object NoteText {
     private val commands = linkedMapOf(
         "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "نقطه برو خط بعد" to ".\n",
         "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n",
+        "خط بعدی" to "\n", "سطر بعدی" to "\n", "برو خط بعدی" to "\n", "برو سطر بعدی" to "\n",
         "خط جدید" to "\n", "برو خط بعد" to "\n", "برو سطر بعد" to "\n", "سطر جدید" to "\n",
+        "علامت پرسش" to "؟", "علامت سئوال" to "؟",
         "علامت سوال" to "؟", "علامت سؤال" to "؟", "علامت تعجب" to "!",
         "نقطه ویرگول" to "؛", "ویرگول" to "،", "کاما" to "،", "دو نقطه" to ":",
         "سه نقطه" to "…", "پایان جمله" to ".", "علامت نقطه" to ".", "نقطه سر سطر" to ".\n", "گیومه باز" to "«", "گیومه بسته" to "»",
-        "پرانتز باز" to "(", "پرانتز بسته" to ")", "مورد بعدی" to "\n• ")
+        "باز پرانتز" to "(", "بسته پرانتز" to ")", "پرانتز باز" to "(", "پرانتز بسته" to ")", "مورد بعدی" to "\n• ")
     private val pattern = Regex("(?<!\\S)(?:${commands.keys.sortedByDescending(String::length).joinToString("|")})(?!\\S)")
     private const val closing = "،؟!.؛:…»)\n"
     // Join commands split at a recognition endpoint, but never change typed prose
@@ -145,6 +166,49 @@ object NoteText {
         }
         return previous to raw
     }
+    // Conservative typography, never applied to the existing note. Avoid
+    // guessing stems of arbitrary words such as «می» in a quoted title.
+    private val verb = Regex("(?<![\\p{L}‌])(ن?می) +((?:کن|شو|خواه|توان|رو|فرست|بین|گفت|کرد|شد|دان|نویس|رس|گیر|ساز|داشت)(?:یم|ید|ند|م|ی|د)?)(?![\\p{L}‌])")
+    private val plural = Regex("(?<![\\p{L}‌])([آ-ی]{2,40}) +(ها(?:یی|ی|یمان|یتان|یشان)?)(?![\\p{L}‌])")
+    private fun typography(text: String) = text.replace(verb,"$1‌$2").replace(plural,"$1‌$2")
+
+    // Only inspect the last token for a half-space across an audio boundary.
+    // Never reformat a prior session, a manual edit, or an explicit newline.
+    private fun spaced(base: String,raw: String,start: Int): Pair<String,String> {
+        val last = base.takeLast(42).takeLastWhile { it.isLetter() }
+        val pos = base.length-last.length
+        val first = raw.takeWhile { it.isLetter() }
+        val pair = "$last $first"
+        if (last.isNotEmpty() && pos >= start && (pos == 0 || base[pos-1].isWhitespace()) &&
+            (verb.matches(pair) || plural.matches(pair))) {
+            return (base+"‌"+first) to typography(raw.drop(first.length))
+        }
+        return base to typography(raw)
+    }
+
+    fun render(base: String,words: String,sessionStart: Int,prefs: Map<String,String>): String {
+        val enabled = prefs["note.commands"] != "false"
+        val (prefix,phrase) = if (enabled) bridge(base,words,sessionStart) else base to words
+        val breaks = prefs["note.paragraph"] == "true"
+        val (prior,formatted) = if (!breaks && prefs["note.spacing"] == "true") spaced(prefix,phrase,sessionStart)
+            else prefix to if (prefs["note.spacing"] == "true") typography(phrase) else phrase
+        // Keep a possible command prefix attached until its continuation arrives.
+        val partial = enabled && commands.keys.any { it.startsWith("$formatted ") }
+        return append(prior,formatted,prefs["note.clean"] != "false",enabled,breaks && !partial)
+    }
+
+    // Replaying an early correction must not copy a 250k note once per phrase.
+    // All cross-phrase rules inspect fewer than 64 characters of session text.
+    fun replay(prefix: String,phrases: List<SpeechPhrase>,prefs: Map<String,String>): String = buildString {
+        append(prefix)
+        for (part in phrases) {
+            val from = maxOf(0,length-96)
+            val suffix = render(substring(from),part.text,maxOf(0,prefix.length-from),prefs)
+            setLength(from)
+            append(suffix)
+        }
+    }
+
     fun append(previous: String,raw: String,clean: Boolean,dictate: Boolean,paragraph: Boolean): String {
         val text = if (clean) SpeechText.clean(raw,false) else raw.trim()
         if (text.isBlank()) return previous

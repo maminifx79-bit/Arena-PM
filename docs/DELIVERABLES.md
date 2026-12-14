@@ -101,6 +101,7 @@
 - `android/app/src/test/java/ir/projectmanager/AlarmPlanTest.kt`
 - `android/app/src/test/java/ir/projectmanager/CommunicationTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DatesTest.kt`
+- `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
