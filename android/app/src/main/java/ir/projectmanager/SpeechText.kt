@@ -138,6 +138,13 @@ object SpeechText {
 object NoteText {
     const val LIMIT = 250000
     internal val commands: Map<String,String> = linkedMapOf(
+        "نقطه برو سطر بعدی" to ".\n", "نقطه برو خط بعدی" to ".\n", "نقطه برو سطر بعد" to ".\n",
+        "برو به خط بعدی" to "\n", "برو به سطر بعدی" to "\n", "برو به خط بعد" to "\n", "برو به سطر بعد" to "\n",
+        "برو خط جدید" to "\n", "برو سطر جدید" to "\n", "خط بعد" to "\n", "سطر بعد" to "\n",
+        "برو پاراگراف بعدی" to "\n\n", "برو پاراگراف جدید" to "\n\n", "پاراگراف بعد" to "\n\n",
+        "ویر گول" to "،", "نقطه و ویرگول" to "؛", "علامت دو نقطه" to ":", "علامت سه نقطه" to "…",
+        "علامت نقل قول باز" to "«", "علامت نقل قول بسته" to "»", "گیومه رو باز کن" to "«", "گیومه رو ببند" to "»",
+        "کروشه باز" to "[", "کروشه بسته" to "]", "علامت خط تیره" to "—", "علامت ممیز" to "٫",
         "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "نقطه برو خط بعد" to ".\n",
         "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n",
         "خط بعدی" to "\n", "سطر بعدی" to "\n", "برو خط بعدی" to "\n", "برو سطر بعدی" to "\n",
@@ -149,7 +156,7 @@ object NoteText {
         "باز پرانتز" to "(", "بسته پرانتز" to ")", "پرانتز باز" to "(", "پرانتز بسته" to ")", "مورد بعدی" to "\n• ")
     private val longestFirst = commands.keys.sortedByDescending(String::length)
     private val pattern = Regex("(?<!\\S)(?:${longestFirst.joinToString("|")})(?!\\S)")
-    private const val closing = "،؟!.؛:…»)\n"
+    private const val closing = "،؟!.؛:…»)]٫\n"
     // Join commands split at a recognition endpoint, but never change typed prose
     // or a previous session. Return the prefix to replace and the full raw phrase.
     fun bridge(previous: String, raw: String, dictatedFrom: Int): Pair<String,String> {
@@ -214,10 +221,10 @@ object NoteText {
         val text = if (clean) SpeechText.clean(raw,false) else raw.trim()
         if (text.isBlank()) return previous
         val chunk = if (dictate) text.replace(pattern) { commands.getValue(it.value) }
-            .replace(Regex(" +([،؟!.؛:…»)])"),"$1").replace(Regex("([«(]) +"),"$1")
+            .replace(Regex(" +([،؟!.؛:…»)\\]٫])"),"$1").replace(Regex("([«(\\[٫]) +"),"$1")
             .replace(Regex(" *\\n *"),"\n").replace(Regex("• +"),"• ") else text
         val join = when {
-            previous.isEmpty() || previous.last().isWhitespace() || chunk.first() in closing || previous.last() in "«(" -> ""
+            previous.isEmpty() || previous.last().isWhitespace() || chunk.first() in closing || previous.last() in "«([٫" -> ""
             paragraph -> "\n\n"
             else -> " "
         }

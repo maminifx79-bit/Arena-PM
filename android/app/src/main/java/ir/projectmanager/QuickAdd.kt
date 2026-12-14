@@ -580,8 +580,8 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
 }
 
 @Composable
-internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> Unit) {
-    val positions = phrases.indices.filter { phrases[it].needsReview }
+internal fun Alternatives(phrases: List<SpeechPhrase>, showAll: Boolean = false, choose: (Int,String) -> Unit) {
+    val positions = phrases.indices.filter { showAll || phrases[it].needsReview }
     if (positions.isEmpty()) return
     var current by remember(positions) { mutableIntStateOf(0) }
     val index = positions[current]

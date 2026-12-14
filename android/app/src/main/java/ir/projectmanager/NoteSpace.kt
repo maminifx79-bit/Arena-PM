@@ -179,6 +179,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     }
     var sessionStart by remember { mutableIntStateOf(row.body.length) }
     var reviewable by remember { mutableStateOf(false) }
+    var learn by remember { mutableStateOf<Pair<String,String>?>(null) }
+    var allPhrases by remember { mutableStateOf(false) }
     var smartPreview by remember { mutableStateOf(false) }
     var undoSmart by remember { mutableStateOf<String?>(null) }
     fun setBody(text: String) {
@@ -186,7 +188,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         scope.launch { persist() }
     }
     fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
-    val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
+    val speech = rememberDictation(true,notes = true,noteDictionary=prefs["note.words"].orEmpty(),dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
         val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
             reviewable = true
@@ -206,6 +208,11 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 finally { lock.unlock() }
             }
         }
+    }
+    // Only the just-finished dictation can request a preview. No implicit writes.
+    LaunchedEffect(speech.listening) {
+        if (speech.listening) { learn = null; allPhrases = false }
+        else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) smartPreview = true
     }
     LaunchedEffect(error,conflict) { if ((conflict || error.isNotEmpty()) && speech.listening) speech.finish() }
     LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
@@ -276,11 +283,38 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     } else TextButton({ undoSmart = null; setBody(prior) },Modifier.testTag("undoSmartNote")) {
                         Text(tr("Undo smart formatting", "بازگرداندن متن دیکته"))
                     }
-                    if (prior == null) Alternatives(speech.phrases) { index,phrase ->
+                    if (prior == null) {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton({ allPhrases = !allPhrases }) {
+                                Text(if (allPhrases) tr("Only uncertain phrases","فقط عبارت‌های نامطمئن") else tr("Review all phrases","مرور همهٔ عبارت‌ها"))
+                            }
+                            learn?.let { pair ->
+                                TextButton({
+                                    learn = null
+                                    scope.launch {
+                                        val records = ctx.db().records()
+                                        val message = try {
+                                            val updated = NoteCorrection.store(records.setting("note.words").orEmpty(),pair)
+                                            if (updated == null) tr("Dictionary is full", "واژه‌نامه پر است") else {
+                                                records.storeSettings(listOf(Setting("note.words",updated)))
+                                                tr("Remembered for future notes", "برای دیکته‌های بعدی یادداشت ذخیره شد")
+                                            }
+                                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                        catch (_: Exception) { tr("Could not save.","ذخیره ممکن نشد.") }
+                                        android.widget.Toast.makeText(ctx,message,android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                },Modifier.testTag("learnNoteWord")) {
+                                    Text(tr("Remember: ${pair.first} → ${pair.second}","یاد بگیر: ${pair.first} ← ${pair.second}"))
+                                }
+                            }
+                        }
+                    }
+                    if (prior == null) Alternatives(speech.phrases,showAll=allPhrases) { index,phrase ->
                         val selected = speech.phrases[index].edit(phrase)
                         val updated = speech.phrases.toMutableList().also { it[index] = selected }
                         val text = NoteText.replay(row.body.take(sessionStart),updated,prefs)
                         if (text.length <= NoteText.LIMIT) {
+                            learn = NoteCorrection.difference(speech.phrases[index].text,phrase)
                             speech.phrases[index] = selected
                             setBody(text)
                         } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت")
@@ -305,7 +339,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (smartPreview && reviewable && !conflict && !busy && !speech.listening) {
             val base = row.body.take(sessionStart)
             val originalTail = row.body.drop(sessionStart)
-            SmartReview(originalTail,speech.phrases.toList(),prefs,NoteText.LIMIT-base.length,
+            SmartReview(originalTail,speech.phrases.toList(),prefs,NoteText.LIMIT-base.length,prefix = base.takeLast(12000),
                 dismiss = { smartPreview = false }) { replacement ->
                 smartPreview = false
                 undoSmart = row.body
@@ -359,32 +393,39 @@ private fun NoteReminder(value: Long?,zone: ZoneId,close: () -> Unit,set: (Long?
 private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var values by remember { mutableStateOf(prefs.filterKeys { it.startsWith("note.") }) }
+    val dictionary = values["note.words"].orEmpty()
+    val valid = remember(dictionary) { SpeechDictionary(dictionary).valid }
     AlertDialog(onDismissRequest = close,title = { Text(tr("Note settings", "تنظیمات یادداشت")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((key,label) in mapOf("note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.spacing" to tr("Persian half-spaces (می‌روم، کتاب‌ها)", "نیم‌فاصلهٔ فارسی (می‌روم، کتاب‌ها)"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
+            for ((key,label) in mapOf("note.preview" to tr("Open smart preview after dictation", "باز کردن پیش‌نمایش هوشمند پس از دیکته"), "note.context" to tr("Use earlier phrases in this note for suggestions", "پیشنهاد واژه با توجه به عبارت‌های قبلی همین یادداشت"),"note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.spacing" to tr("Persian half-spaces (می‌روم، کتاب‌ها)", "نیم‌فاصلهٔ فارسی (می‌روم، کتاب‌ها)"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label,Modifier.weight(1f))
-                    Switch(values[key]?.toBoolean() ?: (key in listOf("note.clean","note.commands")),{ values = values + (key to it.toString()) })
+                    Switch(values[key]?.toBoolean() ?: (key in listOf("note.clean","note.commands","note.context")),{ values = values + (key to it.toString()) })
                 }
             }
+            EditorOutline(dictionary,{ values = values + ("note.words" to it) },Modifier.fillMaxWidth().testTag("noteWords"),
+                minLines=2,maxLines=5,limit=4000,isError=!valid,
+                label={ Text(tr("Learned corrections • notes only", "اصلاحات یادگرفته‌شده • فقط یادداشت")) },
+                supportingText={ Text(if (valid) tr("One heard=corrected pair per line. Delete a line to forget it.","هر سطر: شنیده‌شده=درست. برای فراموش کردن، سطر را پاک کنید.")
+                    else tr("Use up to 80 unique pairs.","حداکثر ۸۰ جفت بدون تکرار وارد کنید.")) })
             Text(tr("Say “ویرگول” (comma), “علامت سوال” (question mark), “خط جدید” (new line), “پاراگراف جدید” (new paragraph) or “پایان جمله” (period). Keep the editor open for continuous Persian dictation.", "مثلاً بگویید «ویرگول»، «علامت سوال»، «خط جدید»، «پاراگراف جدید»، «دو نقطه»، «مورد بعدی»، «گیومه باز»، «گیومه بسته» یا «پایان جمله». برای دیکتهٔ ممتد، ویرایشگر را باز نگه دارید."),style = MaterialTheme.typography.bodySmall)
             Choice(tr("Dictation limit", "سقف دیکته"),values["note.minutes"] ?: "60",listOf(15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.minutes" to it) }
             Choice(tr("Text size", "اندازهٔ متن"),values["note.font"] ?: "17",listOf(15,17,20,23).associate { it.toString() to it.toString().faDigits() }) { values = values + ("note.font" to it) }
             Choice(tr("Snooze reminder", "تعویق یادآور"),values["note.delay"] ?: "15",listOf(5,15,30,60).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.delay" to it) }
             ReminderAccess()
         }
-    },confirmButton = { Button({ scope.launch { dao.storeSettings(values.map { Setting(it.key,it.value) }); close() } }) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton(close) { Text(tr("Cancel", "انصراف")) } })
+    },confirmButton = { Button({ scope.launch { dao.storeSettings(values.map { Setting(it.key,it.value) }); close() } },enabled=valid) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton(close) { Text(tr("Cancel", "انصراف")) } })
 }
 
 
 /** Preview and compare without writing until the user explicitly accepts. */
 @Composable
 internal fun SmartReview(original: String,phrases: List<SpeechPhrase>,prefs: Map<String,String>,available: Int,
-                         dismiss: () -> Unit,apply: (String) -> Unit) {
+                         dismiss: () -> Unit,prefix: String = "",apply: (String) -> Unit) {
     var raw by remember { mutableStateOf(false) }
-    val suggestion by produceState<String?>(null,original,phrases,prefs) {
+    val suggestion by produceState<String?>(null,original,phrases,prefs,prefix) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val text = SmartNote.draft(phrases,prefs)
+            val text = SmartNote.draft(phrases,prefs,prefix)
             // Preserve the separator between older writing and this session.
             original.takeWhile(Char::isWhitespace) + text.trimStart()
         }

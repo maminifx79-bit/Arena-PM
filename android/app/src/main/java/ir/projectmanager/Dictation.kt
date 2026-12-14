@@ -66,13 +66,14 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 
 @Composable
 fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
-                      dictionary: String = "", enhanced: Boolean = false, projectKeys: Set<String> = emptySet(),
+                      dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false, projectKeys: Set<String> = emptySet(),
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
     val scope = rememberCoroutineScope()
     val stop = remember { AtomicBoolean(false) }
     val glossary by rememberUpdatedState(remember(dictionary) { SpeechDictionary(dictionary) })
+    val personal by rememberUpdatedState(remember(noteDictionary) { SpeechDictionary(noteDictionary) })
     val names by rememberUpdatedState(projectKeys)
     val receive by rememberUpdatedState(onWords)
     val keepGoing by rememberUpdatedState(continuous)
@@ -96,7 +97,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
             fun deliver(segment: Transcript) {
                 val candidate = if (!notes && segment.uncertain)
                     SpeechContext.choose(segment.words,segment.alternatives,names) else segment.words
-                val corrected = glossary.apply(candidate)
+                val corrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
                 val words = if (notes) corrected else SpeechText.taskSegment(corrected)
                 voice.partial = ""
                 if (words.isBlank()) return

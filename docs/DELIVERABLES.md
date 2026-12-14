@@ -89,6 +89,8 @@
 - `android/app/src/main/java/ir/projectmanager/MainActivity.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAudio.kt`
+- `android/app/src/main/java/ir/projectmanager/NoteCorrection.kt`
+- `android/app/src/main/java/ir/projectmanager/NoteLanguage.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteSpace.kt`
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
 - `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
@@ -146,6 +148,7 @@
 - `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
+- `android/app/src/test/java/ir/projectmanager/NoteLanguageTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PermissionSetupTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`

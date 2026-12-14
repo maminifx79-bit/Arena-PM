@@ -3,12 +3,10 @@ package ir.projectmanager
 /** A reversible suggestion, never a replacement for the saved transcript.
  * Only the current dictation is passed here; the existing note is opaque. */
 internal object SmartNote {
-    private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه کسی|کدوم|کِی|از کجا|تا کی)(?: |$)")
+    private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه طور|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|کدوم|کِی|از کجا|تا کی)(?: |$)")
     private val finish = Regex("(?:^| )(?:است|نیست|بود|شد|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|کردم|کردیم|کردند|گفتیم|گرفتیم|رسیدیم|رسید|باشه|باشد|کنیم|کنم|کنید|بفرستم|بفرستیم|بگیریم|بگیرم|بشه|میشه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم)$")
-    private val restart = Regex("^(?:امروز|فردا|دیروز|سپس|قرار شد|در نهایت|از طرف دیگر|همچنین|موضوع بعدی|آیا|چرا|چطور|چه زمانی|کجا|چگونه)(?: |$)")
     private val ordered = Regex("(?<!\\S)مورد (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
     private val order = "اول دوم سوم چهارم پنجم ششم هفتم هشتم نهم دهم".split(' ')
-    private val questions = Regex("(?<=[.!؟]) +")
     private val punctuation = Regex("(?=[،؛؟!…:.)»])")
     private val startsList = Regex("^(?:•|[۰-۹]+[)]) ")
     private fun mark(line: String): String {
@@ -16,7 +14,7 @@ internal object SmartNote {
         if (body.isEmpty() || body.last() in ".،؛!؟:…»)") return line
         val end = when {
             startsQuestion.containsMatchIn(body) && body.contains(' ') -> "؟"
-            finish.containsMatchIn(body) -> "."
+            finish.containsMatchIn(body) || NoteLanguage.finite(body) -> "."
             else -> return line
         }
         return line.trimEnd()+end+line.takeLastWhile(Char::isWhitespace)
@@ -142,18 +140,15 @@ internal object SmartNote {
             // Keep punctuation outside numeric expressions, without losing spacing.
             val spaced = line.replace(punctuation," ")
             val formatted = numericPhrases(money(times(spaced))).replace(Regex(" ([،؛؟!…:.)»])"),"$1")
-            val chunks = formatted.split(questions)
-            if (chunks.size == 1) mark(formatted) else formatted.dropLast(chunks.last().length)+mark(chunks.last())
+            NoteLanguage.sentences(formatted,finish,::mark)
         }
         return result
     }
 
-    fun draft(phrases: List<SpeechPhrase>,prefs: Map<String,String>): String {
+    fun draft(phrases: List<SpeechPhrase>,prefs: Map<String,String>,prefix: String = ""): String {
         val formatted = prefs + ("note.spacing" to "true")
-        val pieces = phrases.mapIndexed { index,part ->
-            val next = phrases.getOrNull(index+1)?.text.orEmpty()
-            if (restart.containsMatchIn(next) && finish.containsMatchIn(part.text)) part.copy(text=mark(part.text)) else part
-        }
-        return suggest(NoteText.replay("",pieces,formatted))
+        val pieces = if (prefs["note.context"] == "false") phrases else NoteCorrection.contextual(phrases,prefix)
+        val prose = NoteText.replay("",pieces,formatted)
+        return suggest(NoteLanguage.quantities(NoteLanguage.spacing(prose)))
     }
 }
