@@ -29,14 +29,14 @@ jobs:
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
           get v2.0.4 sherpa-onnx-static-link-onnxruntime-2.0.4.aar 0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087
           unzip -l *.aar | grep -E '\.so$|classes.jar' | sed 's/^/::notice::/'
-          for d in sherpa-*/; do sha256sum "$d"*onnx "$d"tokens.txt | sed 's/^/::notice::/'; head -c 900 "$d"README* | sed 's/^/::notice::/' || true; done
+          for d in sherpa-*/; do sha256sum "$d"*onnx "$d"tokens.txt | sed 's/^/::notice::/'; grep -i -m2 license "${d}"README* | sed 's/^/::notice::/' || true; done
           get tts-models vits-piper-fa_IR-ganji-medium-int8.tar.bz2 2ae4658c3a69ef4f92e09d0014f4af31ca6c95e9ae417de3c34544b5e3a98120
           get tts-models vits-piper-fa_IR-reza_ibrahim-medium-int8.tar.bz2 82d19a4011d6ca75a755057adff6480eb2e8bacf0c5edb7dad788cd3168234ca
           curl -fLsS --retry 3 https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-3/Project-Manager.apk -o pm3.apk
           echo 'd63a7db8194c0607e5c0f42fd439726ba69930a20b769e19342c8500088611cf  pm3.apk' | sha256sum -c -
           unzip -p pm3.apk assets/fa.zip > fa.zip
           unzip -q fa.zip
-          pip install sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
+          pip install piper-phonemize==1.1.0 sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
           python -u "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" 2>&1 | tee voice.log || { tail -10 voice.log | sed 's/^/::error::/'; exit 1; }
       - uses: actions/upload-artifact@v6
         if: always()

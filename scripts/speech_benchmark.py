@@ -6,6 +6,7 @@ import numpy as np
 import onnx
 import sherpa_onnx as so
 import vosk
+from piper_phonemize import phonemize_espeak
 
 sentences = {
     'tasks': [
@@ -85,7 +86,10 @@ for speaker in sorted(Path().glob('vits-*/')):
         for noisy in (False,True):
             results = {n:[0,0,0.] for n in ['v3',*models]}
             for idx, text in enumerate(texts):
-                audio = voice.generate(text,speed=1.12 if noisy else 1.)
+                config = so.GenerationConfig()
+                config.speed = 1.12 if noisy else 1.
+                config.phoneme_codepoints = [[ord(c) for c in sent] for sent in phonemize_espeak(text,"fa")]
+                audio = voice.generate("",config)
                 x = np.array(audio.samples)
                 assert len(x) > 5000
                 x = np.interp(np.arange(0,len(x),audio.sample_rate/16000),np.arange(len(x)),x)
