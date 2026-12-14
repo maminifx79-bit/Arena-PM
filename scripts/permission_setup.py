@@ -1,0 +1,57 @@
+"""Exercise real Android permission dialogs on a fresh offline emulator."""
+import os
+import re
+import sys
+import time
+from xml.etree import ElementTree
+from smoke_voice import adb, find
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def answer(allow):
+    until = time.monotonic() + 25
+    ids = set()
+    while time.monotonic() < until:
+        if 'dumped' not in shell('uiautomator','dump','/sdcard/access.xml').lower():
+            continue
+        tree = ElementTree.fromstring(adb('exec-out','cat','/sdcard/access.xml'))
+        for node in tree.iter('node'):
+            name = node.get('resource-id','').split('/')[-1]
+            ids.add(name)
+            if node.get('package') not in ('com.android.packageinstaller','com.android.permissioncontroller','com.google.android.permissioncontroller'):
+                continue
+            if name in (['permission_allow_foreground_only_button','permission_allow_button'] if allow else ['permission_deny_button']):
+                x,y,r,b = map(int,re.findall(r'\d+',node.get('bounds')))
+                shell('input','tap',str((x+r)//2),str((y+b)//2))
+                return
+    raise RuntimeError(f'No runtime permission prompt: {sorted(ids)}')
+
+
+def test():
+    pkg = os.environ['PM_TEST_PACKAGE']
+    assert pkg == 'ir.projectmanager' and shell('getprop','ro.kernel.qemu') == '1'
+    api = int(shell('getprop','ro.build.version.sdk'))
+    for allow in [False,True]:
+        if allow:
+            assert shell('pm','clear',pkg) == 'Success'
+        shell('am','start','-W','-n',pkg+'/.MainActivity')
+        for label in ['Set up reminders & voice','Request missing permissions']:
+            shell('input','tap',*find(label))
+        for _ in range(2 if api >= 33 else 1):
+            answer(allow)
+        find('Microphone: allowed' if allow else 'Microphone: not granted')
+        dump = shell('dumpsys','package',pkg)
+        for name in ['RECORD_AUDIO'] + (['POST_NOTIFICATIONS'] if api >= 33 else []):
+            assert f'android.permission.{name}: granted={str(allow).lower()}' in dump, name
+        shell('input','tap',*find('Close'))
+        shell('input','tap',*find('New task'))
+        find('What needs doing?')
+        print(f'::notice::API {api} runtime permissions allow={allow}: native prompts, OS state and task editor verified')
+
+
+if __name__ == '__main__':
+    sys.excepthook = lambda typ, value, tb: print(f'::error::Permission setup: {typ.__name__}: {value}')
+    test()

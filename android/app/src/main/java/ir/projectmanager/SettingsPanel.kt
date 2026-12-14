@@ -59,6 +59,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         }
                     }, modifier = Modifier.testTag("saveSettings"), enabled = !busy && validGlossary) { Text(tr("Save", "ذخیره")) }
                 }
+                PermissionSetup()
                 if (message.isNotBlank()) Text(message,color = MaterialTheme.colorScheme.error)
                 Text(tr("Language", "زبان"),style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

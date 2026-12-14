@@ -14,6 +14,7 @@
 - `.github/workflows/locked-pair.yml`
 - `.github/workflows/paired-android.yml`
 - `.github/workflows/pause-comparison.yml`
+- `.github/workflows/permissions.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/recheck3.yml`
@@ -86,6 +87,7 @@
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
 - `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
 - `android/app/src/main/java/ir/projectmanager/OfflineSpeech.kt`
+- `android/app/src/main/java/ir/projectmanager/PermissionSetup.kt`
 - `android/app/src/main/java/ir/projectmanager/Persian.kt`
 - `android/app/src/main/java/ir/projectmanager/ProjectVocabulary.kt`
 - `android/app/src/main/java/ir/projectmanager/QuickAdd.kt`
@@ -137,6 +139,7 @@
 - `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
+- `android/app/src/test/java/ir/projectmanager/PermissionSetupTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ReadinessStressTest.kt`
@@ -235,6 +238,7 @@
 - `scripts/locked_alarm.py`
 - `scripts/make_chimes.py`
 - `scripts/offline_emulator.sh`
+- `scripts/permission_setup.py`
 - `scripts/phone_profile.sh`
 - `scripts/pinned_pressure.py`
 - `scripts/pressure.py`

@@ -267,6 +267,8 @@ internal data class ReminderPermissions(
     val allowed: Boolean,
     val exact: Boolean,
     val blocked: List<android.app.NotificationChannel>,
+    val hasMic: Boolean,
+    val missing: List<String>,
 )
 
 @Composable
@@ -299,7 +301,12 @@ internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 
                 ctx.getSystemService(android.app.NotificationManager::class.java).notificationChannels
                     .filter { it.id in active && it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
             } else emptyList()
-            ReminderPermissions(allowed,ctx.exactAllowed(),blocked)
+            val hasMic = showChannels && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
+            fun granted(permission: String) = ctx.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val missing = runtimeAccess(android.os.Build.VERSION.SDK_INT,hasMic,
+                hasMic && granted(android.Manifest.permission.RECORD_AUDIO),
+                android.os.Build.VERSION.SDK_INT < 33 || granted(android.Manifest.permission.POST_NOTIFICATIONS))
+            ReminderPermissions(allowed,ctx.exactAllowed(),blocked,hasMic,missing)
         }
     }
     return permissions
@@ -311,26 +318,33 @@ fun ReminderAccess(showChannels: Boolean = false) {
     var revision by remember(ctx) { mutableIntStateOf(0) }
     val request = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { revision++; (ctx.applicationContext as ProjectManagerApp).requestAlertRefresh() }
-    val (allowed,exact,blocked) = reminderPermissions(showChannels,revision) ?: return
+    val access = reminderPermissions(showChannels,revision) ?: return
+    ReminderControls(access,showChannels) { request.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+}
+
+@Composable
+internal fun ReminderControls(access: ReminderPermissions, showChannels: Boolean = true, requestNotifications: (() -> Unit)?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val (allowed,exact,blocked) = access
     if (!allowed) {
         Text(tr("Notifications are off. Allow notifications to receive reminders.", "اعلان‌ها خاموش‌اند. برای دریافت یادآور اجازه دهید."))
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            TextButton({ request.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { Text(tr("Allow notifications", "اجازهٔ اعلان")) }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && requestNotifications != null) {
+            TextButton(requestNotifications) { Text(tr("Allow notifications", "اجازهٔ اعلان")) }
         }
-        TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text(tr("Notification settings", "تنظیمات اعلان")) }
+        TextButton({ ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) }) { Text(tr("Notification settings", "تنظیمات اعلان")) }
     } else if (showChannels) {
         Text(if (blocked.isEmpty()) tr("Notifications are on", "اعلان‌ها فعال‌اند") else tr("Tap a muted channel to enable it:", "کانال‌های خاموش را برای فعال‌سازی لمس کنید:"))
         for (channel in blocked) {
-            TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            TextButton({ ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)
-                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel.id)) } }) { Text(tr("${channel.name} • Off", "${channel.name} • خاموش")) }
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel.id)) }) { Text(tr("${channel.name} • Off", "${channel.name} • خاموش")) }
         }
         if (exact) Text(tr("Exact alarms are enabled", "زمان‌بندی دقیق فعال است"))
     }
     if (android.os.Build.VERSION.SDK_INT >= 31 && !exact) {
         Text(tr("Without exact alarm access, notifications may arrive late.", "بدون اجازهٔ آلارم دقیق، اعلان ممکن است دیرتر برسد."))
-        TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-            android.net.Uri.parse("package:${ctx.packageName}"))) } }) { Text(tr("Allow exact alarms", "اجازهٔ آلارم دقیق")) }
+        TextButton({ ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            android.net.Uri.parse("package:${ctx.packageName}"))) }) { Text(tr("Allow exact alarms", "اجازهٔ آلارم دقیق")) }
     }
 }
