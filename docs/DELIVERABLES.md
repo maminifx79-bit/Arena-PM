@@ -207,6 +207,7 @@
 - `scripts/install_matrix.sh`
 - `scripts/offline_emulator.sh`
 - `scripts/phone_profile.sh`
+- `scripts/pinned_pressure.py`
 - `scripts/pressure.py`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`

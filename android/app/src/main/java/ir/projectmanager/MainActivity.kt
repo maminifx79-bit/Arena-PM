@@ -154,10 +154,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
-        // Android 15 can race ScrollCaptureConnection.close against its
+        // Android 13 and 15 raced ScrollCaptureConnection.close against its
         // posted start callback during window changes. Exclude this subtree
-        // from long screenshots on 15 only; normal screenshots still work.
-        if (android.os.Build.VERSION.SDK_INT == 35) {
+        // from long screenshots on 12–15; normal screenshots still work.
+        if (android.os.Build.VERSION.SDK_INT in 31..35) {
             window.decorView.scrollCaptureHint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
                 android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
         }

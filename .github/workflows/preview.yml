@@ -1,4 +1,4 @@
-name: Project Manager Preview 6 · Cursor safety during rapid typing and mixed navigation, compatibility and endurance
+name: Project Manager Preview 6 · Scroll capture compatibility and independent task-pinned audits, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -264,8 +264,8 @@ jobs:
             if [ "${{ matrix.api }}" = 35 ]; then adb shell am wait-for-broadcast-idle; fi
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            python scripts/pressure.py ir.projectmanager.preview6 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
-      - name: Classify process failures separately from runner errors
+            python scripts/pinned_pressure.py ir.projectmanager.preview6 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+      - name: Classify pinned task failures separately from runner errors
         if: always()
         run: |
           cd "$RUNNER_TEMP"
