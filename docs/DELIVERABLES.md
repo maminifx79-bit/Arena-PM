@@ -6,6 +6,7 @@
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/endurance.yml`
+- `.github/workflows/extra-check.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -168,6 +169,7 @@
 - `scripts/gen_json_schema.py`
 - `scripts/install_matrix.sh`
 - `scripts/offline_emulator.sh`
+- `scripts/pressure.py`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`
 - `scripts/run_monkey.sh`
