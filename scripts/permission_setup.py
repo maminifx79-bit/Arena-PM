@@ -38,7 +38,7 @@ def test():
         if allow:
             assert shell('pm','clear',pkg) == 'Success'
         shell('am','start','-W','-n',pkg+'/.MainActivity')
-        for label in ['Set up reminders & voice','Request missing permissions']:
+        for label in ['Set up reminders and voice','Request missing permissions']:
             shell('input','tap',*find(label))
         for _ in range(2 if api >= 33 else 1):
             answer(allow)
@@ -53,5 +53,9 @@ def test():
 
 
 if __name__ == '__main__':
-    sys.excepthook = lambda typ, value, tb: print(f'::error::Permission setup: {typ.__name__}: {value}')
+    def report(typ, value, tb):
+        print(f"::error::Permission setup: {typ.__name__}: {value}")
+        tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/voice.xml"))
+        print("::notice::Screen: " + str([n.get("text") for n in tree.iter("node") if n.get("text")])[:900])
+    sys.excepthook = report
     test()

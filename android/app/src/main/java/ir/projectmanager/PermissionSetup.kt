@@ -68,7 +68,7 @@ internal fun PermissionSetup(firstRun: Boolean = false) {
     if (firstRun && !open && !ready) {
         Row(Modifier.fillMaxWidth(),verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Button({ open = true },Modifier.weight(1f).testTag("setupAccess")) {
-                Text(tr("Set up reminders & voice","راه‌اندازی یادآورها و گفتار"))
+                Text(tr("Set up reminders and voice","راه‌اندازی یادآورها و گفتار"))
             }
             TextButton({ finish() }) { Text(tr("Later","بعداً")) }
         }

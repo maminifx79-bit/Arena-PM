@@ -396,6 +396,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     }
                 }
             }
+            if (page == Page.TODAY && today == day) Box(Modifier.padding(horizontal = 16.dp)) { PermissionSetup(firstRun = true) }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
             if (page == Page.SEARCH) EditorOutline(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search,null) },
@@ -428,7 +429,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     } else {
                         if (page == Page.FUTURE && calendar) item { CalendarScreen(day,active,calendarMode,{ calendarMode = it }) { focusDay = it.toString() } }
                         if (project != null && project.description.isNotBlank()) item { Text(project.description,color = colors.onSurfaceVariant) }
-                        if (page == Page.TODAY && today == day) item(key = "device-access") { PermissionSetup(firstRun = true) }
                         val displayLate = page == Page.TODAY && today == day && late.isNotEmpty()
                         if (displayLate) {
                             item { Header(tr("Overdue", "عقب‌افتاده"),late.size,true) }
