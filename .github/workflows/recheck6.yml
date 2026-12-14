@@ -21,14 +21,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: b90832f182afc40003028562bb3f98acd08f1d06
+          ref: fa20135fd8c3cec119f4f0122da0d3ac9df49f37
       - uses: actions/download-artifact@v5
         with:
           name: Project-Manager
           path: delivery
-          run-id: 49286375537
+          run-id: 49287816661
           github-token: ${{ github.token }}
-      - run: echo 'dadfc4bd72de54fa914c05e842dbb43f73a923c6fe2ce3a63f6afef0bb57c9a1  delivery/Project-Manager.apk' | sha256sum -c -
+      - run: echo '4c269fb28227f8becc5b0ccc34764e625ef1305fcca65720df0207fd11da6d30  delivery/Project-Manager.apk' | sha256sum -c -
       - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and previous releases for compatibility tests
         env:
           GH_TOKEN: ${{ github.token }}
