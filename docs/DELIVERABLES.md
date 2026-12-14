@@ -7,6 +7,7 @@
 - `.github/workflows/audit-preview2.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/control.yml`
+- `.github/workflows/diagnose6.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/intent-android.yml`
 - `.github/workflows/paired-android.yml`
