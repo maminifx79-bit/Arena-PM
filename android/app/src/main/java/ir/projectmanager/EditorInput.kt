@@ -46,7 +46,7 @@ internal fun EditorInput(
             }
         }
     }
-    LaunchedEffect(value) {
+    SideEffect {
         if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
     }
     BasicTextField(state, modifier, readOnly = readOnly, inputTransformation = transform,
@@ -62,6 +62,7 @@ internal fun EditorOutline(
     singleLine: Boolean = false, minLines: Int = 1, maxLines: Int = Int.MAX_VALUE,
     limit: Int = Int.MAX_VALUE, onePhrase: Boolean = false, isError: Boolean = false,
     label: (@Composable () -> Unit)? = null, placeholder: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null,
     shape: Shape = OutlinedTextFieldDefaults.shape
 ) {
@@ -73,7 +74,7 @@ internal fun EditorOutline(
         textStyle = LocalTextStyle.current.copy(color = colors.onSurface),
         cursorBrush = SolidColor(if (isError) colors.error else colors.primary), interactions = interactions) { inner ->
         OutlinedTextFieldDefaults.DecorationBox(value,inner,true,singleLine,VisualTransformation.None,interactions,
-            isError = isError,label = label,placeholder = placeholder,leadingIcon = leadingIcon,trailingIcon = trailingIcon,
+            isError = isError,label = label,supportingText = supportingText,placeholder = placeholder,leadingIcon = leadingIcon,trailingIcon = trailingIcon,
             container = { OutlinedTextFieldDefaults.Container(true,isError,interactions,shape = shape) })
     }
 }
