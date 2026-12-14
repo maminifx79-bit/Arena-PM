@@ -34,6 +34,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/CommunicationUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/DashboardMenuTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/DayPartReminderTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ForegroundLaunchTest.kt`
@@ -228,6 +229,7 @@
 - `scripts/gen_json_schema.py`
 - `scripts/input_trace.py`
 - `scripts/install_matrix.sh`
+- `scripts/locked_alarm.py`
 - `scripts/make_chimes.py`
 - `scripts/offline_emulator.sh`
 - `scripts/phone_profile.sh`

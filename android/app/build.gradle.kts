@@ -69,8 +69,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".preview6"
-            versionNameSuffix = "-preview.6"
+            applicationIdSuffix = ".preview7"
+            versionNameSuffix = "-preview.7"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
@@ -87,7 +87,7 @@ android {
     }
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("preview")) { variant ->
-    variant.outputs.forEach { it.versionCode.set(10005) }
+    variant.outputs.forEach { it.versionCode.set(10006) }
 }
 kotlin { jvmToolchain(17) }
 dependencies {

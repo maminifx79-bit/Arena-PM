@@ -1,0 +1,83 @@
+"""Cold-wake integration test on an offline emulator, without force-stopping the package."""
+from datetime import datetime
+import os
+import re
+import sys
+import time
+from zoneinfo import ZoneInfo
+from smoke_voice import adb, find
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def locked():
+    power = shell('dumpsys', 'power')
+    window = shell('dumpsys', 'window', 'policy')
+    return bool(re.search(r'mWakefulness=(Asleep|Dozing)', power) and
+                re.search(r'(showing|mShowingLockscreen|isKeyguardShowing|mKeyguardShowing)=true', window))
+
+
+def test():
+    pkg = os.environ['PM_TEST_PACKAGE']
+    assert pkg == 'ir.projectmanager.preview7' and shell('getprop','ro.kernel.qemu') == '1'
+    assert shell('settings','get','global','airplane_mode_on') == '1'
+    api = int(shell('getprop','ro.build.version.sdk'))
+    if api >= 33:
+        shell('pm','grant',pkg,'android.permission.POST_NOTIFICATIONS')
+    if api >= 31:
+        shell('appops','set',pkg,'SCHEDULE_EXACT_ALARM','allow')
+    shell('locksettings','set-disabled','false')
+    shell('am','start','-W','-n',pkg+'/ir.projectmanager.MainActivity')
+    shell('input','tap',*find('New task'))
+    find('What needs doing?')
+    due = (int(shell('date','+%s'))//60 + 2) * 60
+    hour = datetime.fromtimestamp(due,ZoneInfo('Asia/Tehran')).strftime('%H:%M')
+    shell('input','text',hour+'%spmalarmcheck')
+    find('Reminder at due time')
+    find(hour)
+    shell('input','tap',*find('Add task'))
+    find('New task')
+    time.sleep(2)
+    if 'ir.projectmanager.DUE' not in shell('dumpsys','alarm'):
+        raise RuntimeError('Alarm not registered after saving')
+    shell('input','keyevent','KEYCODE_HOME')
+    time.sleep(4)
+    shell('am','kill',pkg)
+    time.sleep(2)
+    if shell('pidof '+pkg+' || true'):
+        raise RuntimeError('Preview still running before alarm')
+    shell('input','keyevent','KEYCODE_SLEEP')
+    time.sleep(3)
+    if not locked():
+        raise RuntimeError('Keyguard not showing with display asleep')
+    shell('dumpsys','battery','unplug')
+    try:
+        shell('dumpsys','deviceidle','force-idle')
+        if 'mState=IDLE' not in shell('dumpsys','deviceidle'):
+            raise RuntimeError('Could not enter idle mode')
+        print('::notice::Scheduled from UI; process absent, screen asleep, keyguard showing and Doze forced',flush=True)
+        remaining = due - int(shell('date','+%s'))
+        if not 8 <= remaining <= 125:
+            raise RuntimeError('Invalid cold wake test interval')
+        time.sleep(remaining - 3)
+        for _ in range(22):
+            records = shell('dumpsys','notification','--noredact').split('Historical notifications')[0]
+            stamp = int(shell('date','+%s'))
+            if 'pmalarmcheck' in records and re.search(r'NotificationRecord\(.*?pkg='+re.escape(pkg)+r'\s',records):
+                if not locked() or not due <= stamp <= due+10:
+                    raise RuntimeError(f'Unexpected delivery delta {stamp-due}s or keyguard not showing')
+                print(f'::notice::API {api}: cold reminder visible to NotificationManager under lock in Doze, observed {stamp-due}s after due')
+                return
+            time.sleep(.65)
+        raise RuntimeError('No matching posted notification')
+    finally:
+        shell('dumpsys','deviceidle','unforce')
+        shell('dumpsys','battery','reset')
+        shell('input','keyevent','KEYCODE_WAKEUP')
+
+
+if __name__ == '__main__':
+    sys.excepthook = lambda typ,value,tb: print(f'::error::Cold alarm: {typ.__name__}: {str(value)[:300]}')
+    test()
