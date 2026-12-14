@@ -1,4 +1,4 @@
-name: Project Manager Preview 7 · Packaged tones, rescheduling and cold Doze delivery, compatibility and endurance
+name: Project Manager Preview 8 · Device-aware permissions, simultaneous reminders and cold Doze delivery, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
 env:
-  PM_TEST_PACKAGE: ir.projectmanager.preview7
+  PM_TEST_PACKAGE: ir.projectmanager.preview8
 permissions:
   contents: read
 jobs:
@@ -67,7 +67,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
-          grep -Fq "package: name='ir.projectmanager.preview7' versionCode='10006' versionName='1.0.0-preview.7'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='ir.projectmanager.preview8' versionCode='10007' versionName='1.0.0-preview.8'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -101,7 +101,42 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        api: [30, 33, 34, 35, 36]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api >= 35 && 'google_apis' || 'default' }}
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 || matrix.api == 35 }}
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            scripts/phone_profile.sh
+            adb install delivery/Project-Manager.apk
+            PM_TWO_ALERTS=1 python scripts/locked_alarm.py
+  signed-access:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 33, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -128,9 +163,11 @@ jobs:
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
-            scripts/phone_profile.sh
             adb install delivery/Project-Manager.apk
-            python scripts/locked_alarm.py
+            if [ "${{ matrix.api }}" = 28 ]; then scripts/editor_probe.sh; fi
+            python scripts/permission_setup.py
+            adb shell pm clear ir.projectmanager.preview8
+            python scripts/editor_pressure.py
   offline-check:
     needs: build
     strategy:
@@ -233,9 +270,9 @@ jobs:
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview7 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
-            adb uninstall ir.projectmanager.preview7
-            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview7
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview8 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
+            adb uninstall ir.projectmanager.preview8
+            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview8
       - name: Identify failing process
         if: always()
         run: |
@@ -301,7 +338,7 @@ jobs:
             if [ "${{ matrix.api }}" = 35 ]; then adb shell am wait-for-broadcast-idle; fi
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            python scripts/pinned_pressure.py ir.projectmanager.preview7 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            python scripts/pinned_pressure.py ir.projectmanager.preview8 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify pinned task failures separately from runner errors
         if: always()
         run: |

@@ -19,7 +19,7 @@ def foreground_task(dump, package):
 
 
 def pinned(args):
-    if args[0] not in ('ir.projectmanager.preview6','ir.projectmanager.preview7') or adb('shell', 'getprop', 'ro.kernel.qemu').strip() != '1':
+    if args[0] not in ('ir.projectmanager.preview6','ir.projectmanager.preview7','ir.projectmanager.preview8') or adb('shell', 'getprop', 'ro.kernel.qemu').strip() != '1':
         raise RuntimeError('Requires a disposable preview emulator')
     task = foreground_task(adb('shell', 'dumpsys', 'activity', 'activities'), args[0])
     try:

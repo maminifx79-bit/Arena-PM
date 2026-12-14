@@ -32,12 +32,12 @@ def answer(allow):
 
 def test():
     pkg = os.environ['PM_TEST_PACKAGE']
-    assert pkg == 'ir.projectmanager' and shell('getprop','ro.kernel.qemu') == '1'
+    assert pkg in ('ir.projectmanager','ir.projectmanager.preview8') and shell('getprop','ro.kernel.qemu') == '1'
     api = int(shell('getprop','ro.build.version.sdk'))
     for allow in [False,True]:
         if allow:
             assert shell('pm','clear',pkg) == 'Success'
-        shell('am','start','-W','-n',pkg+'/.MainActivity')
+        shell('am','start','-W','-n',pkg+'/ir.projectmanager.MainActivity')
         for label in ['Set up reminders and voice','Request missing permissions']:
             shell('input','tap',*find(label))
         for _ in range(2 if api >= 33 else 1):

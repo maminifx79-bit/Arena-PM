@@ -48,6 +48,8 @@ public class Probe extends android.app.Instrumentation {
 JAVA
 if [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager ]]; then
     sed -i "s/ir\\.projectmanager\\.preview6/ir.projectmanager/g" Probe.java
+elif [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager.preview8 ]]; then
+    sed -i 's/preview6/preview8/g' Probe.java
 fi
 javac --release 11 -classpath "$platform" -d . Probe.java
 "$tools/d8" --min-api 28 --lib "$platform" qa/pmprobe/Probe.class

@@ -21,7 +21,7 @@ def locked():
 
 def test():
     pkg = os.environ['PM_TEST_PACKAGE']
-    assert pkg == 'ir.projectmanager.preview7' and shell('getprop','ro.kernel.qemu') == '1'
+    assert pkg in ('ir.projectmanager.preview7','ir.projectmanager.preview8') and shell('getprop','ro.kernel.qemu') == '1'
     assert shell('settings','get','global','airplane_mode_on') == '1'
     api = int(shell('getprop','ro.build.version.sdk'))
     if api >= 33:
