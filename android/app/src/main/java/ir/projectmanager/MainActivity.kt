@@ -65,19 +65,6 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
-            // Android R chooses the source of the first pending batch per
-            // window. Relative and pointer moves can share that queue. Apply
-            // to the actual roots, including a popup taking activity focus.
-            val motion = InputDevice.SOURCE_CLASS_POINTER or InputDevice.SOURCE_CLASS_TRACKBALL
-            for (root in android.view.inspector.WindowInspector.getGlobalWindowViews()) {
-                if (root.isAttachedToWindow) root.requestUnbufferedDispatch(motion)
-            }
-        }
-    }
-
     // Android 11's trackball fallback can enqueue a burst of accelerated
     // synthetic key events. Give each movement one local navigation step
     // instead. Views still get first refusal, and clicks use platform handling.
