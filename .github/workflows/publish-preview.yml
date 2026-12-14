@@ -1,4 +1,4 @@
-name: Publish verified Avaye Kar RC7
+name: Publish verified Avaye Kar voice batches
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: ba0bf9935e455f35531f8e46bdb5273e4bcda2ce
-      APK_SHA: f8ed1f6b7d6f58f2fa69b353732c6cc3105beb50e7b4a3f6246c665e6e207175
-      TAG: rc-7
+      BUILD_SHA: afa11c3eb086b1fa427a919063d58fb15b6d7187
+      APK_SHA: b6ae74516e46384a71c1778c57fd7217438e0b18ced7c2eba529e75ac845860f
+      TAG: voice-batch
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49157158074
+          run-id: 49206228342
           name: Avaye-Kar
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -34,8 +34,8 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line $LINENO"' ERR
           cd "$RUNNER_TEMP/preview"
-          apk=Avaye-Kar-RC7.apk
-          bundle=Avaye-Kar-RC7.zip
+          apk=Avaye-Kar.apk
+          bundle=Avaye-Kar.zip
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           verify() {
             printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -
@@ -43,7 +43,7 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49157158074" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49206228342" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
