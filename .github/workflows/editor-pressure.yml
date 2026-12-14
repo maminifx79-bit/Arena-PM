@@ -46,4 +46,5 @@ jobs:
           script: |
             scripts/offline_emulator.sh
             adb install delivery/Project-Manager.apk
+            if [ "${{ matrix.api }}" = 28 ]; then scripts/editor_probe.sh; fi
             python scripts/editor_pressure.py

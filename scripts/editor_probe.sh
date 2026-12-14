@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# API 28's uiautomator dump can wait forever for a blinking editor to idle.
+# Read the current accessibility tree directly from a separate test-only APK.
+set -euo pipefail
+[[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
+cd "$RUNNER_TEMP"
+tools=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1 | xargs dirname)
+platform=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+cat > AndroidManifest.xml <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="qa.pmprobe">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+  <application android:debuggable="true"/>
+  <instrumentation android:name=".Probe" android:targetPackage="qa.pmprobe" />
+</manifest>
+XML
+cat > Probe.java <<'JAVA'
+package qa.pmprobe;
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
+public class Probe extends android.app.Instrumentation {
+    private boolean exact;
+    public void onCreate(Bundle args) {
+        super.onCreate(args);
+        exact = "yes".equals(args.getString("exact"));
+        start();
+    }
+    private boolean found(AccessibilityNodeInfo n) {
+        if (n == null) return false;
+        if ("ir.projectmanager.preview6".contentEquals(String.valueOf(n.getPackageName()))
+                && n.isEditable() && n.isFocused() && (!exact || "pm6789".equals(String.valueOf(n.getText())))) return true;
+        for (int i=0; i<n.getChildCount(); i++) if (found(n.getChild(i))) return true;
+        return false;
+    }
+    public void onStart() {
+        android.app.UiAutomation ui = getUiAutomation();
+        for (int i=0; i<60; i++) {
+            if (found(ui.getRootInActiveWindow())) { finish(-1,new Bundle()); return; }
+            android.os.SystemClock.sleep(150);
+        }
+        finish(0,new Bundle());
+    }
+}
+JAVA
+javac --release 11 -classpath "$platform" -d . Probe.java
+"$tools/d8" --min-api 28 --lib "$platform" qa/pmprobe/Probe.class
+"$tools/aapt" package -M AndroidManifest.xml -I "$platform" -F probe.apk
+zip -q probe.apk classes.dex
+keytool -genkeypair -keystore probe.jks -storepass android -keypass android -alias qa -keyalg RSA -dname CN=Test
+"$tools/apksigner" sign --ks probe.jks --ks-pass pass:android probe.apk
+adb install probe.apk

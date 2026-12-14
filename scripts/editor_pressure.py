@@ -5,7 +5,15 @@ import xml.etree.ElementTree as ET
 from smoke_voice import adb, find
 
 
+def probe(exact):
+    result = adb('shell','am','instrument','-w','-e','exact',exact,'qa.pmprobe/.Probe')
+    if 'INSTRUMENTATION_CODE: -1' not in result:
+        raise RuntimeError('Editor text or focus probe failed: ' + result[-150:])
+
+
 def check_editor(package, expected):
+    if adb('shell','getprop','ro.build.version.sdk') == '28':
+        return probe('yes')
     find(expected)
     nodes = ET.fromstring(adb('exec-out', 'cat', '/sdcard/voice.xml'))
     if not any(n.get('package') == package and n.get('class') == 'android.widget.EditText'
@@ -21,7 +29,10 @@ def run():
     launch = ['shell','am','start','-W','-n',package + '/ir.projectmanager.MainActivity']
     adb(*launch)
     adb('shell','input','tap',*find('New task'))
-    find('What needs doing?')
+    if adb('shell','getprop','ro.build.version.sdk') == '28':
+        probe('no')
+    else:
+        find('What needs doing?')
     marker = 'pm6789'
     adb('shell','input','text',marker)
     check_editor(package,marker)

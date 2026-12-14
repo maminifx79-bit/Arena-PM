@@ -203,6 +203,7 @@
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
 - `scripts/editor_pressure.py`
+- `scripts/editor_probe.sh`
 - `scripts/files_install.py`
 - `scripts/gen_json_schema.py`
 - `scripts/input_trace.py`
