@@ -108,7 +108,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 receive(words)
             }
             try {
-                PersianModel.session(ctx.applicationContext) { decoder ->
+                PersianModel.session(ctx.applicationContext,notes) { decoder ->
                     if (stop.get()) return@session
                     var frames = 0
                     var lastText = 0

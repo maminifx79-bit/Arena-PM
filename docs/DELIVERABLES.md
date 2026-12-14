@@ -9,6 +9,7 @@
 - `.github/workflows/compare4.yml`
 - `.github/workflows/control.yml`
 - `.github/workflows/endurance.yml`
+- `.github/workflows/paired-android.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/recheck3.yml`
@@ -178,6 +179,7 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
+- `qa/PairedSpeech.kt`
 - `scripts/android_control.sh`
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`

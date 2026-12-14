@@ -1,0 +1,59 @@
+name: Paired Persian speech on Android
+on:
+  workflow_call:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/paired-android.yml','qa/PairedSpeech.kt']
+permissions:
+  contents: read
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {voice: amir, sha: b79dbf0b6b9629a36fd541bfda83817ec12e2697557d87b918638445971eac46}
+          - {voice: gyro, sha: 99bd3b912261c1a87a3f7930555622b36174b3e459e6bc153ba5fc743b931d9d}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Generate held-out speaker PCM in test assets only
+        run: |
+          cp qa/PairedSpeech.kt android/app/src/androidTest/java/ir/projectmanager/
+          cd "$RUNNER_TEMP"
+          file=vits-piper-fa_IR-${{ matrix.voice }}-medium-int8.tar.bz2
+          curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$file" -o "$file"
+          echo '${{ matrix.sha }}  '"$file" | sha256sum -c -
+          tar -xjf "$file"
+          pip install piper-phonemize==1.1.0 sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
+          python "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" "$GITHUB_WORKSPACE/android/app/src/androidTest/assets/paired"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+        working-directory: android
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install android/app/build/outputs/apk/debug/app-debug.apk
+            adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class ir.projectmanager.PairedSpeech ir.projectmanager.test/androidx.test.runner.AndroidJUnitRunner > /tmp/bench.txt
+            adb logcat -d -s PMpair:I | grep SUMMARY | sed 's/^/::notice::/'
+            head -c 700 /tmp/bench.txt | sed 's/^/::notice::/'
+            grep -q 'OK (1 test)' /tmp/bench.txt

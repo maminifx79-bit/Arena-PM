@@ -52,7 +52,7 @@ internal object PersianModel {
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var idle: Job? = null
     private var loaded: Model? = null
-    suspend fun session(context: Context, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun session(context: Context, notes: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             try {
@@ -62,7 +62,7 @@ internal object PersianModel {
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
                     recognizer.setEndpointerDelays(10f,0.85f,15f)
-                    block(PersianDecoder(recognizer,model))
+                    block(PersianDecoder(recognizer,model,notes))
                 }
             } finally {
                 idle = cleanup.launch {
@@ -99,7 +99,12 @@ internal data class Transcript(val words: String, val uncertain: Boolean, val al
 /** A second search only for uncertain, short utterances. Replay the same PCM
  * in memory against the shared model. Lattice likelihoods are not posteriors:
  * retain the primary word confidence, never auto-file a speculative repair. */
-internal class PersianDecoder(private val engine: Recognizer,private val model: Model) {
+internal class PersianDecoder(private val engine: Recognizer,private val model: Model,private val notes: Boolean) {
+    init {
+        // Short commands often start in the very first audio frame. Supply
+        // quiet context at the edge, not between actual words of a sentence.
+        if (!notes) engine.acceptWaveForm(ShortArray(3200),3200)
+    }
     private val buffer = ShortArray(16000*15)
     private var length = 0
     private var overflow = false
@@ -112,7 +117,10 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
         return if (engine.acceptWaveForm(samples,samples.size)) resolve(engine.result) else null
     }
     fun partial(): String = JSONObject(engine.partialResult).optString("partial")
-    fun finish(): Transcript = resolve(engine.finalResult)
+    fun finish(): Transcript {
+        if (!notes && length > 0) engine.acceptWaveForm(ShortArray(9600),9600)
+        return resolve(engine.finalResult)
+    }
 
     private fun resolve(json: String): Transcript {
         val primary = Transcript.parse(json)
@@ -121,7 +129,9 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                 (!primary.uncertain && !primary.confusableClock() && "پروژه" !in primary.words)) return primary
             val other = Recognizer(model,16000f).use { second ->
                 second.setMaxAlternatives(5)
+                if (notes) second.acceptWaveForm(ShortArray(3200),3200)
                 second.acceptWaveForm(buffer,length)
+                if (notes) second.acceptWaveForm(ShortArray(9600),9600)
                 val list = JSONObject(second.finalResult).optJSONArray("alternatives") ?: return primary
                 (0 until list.length()).map { i ->
                     list.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')

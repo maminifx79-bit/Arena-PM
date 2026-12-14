@@ -50,6 +50,42 @@ def norm(s):
     return ''.join(c for c in s.translate(str.maketrans('يك','یک')) if c.isalnum())
 
 
+def synthesize(text,voice,noisy,rng):
+    config = so.GenerationConfig()
+    config.speed = 1.12 if noisy else 1.
+    config.phoneme_codepoints = [[ord(c) for c in sent] for sent in phonemize_espeak(text,"fa")]
+    audio = voice.generate("",config)
+    x = np.array(audio.samples)
+    assert len(x) > 5000
+    x = np.interp(np.arange(0,len(x),audio.sample_rate/16000),np.arange(len(x)),x)
+    if noisy:
+        x += rng.normal(0,np.std(x)*0.1,len(x))
+    pcm = (np.clip(x,-1,1)*32767).astype('<i2')
+    return pcm
+
+
+def voices():
+    for speaker in sorted(Path().glob('vits-*/')):
+        voice = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(vits=so.OfflineTtsVitsModelConfig(
+            model=str(next(speaker.glob('*.onnx'))), tokens=str(speaker/'tokens.txt'),data_dir=str(speaker/'espeak-ng-data')),num_threads=2)))
+        yield speaker,voice
+
+
+import sys
+if len(sys.argv) == 2:
+    dest = Path(sys.argv[1])
+    dest.mkdir(parents=True,exist_ok=True)
+    rng = np.random.default_rng(52)
+    with (dest/'index.tsv').open('w') as index:
+        for speaker,voice in voices():
+            for kind,texts in sentences.items():
+                for noisy in (False,True):
+                    for i,text in enumerate(texts):
+                        file = f'{kind}-{int(noisy)}-{i}.pcm'
+                        synthesize(text,voice,noisy,rng).tofile(dest/file)
+                        print(file,kind,'noise' if noisy else 'clean',text,sep='\t',file=index)
+    sys.exit(0)
+
 vosk.SetLogLevel(-1)
 folder = next(Path().glob('vosk-model*'))
 base = vosk.Model(str(folder))
@@ -86,23 +122,12 @@ def decode(name, samples):
 
 
 rng = np.random.default_rng(45)
-for speaker in sorted(Path().glob('vits-*/')):
-    voice = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(vits=so.OfflineTtsVitsModelConfig(
-        model=str(next(speaker.glob('*.onnx'))), tokens=str(speaker/'tokens.txt'),data_dir=str(speaker/'espeak-ng-data')),num_threads=2)))
+for speaker,voice in voices():
     for kind, texts in sentences.items():
         for noisy in (False,True):
             results = {n:[0,0,0.] for n in ['v3','pad','wide',*models]}
             for idx, text in enumerate(texts):
-                config = so.GenerationConfig()
-                config.speed = 1.12 if noisy else 1.
-                config.phoneme_codepoints = [[ord(c) for c in sent] for sent in phonemize_espeak(text,"fa")]
-                audio = voice.generate("",config)
-                x = np.array(audio.samples)
-                assert len(x) > 5000
-                x = np.interp(np.arange(0,len(x),audio.sample_rate/16000),np.arange(len(x)),x)
-                if noisy:
-                    x += rng.normal(0,np.std(x)*0.1,len(x))
-                pcm = (np.clip(x,-1,1)*32767).astype('<i2')
+                pcm = synthesize(text,voice,noisy,rng)
                 row = [text]
                 for name, stats in results.items():
                     start = time.monotonic()
