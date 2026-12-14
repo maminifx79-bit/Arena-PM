@@ -53,7 +53,18 @@ def main():
     assert shell('settings','get','global','airplane_mode_on') == '1'
     shell('pm','grant',package,'android.permission.POST_NOTIFICATIONS')
     # Establish a non-muted phone as the baseline (test emulator only).
-    shell('cmd','media_session','volume','--stream','5','--set','5')
+    # AOSP API 33 first boot may still have mDisableNotificationEffects=true
+    # even when device_provisioned=1. Perform a real lock/unlock cycle before
+    # testing both modes, just as on a phone past setup. Never do this in-app.
+    shell('locksettings','set-disabled','false')
+    shell('input','keyevent','KEYCODE_SLEEP')
+    time.sleep(3)
+    shell('input','keyevent','KEYCODE_WAKEUP')
+    time.sleep(1)
+    shell('wm','dismiss-keyguard')
+    time.sleep(2)
+    assert 'mDisableNotificationEffects=true' not in shell('dumpsys','notification'), 'OS globally suppresses all effects'
+    print('::notice::Normal emulator alert policy verified after lock/unlock')
     for silent in (True,False):
         settings()
         button = locate('Notification sound',switch=True)
