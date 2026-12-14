@@ -38,6 +38,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
+          disk-size: 4096M
           arch: x86_64
           disable-animations: true
           script: |
