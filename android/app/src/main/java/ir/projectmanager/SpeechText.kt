@@ -34,7 +34,7 @@ object SpeechText {
     // End-of-speech boundaries are not list separators. Only stitch where
     // either side supplies an unfinished grammatical unit, not two commands.
     private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|با|به|از|راجع به|در مورد|تماس|زنگ|رو|را|و|که|باید|لطفا|می خوام|قرار شد)$")
-    private val continuation = Regex("^(?:بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|نه ببخشید|نه منظورم)(?: |$)")
+    private val continuation = Regex("^(?:بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|ظهر|بعدازظهر|بعد از ظهر|غروب|نه ببخشید|نه منظورم)(?: |$)")
     private val separate = Regex("^(?:(?:برای|توی|در|از) )?(?:پروژه|سکشن|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
     private val completed = Regex("(?:کنم|بدم|بزنم|بگیرم|بخرم|بفرستم|برم|دارم|بنویسم|بپردازم|بنداز)$")
     private val pauseDate = Regex("(?:^| )$date$")

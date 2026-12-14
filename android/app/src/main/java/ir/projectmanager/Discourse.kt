@@ -24,7 +24,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     }
 
     // Explicit project markers only. Keep a multiword name up to a spoken task boundary.
-    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|جارو|ظرف|لباس|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
+    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|بعدازظهر|ظهر|شب|غروب|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|جارو|ظرف|لباس|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
     private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی","ما","اون","این")
     private fun candidate(rest: String): String? {
         val words = rest.split(' ')
@@ -42,7 +42,12 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     // Handle destinations spoken after the task when the clause ends with a known name.
     fun prepare(input: String): String {
         Regex("[A-Za-z][A-Za-z0-9]*").findAll(input).forEach { spelling.putIfAbsent(Persian.key(it.value),it.value) }
-        val normalized = input.replace(Regex("پروژه (?:جدید |جدیدی )?(?:به اسم|به نام) +"),"پروژه ")
+        // Treat list/folder as a destination only if a known name follows it.
+        val routed = input.replace(Regex("(?<!\\S)(?:داخل|توی|تو|در|برای) (?:لیست|فهرست|پوشه) +")) { m ->
+            val tail = input.substring(m.range.last+1,minOf(input.length,m.range.last+151)).substringBefore('،').substringBefore('\n')
+            if (prefix(Persian.normalize(tail),projectNames.keys) != null) "پروژه " else m.value
+        }
+        val normalized = routed.replace(Regex("پروژه (?:جدید |جدیدی )?(?:به اسم|به نام) +"),"پروژه ")
             .replace(Regex("(?:یه |یک )?(?:تسک|کار) (?:به اسم|به نام|با عنوان) +"),"تسک ")
             .replace(Regex("(?:یه |یک )تسک +"),"تسک ")
             .replace(Regex("(پروژه(?:ٔ|‌ی)? +|#)«([^»]+)» *"),"$1$2؛")

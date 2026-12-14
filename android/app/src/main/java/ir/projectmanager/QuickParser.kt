@@ -24,6 +24,7 @@ data class Suggestion(
     val newProject: String? = null,
     val namedProject: Boolean = false,
     val extraReminders: List<Int> = emptyList(),
+    val defaultedTime: Boolean = false,
 ) {
     // Quick-add rules use the chosen due day, not the recording day.
     fun repeatFor(day: LocalDate?): String? = when {
@@ -48,7 +49,7 @@ object QuickParser {
     private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
-    internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,SpokenAlert.remind,SpokenAlert.offset)
+    internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
     private val weekday = Regex(weekdays)
     private val corrections = setOf("نه","نه ببخشید","نه منظورم","نه اشتباه گفتم")
 
@@ -121,12 +122,13 @@ object QuickParser {
 
     // A pause from the recognizer after a date or time is not a task boundary.
     private val scheduleOnly = Regex("(?:$relative )?${SpokenClock.expression}")
-    private fun schedule(value: String) = datePattern.matches(value) ||
+    private val partOnly = Regex("(?:$relative )?${DayParts.phrase}")
+    private fun schedule(value: String) = datePattern.matches(value) || partOnly.matches(value) ||
         (scheduleOnly.matches(value) && (value.contains("ساعت ") || value.contains(":")))
 
     private fun split(input: String): List<String> {
         val parts = mutableListOf<String>()
-        val prepared = input.replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
+        val prepared = input.replace(Regex("بعد[ ‌]*از[ ‌]*ظهر"),"بعدازظهر").replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
             .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |قسمت |/[^0-9]))"),"؛$1")
             .replace(Regex("(?<!\\S)(?:و )?(?:کار|تسک) (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )"),"؛")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
@@ -209,7 +211,7 @@ object QuickParser {
 
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
-              compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null): List<Suggestion> {
+              compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null, schedulePrefs: Map<String,String>? = null): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
         val transcript = (if (voice) SpeechText.taskBatch(input,discourse.destinationKeys) else input).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
@@ -252,7 +254,6 @@ object QuickParser {
             val leads = offset.findAll(text).map { SpokenAlert.minutes(it) }.distinct().toMutableList()
             text = text.replace(offset," ")
             if ((leads.isEmpty() && remind.containsMatchIn(text)) || SpokenAlert.atDue.containsMatchIn(text)) leads.add(0)
-            val minutes = leads.firstOrNull()
             text = text.replace(remind," ").replace(Regex("\\s+")," ").trim()
                 .replace(Regex("(?: و)++$"),"")
             val pattern = repeatPattern.find(text)
@@ -272,6 +273,16 @@ object QuickParser {
             }
             var at: LocalTime? = null
             var ambiguous: Int? = null
+            // Normalize a leading period before a clock, including after a voice pause.
+            if (schedulePrefs != null) text = text.replace(Regex("(?<!\\S)(${DayParts.phrase}) +ساعت +(${SpokenClock.num}(?::[0-9]{1,2}| و (?:نیم|ربع|${SpokenClock.num} دقیقه))?)(?!\\S)")) { m ->
+                val period = when (DayParts.key(m.groupValues[1])) {
+                    "early", "morning" -> "صبح"
+                    "evening" -> "عصر"
+                    "night" -> "شب"
+                    else -> m.groupValues[1]
+                }
+                "ساعت ${m.groupValues[2]} $period"
+            }
             val clocks = clock.findAll(text).filter { m ->
                 val (_,_,digits,fraction,period) = m.destructured
                 m.groupValues[1].isNotBlank() || digits.isNotEmpty() || period.isNotEmpty() || fraction in listOf("نیم","ربع")
@@ -330,7 +341,37 @@ object QuickParser {
             val malformed = malformedTime.findAll(text).any { !clock.matches(it.value) }
             if (malformed) warnings += "ساعت را بررسی کنید"
             val checkDate = dated != null && day == null
-            seriesDay = day.takeIf { at != null }
+            var defaulted = false
+            var conflict = false
+            if (schedulePrefs != null && !checkDate && !checkTimer && !malformed && (match == null || at != null)) {
+                val current = now ?: LocalTime.MIDNIGHT
+                if (at == null) {
+                    val periods = DayParts.span.findAll(text).filter { m ->
+                        !text.substring(0,m.range.first).trimEnd().endsWith("از") &&
+                            !text.substring(m.range.last+1).trimStart().startsWith("تا ")
+                    }.toList()
+                    val bands = periods.map { DayParts.key(it.value) } + if (dated?.tonight == true) listOf("night") else emptyList()
+                    conflict = bands.distinct().size > 1
+                    if (conflict) warnings += "ساعت را بررسی کنید"
+                    val key = bands.firstOrNull() ?: "default"
+                    if (!conflict && (bands.isNotEmpty() || leads.isNotEmpty() || schedulePrefs["undated"] != "off" || day != null)) {
+                        val preferred = DayParts.clock(schedulePrefs,key)
+                        day = day ?: today
+                        if (day == today && dated == null && bands.isNotEmpty() && preferred <= current && SolarDate.supports(today.plusDays(1))) day = today.plusDays(1)
+                        at = DayParts.fallback(day,today,current,preferred)
+                        if (periods.isNotEmpty()) text = DayParts.span.replace(text," ")
+                        defaulted = true
+                    }
+                } else if (dated == null && timer == null && day == today && ambiguous == null && at <= current && SolarDate.supports(today.plusDays(1))) {
+                    day = today.plusDays(1)
+                }
+                if (at != null && day != null) {
+                    val offsets = DayParts.offsets(schedulePrefs,leads)
+                    leads.clear(); leads.addAll(offsets)
+                }
+            }
+            val minutes = leads.firstOrNull()
+            seriesDay = day.takeIf { at != null && (!defaulted || dated != null) }
             seriesOwner = scope
             val repeat = when {
                 freq == null -> null
@@ -349,7 +390,7 @@ object QuickParser {
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1))
+                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted)
         }
     }
 }

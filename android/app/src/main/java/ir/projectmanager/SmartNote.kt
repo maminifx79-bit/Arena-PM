@@ -3,7 +3,7 @@ package ir.projectmanager
 /** A reversible suggestion, never a replacement for the saved transcript.
  * Only the current dictation is passed here; the existing note is opaque. */
 internal object SmartNote {
-    private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا)(?: |$)")
+    private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه کسی|کدوم|کِی|از کجا|تا کی)(?: |$)")
     private val finish = Regex("(?:^| )(?:است|نیست|بود|شد|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|کردم|کردیم|کردند|گفتیم|گرفتیم|رسیدیم|رسید|باشه|باشد|کنیم|کنم|کنید|بفرستم|بفرستیم|بگیریم|بگیرم|بشه|میشه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم)$")
     private val restart = Regex("^(?:امروز|فردا|دیروز|سپس|قرار شد|در نهایت|از طرف دیگر|همچنین|موضوع بعدی|آیا|چرا|چطور|چه زمانی|کجا|چگونه)(?: |$)")
     private val ordered = Regex("(?<!\\S)مورد (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
@@ -121,12 +121,27 @@ internal object SmartNote {
         }
     }
 
+    private val percent = Regex("(?<!\\S)(${SpokenClock.num}|هفتاد|هشتاد|نود|صد|[۰-۹0-9]{1,3}) درصد(?= |$|[،؛.!؟])")
+    private val mobile = Regex("(?<!\\S)(شماره موبایل|شماره همراه|شماره تماس) ((?:صفر|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|[۰-۹0-9])(?: (?:صفر|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|[۰-۹0-9])){10})(?= |$|[،؛.!؟])")
+    private fun numericPhrases(line: String): String {
+        val contact = mobile.replace(line) { m ->
+            val phone = m.groupValues[2].split(' ').joinToString("") { value(Persian.normalize(it)).toString() }
+            val tail = line.drop(m.range.last+1).trimStart().substringBefore(' ')
+            if (phone.length == 11 && phone.startsWith("09") && value(Persian.normalize(tail)) == null)
+                m.groupValues[1]+" "+digits(phone) else m.value
+        }
+        return percent.replace(contact) { m ->
+            val amount = value(Persian.normalize(m.groupValues[1]))
+            if (amount != null && amount in 0..100 && !contact.take(m.range.first).endsWith(" و ")) digits(amount.toString())+"٪" else m.value
+        }
+    }
+
     fun suggest(text: String): String {
         if (text.isBlank()) return text
         val result = lists(text).lines().joinToString("\n") { line ->
             // Keep punctuation outside numeric expressions, without losing spacing.
             val spaced = line.replace(punctuation," ")
-            val formatted = money(times(spaced)).replace(Regex(" ([،؛؟!…:.)»])"),"$1")
+            val formatted = numericPhrases(money(times(spaced))).replace(Regex(" ([،؛؟!…:.)»])"),"$1")
             val chunks = formatted.split(questions)
             if (chunks.size == 1) mark(formatted) else formatted.dropLast(chunks.last().length)+mark(chunks.last())
         }
