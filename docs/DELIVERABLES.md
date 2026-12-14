@@ -164,6 +164,7 @@
 - `docs/PRD.md`
 - `docs/PREVIEW_2.md`
 - `docs/PREVIEW_2_AUDIT.md`
+- `docs/PREVIEW_3.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`

@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: de6add3b04e6b7d33c3757282ce1fedc608fa8b7
-      APK_SHA: ef7720f48411cc1faeb38123d00fef9bfc2d2cd14f7a49cd4c534fd16d06b413
-      TAG: project-manager-2
+      BUILD_SHA: 1d993adf9a6be6218aa26e041c48b858ee135876
+      APK_SHA: d63a7db8194c0607e5c0f42fd439726ba69930a20b769e19342c8500088611cf
+      TAG: project-manager-3
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49228871675
+          run-id: 49234748151
           name: Project-Manager
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -43,11 +43,10 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49228871613" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
-          test "$(gh api "repos/$GH_REPO/actions/runs/49228871675" --jq .head_sha)" = "$BUILD_SHA"
-          gh api "repos/$GH_REPO/actions/runs/49228871675/jobs?per_page=100" > jobs.json
-          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "signed-install (28)", "signed-install (33)", "signed-install (34)", "signed-install (36)"])' jobs.json
-          test "$(gh api "repos/$GH_REPO/actions/runs/49229965723" --jq '.head_sha + ":" + .conclusion')" = "1c35bbdb086c435ddc2efa8479d29d652070ee87:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49234748191" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49234748151" --jq .head_sha)" = "$BUILD_SHA"
+          gh api "repos/$GH_REPO/actions/runs/49234748151/jobs?per_page=100" > jobs.json
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "instrumented / instrumented (28)", "instrumented / instrumented (30)", "instrumented / instrumented (34)", "offline-check (30)", "offline-check (35)", "signed-install (28)", "signed-install (30)", "signed-install (33)", "signed-install (34)", "signed-install (35)", "signed-install (36)", "signed-audit (35, google_apis_ps16k, 3517, mixed)", "signed-audit (35, google_apis_ps16k, 3517, touch)"])' jobs.json
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
