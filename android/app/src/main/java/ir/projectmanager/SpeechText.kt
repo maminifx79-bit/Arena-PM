@@ -147,13 +147,14 @@ object NoteText {
         "نقطه ویرگول" to "؛", "ویرگول" to "،", "کاما" to "،", "دو نقطه" to ":",
         "سه نقطه" to "…", "پایان جمله" to ".", "علامت نقطه" to ".", "نقطه سر سطر" to ".\n", "گیومه باز" to "«", "گیومه بسته" to "»",
         "باز پرانتز" to "(", "بسته پرانتز" to ")", "پرانتز باز" to "(", "پرانتز بسته" to ")", "مورد بعدی" to "\n• ")
-    private val pattern = Regex("(?<!\\S)(?:${commands.keys.sortedByDescending(String::length).joinToString("|")})(?!\\S)")
+    private val longestFirst = commands.keys.sortedByDescending(String::length)
+    private val pattern = Regex("(?<!\\S)(?:${longestFirst.joinToString("|")})(?!\\S)")
     private const val closing = "،؟!.؛:…»)\n"
     // Join commands split at a recognition endpoint, but never change typed prose
     // or a previous session. Return the prefix to replace and the full raw phrase.
     fun bridge(previous: String, raw: String, dictatedFrom: Int): Pair<String,String> {
         if (dictatedFrom !in 0 until previous.length) return previous to raw
-        for (command in commands.keys) for (cut in command.indices.reversed()) {
+        for (command in longestFirst) for (cut in command.indices.reversed()) {
             if (command[cut] != ' ') continue
             val head = command.take(cut)
             val tail = command.drop(cut+1)
