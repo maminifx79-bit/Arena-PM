@@ -1,0 +1,66 @@
+name: Preview 9 only · experimental release with disclosed Android 11 ANR
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/publish-preview9.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  prerelease:
+    if: github.repository == 'maminifx79-bit/Arena-PM' && github.ref == 'refs/heads/arena/a8999d28-arena-pm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: 16f3c6817fe6b561d0b8ad2dc31646f54c5a0d31
+      APK_SHA: 3b64606b66d721a6aeafa7f3ab303ce953421c10d86763ab3b010b18018e9abd
+      TAG: project-manager-9
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: scripts/verify_repo_complete.sh
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49324704976
+          name: Project-Manager
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/preview
+      - name: Check the exact tested binary, publish, then download and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::Failed at line $LINENO"' ERR
+          cd "$RUNNER_TEMP/preview"
+          apk=Project-Manager.apk
+          bundle=Project-Manager.zip
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          verify() {
+            printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -
+            sha256sum -c SHA256SUMS.txt
+            "$signer" verify --print-certs "$apk"
+          }
+          verify
+          test "$(gh api "repos/$GH_REPO/actions/runs/49324705138" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49324704976" --jq '.head_sha + ":" + .conclusion + ":" + (.run_attempt|tostring)')" = "$BUILD_SHA:failure:10"
+          gh api "repos/$GH_REPO/actions/runs/49324704976/jobs?per_page=100" > jobs.json
+          # Scope the exception to exactly the reviewed failing job on these bytes.
+          jq -e '(.jobs | length == 25) and ([.jobs[] | select(.conclusion != "success") | [.id,.name,.conclusion]] == [[151811313880,"signed-audit (30, google_apis, 3029, mixed)","failure"]])' jobs.json
+          echo '::warning::Experimental Preview 9 only: known Android 11 mixed-input ANR (10/10 failures).'
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "locked-reminder (30)", "locked-reminder (33)", "locked-reminder (34)", "locked-reminder (35)", "locked-reminder (36)", "signed-access (28)", "signed-access (33)", "signed-access (34)", "instrumented / instrumented (28)", "instrumented / instrumented (30)", "instrumented / instrumented (34)", "offline-check (30)", "offline-check (35)", "signed-install (28)", "signed-install (30)", "signed-install (33)", "signed-install (34)", "signed-install (35)", "signed-install (36)", "signed-audit (30, default, 3029, mixed)", "signed-audit (30, default, 3029, touch)", "signed-audit (35, google_apis_ps16k, 3517, mixed)", "signed-audit (35, google_apis_ps16k, 3517, touch)"])' jobs.json
+          test "$(gh api "repos/$GH_REPO/actions/runs/49327249795" --jq '.head_sha + ":" + .conclusion')" = "c62c10ea5ba3d641063497fc5a37dd15e72388ec:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49331922710" --jq '.head_sha + ":" + .conclusion')" = "b99113a41d292d4550f039b2bb796f2b08f7db56:success"
+          zip -0 "$bundle" "$apk" SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
+          test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
+          gh release view "$TAG" --json body --jq .body | grep -F 'این مشکل هنوز رفع نشده است.'
+          gh release upload "$TAG" "$apk" "$bundle" SHA256SUMS.txt
+          gh release download "$TAG" --dir downloaded -p "$apk" -p "$bundle" -p SHA256SUMS.txt
+          cd downloaded
+          verify
+          unzip -t "$bundle"
+          unzip -p "$bundle" "$apk" | cmp - "$apk"
+          unzip -p "$bundle" SHA256SUMS.txt | cmp - SHA256SUMS.txt
+          echo "::notice::Downloaded APK and archived copy verified: $APK_SHA"
