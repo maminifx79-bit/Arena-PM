@@ -1,4 +1,4 @@
-name: Project Manager Preview 6 · Scroll capture compatibility and independent task-pinned audits, compatibility and endurance
+name: Project Manager Preview 6 · State-based text editors and speech review, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']

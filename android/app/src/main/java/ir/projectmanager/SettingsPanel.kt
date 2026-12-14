@@ -82,8 +82,8 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 }
                 Text(tr("Recheck uncertain phrases up to 8 seconds at two speeds in tasks and notes. Uses more battery and may delay transcription.",
                     "در کار و یادداشت، عبارت نامطمئن تا ۸ ثانیه با دو سرعت دیگر بررسی می‌شود. مصرف باتری و زمان پردازش بیشتر می‌شود."),style=MaterialTheme.typography.bodySmall)
-                OutlinedTextField(glossary,{ if (it.length <= 4000) glossary = it },
-                    Modifier.guardCursor().fillMaxWidth().testTag("speechDictionary"),minLines = 2,maxLines = 5,
+                EditorOutline(glossary,{ if (it.length <= 4000) glossary = it },
+                    Modifier.fillMaxWidth().testTag("speechDictionary"),limit = 4000,minLines = 2,maxLines = 5,
                     isError = !validGlossary, label = { Text(tr("Personal speech dictionary", "واژه‌نامهٔ شخصی گفتار")) },
                     placeholder = { Text("آوا ی کار = آوای کار") },
                     supportingText = { Text(if (validGlossary)

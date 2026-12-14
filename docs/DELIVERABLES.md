@@ -66,12 +66,12 @@
 - `android/app/src/main/java/ir/projectmanager/BackupPanel.kt`
 - `android/app/src/main/java/ir/projectmanager/CalendarScreen.kt`
 - `android/app/src/main/java/ir/projectmanager/Communication.kt`
-- `android/app/src/main/java/ir/projectmanager/CursorGuard.kt`
 - `android/app/src/main/java/ir/projectmanager/DailyWorker.kt`
 - `android/app/src/main/java/ir/projectmanager/Dates.kt`
 - `android/app/src/main/java/ir/projectmanager/Dictation.kt`
 - `android/app/src/main/java/ir/projectmanager/Discourse.kt`
 - `android/app/src/main/java/ir/projectmanager/DuplicateIndex.kt`
+- `android/app/src/main/java/ir/projectmanager/EditorInput.kt`
 - `android/app/src/main/java/ir/projectmanager/Editors.kt`
 - `android/app/src/main/java/ir/projectmanager/ForegroundRefresh.kt`
 - `android/app/src/main/java/ir/projectmanager/LocalCommand.kt`

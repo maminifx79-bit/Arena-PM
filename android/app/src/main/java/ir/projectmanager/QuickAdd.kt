@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -349,9 +348,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
-                Modifier.guardCursor().fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
-                readOnly = speech.listening || busy, maxLines = 4,
+            EditorInput(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
+                Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
+                limit = 9000, readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
                 cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                     Box(Modifier.heightIn(min = 52.dp)) {
@@ -596,8 +595,8 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> U
                     var draft by remember { mutableStateOf(item.text) }
                     AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            OutlinedTextField(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
-                                modifier=Modifier.guardCursor().fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
+                            EditorOutline(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
+                                modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),limit=maxOf(2000,item.text.length),onePhrase=true,minLines=2,maxLines=6)
                             val choices = remember(item) { item.wordChoices() }
                             if (draft == item.text && choices.isNotEmpty()) {
                                 Text(tr("Replace just one word", "فقط همین واژه را عوض کنید"),style=MaterialTheme.typography.labelLarge)

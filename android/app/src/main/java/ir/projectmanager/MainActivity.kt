@@ -388,7 +388,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 }
             }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
-            if (page == Page.SEARCH) OutlinedTextField(search,{ search = it },Modifier.guardCursor().fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
+            if (page == Page.SEARCH) EditorOutline(search,{ search = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search,null) },
                 trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Icon(Icons.Rounded.Close,tr("Clear search", "پاک کردن جست‌وجو")) } },
                 placeholder = { Text(tr("Title, description, project or section", "عنوان، توضیح، پروژه یا سکشن")) },shape = RoundedCornerShape(16.dp))
