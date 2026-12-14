@@ -34,7 +34,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
-      - name: Generate held-out speaker PCM in test assets only
+      - name: Reuse the checksum-pinned offline model from the published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download project-manager-5 --repo "$GITHUB_REPOSITORY" -p Project-Manager.apk -O baseline.apk
+          echo '7a21ec36aa0a6aa77fde95b748c8901a14d112fbb15dcc58fcdcfeff5981fd12  baseline.apk' | sha256sum -c -
+          unzip -p baseline.apk assets/fa.zip > fa.zip
+          echo "PM_FA_ZIP=$RUNNER_TEMP/fa.zip" >> "$GITHUB_ENV"
+      - name: Generate synthetic speaker PCM in test assets only
         run: |
           tests=android/app/src/androidTest/java/ir/projectmanager
           old=baseline/android/app/src/main/java/ir/projectmanager
@@ -53,7 +62,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain 2>&1 | tee "$RUNNER_TEMP/intent-build.log" || {
+            grep -E '^e: |^Execution failed' "$RUNNER_TEMP/intent-build.log" | head -8 | sed 's/^/::error::/'
+            exit 1
+          }
         working-directory: android
       - uses: reactivecircus/android-emulator-runner@v2
         with:
