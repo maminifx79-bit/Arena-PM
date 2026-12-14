@@ -253,27 +253,46 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
     }
 }
 
+internal data class ReminderPermissions(
+    val allowed: Boolean,
+    val exact: Boolean,
+    val blocked: List<android.app.NotificationChannel>,
+)
+
+// Binder queries may stall under load. Do not perform them in composition,
+// lazy-list measurement, or a synchronous lifecycle callback.
+@Composable
+internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 0): ReminderPermissions? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var resume by remember(ctx) { mutableIntStateOf(0) }
+    DisposableEffect(ctx) {
+        val lifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resume++
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val permissions by produceState<ReminderPermissions?>(null,ctx,showChannels,revision,resume) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val allowed = ctx.notificationsAllowed()
+            val blocked = if (showChannels && allowed) {
+                ctx.getSystemService(android.app.NotificationManager::class.java).notificationChannels
+                    .filter { it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
+            } else emptyList()
+            ReminderPermissions(allowed,ctx.exactAllowed(),blocked)
+        }
+    }
+    return permissions
+}
+
 @Composable
 fun ReminderAccess(showChannels: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var allowed by remember { mutableStateOf(ctx.notificationsAllowed()) }
-    var exact by remember { mutableStateOf(ctx.exactAllowed()) }
-    val manager = remember(ctx) { ctx.getSystemService(android.app.NotificationManager::class.java) }
-    var blocked by remember { mutableStateOf(emptyList<android.app.NotificationChannel>()) }
-    fun update() {
-        allowed = ctx.notificationsAllowed()
-        exact = ctx.exactAllowed()
-        blocked = manager.notificationChannels.filter { it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
-    }
-    DisposableEffect(ctx) {
-        val lifecycle = (ctx as? androidx.activity.ComponentActivity)?.lifecycle
-        val observer = androidx.lifecycle.LifecycleEventObserver { _,e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) update() }
-        lifecycle?.addObserver(observer)
-        update()
-        onDispose { lifecycle?.removeObserver(observer) }
-    }
+    var revision by remember(ctx) { mutableIntStateOf(0) }
     val request = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { update() }
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { revision++ }
+    val (allowed,exact,blocked) = reminderPermissions(showChannels,revision) ?: return
     if (!allowed) {
         Text(tr("Notifications are off. Allow notifications to receive reminders.", "اعلان‌ها خاموش‌اند. برای دریافت یادآور اجازه دهید."))
         if (android.os.Build.VERSION.SDK_INT >= 33) {

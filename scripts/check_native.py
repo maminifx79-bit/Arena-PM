@@ -28,7 +28,8 @@ def check_elf(data, abi, name):
         raise ValueError(f'No LOAD segments: {name}')
 
 
-def check_apk(path):
+def check_apk(path, abi_filter=None):
+    required = {abi_filter} if abi_filter else set(ABIS)
     with ZipFile(path) as apk:
         if len(apk.namelist()) != len(set(apk.namelist())):
             raise ValueError('Duplicate archive members')
@@ -44,12 +45,12 @@ def check_apk(path):
                 raise ValueError(f'Unexpected ABI or uncompressed library: {member.filename}')
             check_elf(apk.read(member), abi, member.filename)
             found.setdefault(abi, set()).add(name)
-        if set(found) != set(ABIS) or any(not REQUIRED <= names for names in found.values()):
+        if set(found) != required or any(not REQUIRED <= names for names in found.values()):
             raise ValueError(f'Incomplete native libraries: {found}')
         if apk.testzip() is not None:
             raise ValueError('APK member failed CRC verification')
-    print('::notice::CRC, ELF machine, four complete compressed ABIs, 16 KiB ARM64/x86_64 LOAD alignment verified')
+    print('::notice::CRC, ELF, compression and LOAD alignment verified:', sorted(required))
 
 
 if __name__ == '__main__':
-    check_apk(sys.argv[1])
+    check_apk(*sys.argv[1:])

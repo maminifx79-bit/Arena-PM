@@ -18,10 +18,19 @@ import javax.inject.Singleton
 @HiltAndroidApp
 class ProjectManagerApp : Application() {
     @javax.inject.Inject lateinit var store: Store
+    // A burst of resumes needs at most one more snapshot while the current
+    // refresh is running. Alarm broadcasts and notification actions still
+    // wait for their own refresh before finishing.
+    private val foreground = ForegroundRefresh()
+    internal fun requestAlertRefresh() { foreground.request() }
+
     override fun onCreate() {
         super.onCreate()
         UiLanguage.initialize(this)
         createAlertChannels()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            foreground.collect { refreshAlerts() }
+        }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { DailyWorker.schedule(this@ProjectManagerApp) }
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             combine(store.notes().alarms(),store.records().alarms()) { notes,tasks -> notes to tasks }

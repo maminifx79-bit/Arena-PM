@@ -9,11 +9,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
   emulator:
     uses: ./.github/workflows/android-emulator.yml
-  publish:
+  package:
     needs: [ci, emulator]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       GRADLE_USER_HOME: /tmp/gradle-home
     steps:
@@ -42,7 +40,6 @@ jobs:
           awk -v v="$version" '/^## / {show=($2=="["v"]");next} show' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
       - name: Assemble signed APK
-        working-directory: android
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -56,23 +53,93 @@ jobs:
           test -n "$ANDROID_KEYSTORE_B64"
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$PM_SIGNING_FILE"
           unset ANDROID_KEYSTORE_B64
-          ./gradlew --no-daemon :app:assembleRelease
-      - name: Verify, publish and download again
+          scripts/assemble_release.sh
+      - run: scripts/verify_release.sh "${GITHUB_REF_NAME#v}"
+      - run: cp "$RUNNER_TEMP/notes.md" delivery/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-release
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-mapping
+          path: android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
+  signed-stress:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, target: default, seed: 3029}
+          - {api: 35, target: google_apis_ps16k, seed: 3517}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PM_TEST_PACKAGE: ir.projectmanager
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: verified-release
+          path: delivery
+      - run: |
+          (cd delivery && sha256sum -c SHA256SUMS.txt)
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          disk-size: 4096M
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install delivery/*-x86_64.apk
+            python scripts/smoke_locale.py
+            python scripts/smoke_reminders.py
+            python scripts/smoke_voice.py
+            scripts/run_monkey.sh ir.projectmanager ${{ matrix.seed }} 10000
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: signed-stress-${{ matrix.api }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/monkey.txt
+            ${{ runner.temp }}/pm-main.txt
+            ${{ runner.temp }}/memory.txt
+  publish:
+    needs: signed-stress
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: verified-release
+          path: delivery
+      - name: Verify downloaded draft before making it latest
+        working-directory: delivery
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          apk="project-manager-${GITHUB_REF_NAME#v}.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt >> notes.md
+          gh release create "$GITHUB_REF_NAME" *.apk SHA256SUMS.txt --verify-tag --draft --notes-file notes.md
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/check" -p '*.apk' -p SHA256SUMS.txt
+          cmp SHA256SUMS.txt "$RUNNER_TEMP/check/SHA256SUMS.txt"
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs "$apk"
-          test "$(stat -c %s "$apk")" -le 60000000
-          python scripts/check_native.py "$apk"
-          python scripts/scan_apk.py "$apk"
-          sha256sum "$apk" > SHA256SUMS.txt
-          cat SHA256SUMS.txt >> "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" "$apk" SHA256SUMS.txt --verify-tag --latest --notes-file "$RUNNER_TEMP/notes.md"
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/check" -p "$apk" -p SHA256SUMS.txt
           cd "$RUNNER_TEMP/check"
           sha256sum -c SHA256SUMS.txt
-          "$signer" verify --print-certs "$apk"
+          for apk in *.apk; do "$signer" verify --print-certs "$apk"; done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

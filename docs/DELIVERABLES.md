@@ -57,6 +57,7 @@
 - `android/app/src/main/java/ir/projectmanager/Dictation.kt`
 - `android/app/src/main/java/ir/projectmanager/Discourse.kt`
 - `android/app/src/main/java/ir/projectmanager/Editors.kt`
+- `android/app/src/main/java/ir/projectmanager/ForegroundRefresh.kt`
 - `android/app/src/main/java/ir/projectmanager/LocalCommand.kt`
 - `android/app/src/main/java/ir/projectmanager/MainActivity.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
@@ -91,6 +92,7 @@
 - `android/app/src/test/java/ir/projectmanager/AlarmPlanTest.kt`
 - `android/app/src/test/java/ir/projectmanager/CommunicationTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DatesTest.kt`
+- `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
@@ -163,6 +165,7 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
+- `scripts/assemble_release.sh`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
 - `scripts/files_install.py`
@@ -173,6 +176,7 @@
 - `scripts/pressure.py`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`
+- `scripts/rehearse_release.sh`
 - `scripts/run_monkey.sh`
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`
@@ -180,6 +184,7 @@
 - `scripts/smoke_preview.sh`
 - `scripts/smoke_reminders.py`
 - `scripts/smoke_voice.py`
+- `scripts/verify_release.sh`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
 - `test-data/extraction-golden/persian.jsonl`

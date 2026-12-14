@@ -26,6 +26,7 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
                    settings: () -> Unit, openNote: (String) -> Unit, select: (Task) -> Unit) {
     BackHandler(onBack = close)
     val ctx = LocalContext.current
+    val notifications = reminderPermissions()?.allowed
     val notes by remember(ctx) { ctx.db().notes().withReminder() }.collectAsState(emptyList())
     val byId = remember(tasks) { tasks.associateBy { it.id } }
     val entries = remember(alarms,byId,notes) {
@@ -51,7 +52,7 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
             }
             HorizontalDivider()
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("reminderList")) {
-                if (!ctx.notificationsAllowed()) item { Text(tr("Notifications are off. Enable them in Settings.", "اعلان‌ها خاموش‌اند. از تنظیمات اجازه دهید."),color = MaterialTheme.colorScheme.error) }
+                if (notifications == false) item { Text(tr("Notifications are off. Enable them in Settings.", "اعلان‌ها خاموش‌اند. از تنظیمات اجازه دهید."),color = MaterialTheme.colorScheme.error) }
                 if (entries.isEmpty()) item { Text(tr("Set a reminder on a task or note.", "برای کار یا یادداشت خود یادآور بگذارید."),Modifier.padding(vertical = 20.dp)) }
                 val upcoming = entries.subList(split,entries.size)
                 val past = entries.subList(0,split).asReversed()

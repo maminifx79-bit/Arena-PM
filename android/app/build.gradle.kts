@@ -9,6 +9,9 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+// Release pipeline requests standalone installs per ABI, not dependent split APKs.
+val perAbi = providers.gradleProperty("pmPerAbi").orNull == "true"
+val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 android {
     namespace = "ir.projectmanager"
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
@@ -21,15 +24,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "ir.projectmanager"
         minSdk = 28
-        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
+        if (!perAbi) ndk { abiFilters += supportedAbis }
         targetSdk = 36
         resourceConfigurations += listOf("fa", "en")
-        versionCode = 10001
+        versionCode = 10000
         versionName = "1.0.0"
+    }
+    splits {
+        abi {
+            isEnable = perAbi
+            reset()
+            include(*supportedAbis.toTypedArray())
+            isUniversalApk = false
+        }
     }
     val signingFile = System.getenv("PM_SIGNING_FILE")
     if (signingFile != null) {
         signingConfigs.create("production") {
+            enableV2Signing = true
+            enableV3Signing = true
             storeFile = file(signingFile)
             storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
             keyAlias = System.getenv("ANDROID_KEY_ALIAS")
@@ -63,7 +76,7 @@ android {
             signingConfig = signingConfigs.findByName("trial")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions.unitTests.all {
         it.useJUnitPlatform()
         it.systemProperty("testData", rootProject.file("../test-data").absolutePath)
@@ -72,6 +85,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("preview")) { variant ->
+    variant.outputs.forEach { it.versionCode.set(10001) }
 }
 kotlin { jvmToolchain(17) }
 dependencies {

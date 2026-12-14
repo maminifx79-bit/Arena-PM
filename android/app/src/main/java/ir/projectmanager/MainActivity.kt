@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { applicationContext.refreshAlerts() }
+        (application as ProjectManagerApp).requestAlertRefresh()
     }
     @Inject lateinit var store: Store
     override fun onCreate(savedInstanceState: android.os.Bundle?) {

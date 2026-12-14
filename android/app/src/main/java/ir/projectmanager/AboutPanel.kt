@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -17,8 +16,6 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun AboutPanel(close: () -> Unit) {
-    val context = LocalContext.current
-    val info = context.packageManager.getPackageInfo(context.packageName, 0)
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
@@ -32,8 +29,8 @@ internal fun AboutPanel(close: () -> Unit) {
                         Image(painterResource(R.drawable.pm_icon),"PM",Modifier.size(72.dp))
                         Column {
                             Text("Project Manager",style = MaterialTheme.typography.titleLarge)
-                            Text(tr("Version ${info.versionName} · Build ${info.longVersionCode}",
-                                "نسخهٔ ${info.versionName} · ساخت ${info.longVersionCode}").faDigits())
+                            Text(tr("Version ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
+                                "نسخهٔ ${BuildConfig.VERSION_NAME} · ساخت ${BuildConfig.VERSION_CODE}").faDigits())
                             Text("Android 9+  ·  English / فارسی")
                         }
                     }
