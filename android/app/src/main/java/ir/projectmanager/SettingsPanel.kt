@@ -27,6 +27,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
     var autoFile by remember { mutableStateOf(prefs["autoFile"] != "false") }
+    var enhanced by remember { mutableStateOf(prefs["speech.enhanced"] == "true") }
     var glossary by remember { mutableStateOf(prefs["speech.dictionary"].orEmpty()) }
     val validGlossary = remember(glossary) { SpeechDictionary(glossary).valid }
     var compact by remember { mutableStateOf(prefs["compact"] != "false") }
@@ -44,7 +45,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
+                                dao.storeSettings(listOf(Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
                                     close()
                                     if (language != UiLanguage.code) UiLanguage.apply(ctx,language)
                                 }
@@ -75,6 +76,12 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 HorizontalDivider()
                 Text(tr("After dictation, scroll through the readings and tap a phrase to replace it. Tap the pencil to edit even without suggestions. Use Review to move between uncertain phrases.",
                     "بعد از دیکته، پیشنهادها را به طرفین بکشید و عبارت درست را لمس کنید. برای ویرایش حتی بدون پیشنهاد، مداد و برای رفتن به عبارت بعدی، مرور را بزنید."),style=MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Extra offline speech suggestions", "پیشنهادهای بیشتر گفتار آفلاین"),Modifier.weight(1f))
+                    Switch(enhanced,{ enhanced = it })
+                }
+                Text(tr("Recheck uncertain phrases up to 8 seconds at two speeds in tasks and notes. Uses more battery and may delay transcription.",
+                    "در کار و یادداشت، عبارت نامطمئن تا ۸ ثانیه با دو سرعت دیگر بررسی می‌شود. مصرف باتری و زمان پردازش بیشتر می‌شود."),style=MaterialTheme.typography.bodySmall)
                 OutlinedTextField(glossary,{ if (it.length <= 4000) glossary = it },
                     Modifier.fillMaxWidth().testTag("speechDictionary"),minLines = 2,maxLines = 5,
                     isError = !validGlossary, label = { Text(tr("Personal speech dictionary", "واژه‌نامهٔ شخصی گفتار")) },

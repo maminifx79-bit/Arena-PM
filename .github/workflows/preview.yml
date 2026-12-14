@@ -1,4 +1,4 @@
-name: Project Manager Preview 5 · Persian phrase editing and pause recovery, compatibility and endurance
+name: Project Manager Preview 5 · Android 11 navigation and multi-speed replay, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']

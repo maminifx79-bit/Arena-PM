@@ -29,6 +29,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/ClockStorageTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/CommunicationUiTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/DashboardMenuTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/LanguageTest.kt`
@@ -110,6 +111,7 @@
 - `android/app/src/test/java/ir/projectmanager/ReadinessStressTest.kt`
 - `android/app/src/test/java/ir/projectmanager/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechContextTest.kt`
+- `android/app/src/test/java/ir/projectmanager/SpeechReplayTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenBatchTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenClockTest.kt`

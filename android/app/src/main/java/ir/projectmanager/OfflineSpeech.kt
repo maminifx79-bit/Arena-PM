@@ -52,7 +52,7 @@ internal object PersianModel {
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var idle: Job? = null
     private var loaded: Model? = null
-    suspend fun session(context: Context, notes: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun session(context: Context, notes: Boolean = false, enhanced: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             try {
@@ -62,7 +62,7 @@ internal object PersianModel {
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
                     recognizer.setEndpointerDelays(10f,0.85f,15f)
-                    block(PersianDecoder(recognizer,model,notes))
+                    block(PersianDecoder(recognizer,model,notes,enhanced))
                 }
             } finally {
                 idle = cleanup.launch {
@@ -78,7 +78,9 @@ internal object PersianModel {
     }
 }
 
-internal data class Transcript(val words: String, val uncertain: Boolean, val alternatives: List<String> = emptyList()) {
+internal data class Transcript(val words: String, val uncertain: Boolean, val alternatives: List<String> = emptyList(),
+                               val replay: List<String> = emptyList()) {
+    fun choices() = SpeechReplay.merge(words,alternatives,replay)
     // Even high-posterior synthetic «ده» can sound like «نه». Require manual review.
     fun confusableClock() = Regex("(?:^| )(?:ساعت )?(?:نه|ده)(?: |$)").containsMatchIn(words)
 
@@ -99,7 +101,7 @@ internal data class Transcript(val words: String, val uncertain: Boolean, val al
 /** A second search only for uncertain, short utterances. Replay the same PCM
  * in memory against the shared model. Lattice likelihoods are not posteriors:
  * retain the primary word confidence, never auto-file a speculative repair. */
-internal class PersianDecoder(private val engine: Recognizer,private val model: Model,private val notes: Boolean) {
+internal class PersianDecoder(private val engine: Recognizer,private val model: Model,private val notes: Boolean,private val enhanced: Boolean = false) {
     init {
         // Short commands often start in the very first audio frame. Supply
         // quiet context at the edge, not between actual words of a sentence.
@@ -137,13 +139,50 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                     list.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')
                 }.filter { it.isNotBlank() && Persian.key(it) != Persian.key(primary.words) }.distinctBy(Persian::key)
             }
-            return primary.copy(alternatives=other)
+            if (!enhanced || !primary.uncertain || length > 8*16000) return primary.copy(alternatives=other)
+            // Alternate sample rates give the same model a second view of a
+            // fast or slow voice. Do not replace primary text or confidence.
+            val extra = mutableListOf<String>()
+            for (rate in intArrayOf(94,106)) {
+                val audio = SpeechReplay.resample(buffer,length,rate)
+                try {
+                    Recognizer(model,16000f).use { decoder ->
+                        decoder.acceptWaveForm(ShortArray(3200),3200)
+                        decoder.acceptWaveForm(audio,audio.size)
+                        decoder.acceptWaveForm(ShortArray(9600),9600)
+                        extra += Transcript.parse(decoder.finalResult).words
+                    }
+                } catch (_: RuntimeException) {
+                    break // preserve the original alternatives on optional pass failure
+                } finally { audio.fill(0) }
+            }
+            return primary.copy(alternatives=other,replay=extra)
         } catch (_: RuntimeException) {
             return primary.copy(uncertain=true)
         } finally {
             buffer.fill(0,0,length)
             length = 0
             overflow = false
+        }
+    }
+}
+
+internal object SpeechReplay {
+    fun resample(input: ShortArray,length: Int,percent: Int): ShortArray {
+        require(length in 1..minOf(input.size,128000) && percent in 90..110)
+        return ShortArray((length*100+percent-1)/percent) { i ->
+            val pos = i*percent
+            val start = pos/100
+            val fraction = pos%100
+            val next = minOf(start+1,length-1)
+            ((input[start]*(100-fraction)+input[next]*fraction)/100).toShort()
+        }
+    }
+
+    fun merge(primary: String,original: List<String>,extra: List<String>): List<String> {
+        val seen = hashSetOf(Persian.key(primary))
+        return (original.take(3)+extra).filter {
+            it.isNotBlank() && seen.add(Persian.key(it))
         }
     }
 }

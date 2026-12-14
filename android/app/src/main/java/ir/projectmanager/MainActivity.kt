@@ -65,25 +65,53 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    // Android 11's trackball fallback can enqueue a burst of accelerated
-    // synthetic key events. Give each movement one local navigation step
-    // instead. Views still get first refusal, and clicks use platform handling.
+    // Coalesce rapid relative motion before running Compose focus searches.
+    // Keep buttons, keyboard events and touch input on their normal paths.
+    private var horizontal = 0f
+    private var vertical = 0f
+    private data class BallMove(val metaState: Int,val deviceId: Int)
+    private var pendingMove: BallMove? = null
+    private val navigate = Runnable {
+        val sample = pendingMove ?: return@Runnable
+        pendingMove = null
+        val x = horizontal
+        val y = vertical
+        horizontal = 0f
+        vertical = 0f
+        if (!hasWindowFocus() || isFinishing || isDestroyed) return@Runnable
+        val key = when {
+            kotlin.math.abs(x) > kotlin.math.abs(y) ->
+                if (x > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            y > 0 -> KeyEvent.KEYCODE_DPAD_DOWN
+            y < 0 -> KeyEvent.KEYCODE_DPAD_UP
+            else -> return@Runnable
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val move = KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0,sample.metaState,
+            sample.deviceId,0,0,InputDevice.SOURCE_DPAD)
+        window.superDispatchKeyEvent(move)
+        window.superDispatchKeyEvent(KeyEvent.changeAction(move,KeyEvent.ACTION_UP))
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && pendingMove != null) {
+            window.decorView.removeCallbacks(navigate)
+            pendingMove = null
+            horizontal = 0f
+            vertical = 0f
+        }
+    }
     override fun onTrackballEvent(event: MotionEvent): Boolean {
         if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R ||
             !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
             return super.onTrackballEvent(event)
         }
-        val key = when {
-            kotlin.math.abs(event.x) > kotlin.math.abs(event.y) ->
-                if (event.x > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-            event.y > 0 -> KeyEvent.KEYCODE_DPAD_DOWN
-            event.y < 0 -> KeyEvent.KEYCODE_DPAD_UP
-            else -> return super.onTrackballEvent(event)
+        horizontal += event.x
+        vertical += event.y
+        if (pendingMove == null) {
+            pendingMove = BallMove(event.metaState,event.deviceId)
+            window.decorView.postOnAnimation(navigate)
         }
-        val down = KeyEvent(event.eventTime,event.eventTime,KeyEvent.ACTION_DOWN,key,0,event.metaState,
-            event.deviceId,0,0,InputDevice.SOURCE_DPAD)
-        window.superDispatchKeyEvent(down)
-        window.superDispatchKeyEvent(KeyEvent.changeAction(down,KeyEvent.ACTION_UP))
         return true
     }
     private var notificationTask by mutableStateOf<String?>(null)
@@ -256,6 +284,14 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }
+    val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
+    val actions: @Composable () -> Unit = {
+            if (project != null && mySections.any { it.archived }) DropdownMenuItem(text = { Text(if (showArchive) tr("Hide archive", "مخفی کردن بایگانی") else tr("Archived sections", "سکشن‌های بایگانی")) },onClick = { showArchive = !showArchive; menu = false })
+            DropdownMenuItem(text = { Text(if (showDone) tr("Hide completed", "پنهان کردن انجام‌شده‌ها") else tr("Show completed", "نمایش انجام‌شده‌ها")) },onClick = { showDone = !showDone; menu = false })
+            DropdownMenuItem(text = { Text(if (prioritySort) tr("Sort by time", "مرتب‌سازی زمانی") else tr("Sort by priority", "مرتب‌سازی با اولویت")) },onClick = { prioritySort = !prioritySort; menu = false })
+            DropdownMenuItem(text = { Text(tr("All tasks", "همهٔ کارها")) },onClick = { go(Page.ALL) })
+            DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
+    }
     if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
         Column {
             HorizontalDivider(color = colors.outlineVariant)
@@ -307,14 +343,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 if (project != null) IconButton({ projectDraft = project }) { Icon(Icons.Rounded.Edit,tr("Edit project", "ویرایش پروژه")) }
                 if (browse) IconButton({ settings = true }) { Icon(Icons.Rounded.Settings,tr("Settings", "تنظیمات")) }
                 else Box {
+                    if (!inlineMenu) DropdownMenu(menu,{ menu = false },containerColor = colors.surface) { actions() }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz,tr("More options", "گزینه‌ها")) }
-                    DropdownMenu(menu,{ menu = false },containerColor = colors.surface) {
-                        if (project != null && mySections.any { it.archived }) DropdownMenuItem(text = { Text(if (showArchive) tr("Hide archive", "مخفی کردن بایگانی") else tr("Archived sections", "سکشن‌های بایگانی")) },onClick = { showArchive = !showArchive; menu = false })
-                        DropdownMenuItem(text = { Text(if (showDone) tr("Hide completed", "پنهان کردن انجام‌شده‌ها") else tr("Show completed", "نمایش انجام‌شده‌ها")) },onClick = { showDone = !showDone; menu = false })
-                        DropdownMenuItem(text = { Text(if (prioritySort) tr("Sort by time", "مرتب‌سازی زمانی") else tr("Sort by priority", "مرتب‌سازی با اولویت")) },onClick = { prioritySort = !prioritySort; menu = false })
-                        DropdownMenuItem(text = { Text(tr("All tasks", "همهٔ کارها")) },onClick = { go(Page.ALL) })
-                        DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
-                    }
                 }
             }
             if (page == Page.TODAY) WeekStrip(today,day,index.days) { focusDay = it.toString() }
@@ -404,6 +434,21 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                             TextButton({ go(Page.ALL) }) { Text(tr("${index.unscheduled} undated  ·  View all", "${index.unscheduled} کار بدون تاریخ  ·  مشاهدهٔ همه").faDigits()) }
                         }
                     }
+                }
+            }
+        }
+    }
+    // Keep the Android 11 dashboard menu in the activity window. Switching
+    // the focused input channel during rapid navigation can strand events.
+    if (inlineMenu && menu && !browse && page != Page.NOTES) {
+        BackHandler { menu = false }
+        Box(Modifier.fillMaxSize().systemBarsPadding()) {
+            Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null,
+                onClickLabel = tr("Dismiss menu", "بستن فهرست")) { menu = false })
+            Surface(Modifier.align(Alignment.TopEnd).padding(top=56.dp,end=12.dp).widthIn(max=264.dp),
+                shape=RoundedCornerShape(16.dp),shadowElevation=8.dp,tonalElevation=3.dp) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=6.dp)) {
+                    actions()
                 }
             }
         }

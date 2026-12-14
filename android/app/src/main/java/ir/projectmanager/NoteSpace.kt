@@ -184,7 +184,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     var sessionStart by remember { mutableIntStateOf(row.body.length) }
     var reviewable by remember { mutableStateOf(false) }
     fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
-    val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
+    val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
         val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
             reviewable = true

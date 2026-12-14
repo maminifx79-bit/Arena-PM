@@ -179,7 +179,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                  val names = remember(projects,aliases) {
                      (projects.map { it.name } + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
                  }
-                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),projectKeys=names,onWords=receive)
+                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,onWords=receive)
              }, saved: (Receipt) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()

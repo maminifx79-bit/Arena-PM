@@ -66,7 +66,7 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 
 @Composable
 fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
-                      dictionary: String = "", projectKeys: Set<String> = emptySet(),
+                      dictionary: String = "", enhanced: Boolean = false, projectKeys: Set<String> = emptySet(),
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
@@ -103,14 +103,14 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 received = true
                 if (segment.uncertain || corrected != segment.words || (!notes && segment.confusableClock())) voice.uncertain = true
                 val alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
-                else (listOf(segment.words) + segment.alternatives).map { if (notes) it else SpeechText.taskSegment(it) }
-                    .filter { it.isNotBlank() && it != words }.distinct().take(3)
+                else (listOf(segment.words) + segment.choices()).map { if (notes) it else SpeechText.taskSegment(it) }
+                    .filter { it.isNotBlank() && it != words }.distinct().take(if (enhanced) 5 else 3)
                 voice.phrases.add(SpeechPhrase(words,alternatives,alternatives.isNotEmpty() || segment.uncertain ||
                     corrected != segment.words || (!notes && segment.confusableClock())))
                 receive(words)
             }
             try {
-                PersianModel.session(ctx.applicationContext,notes) { decoder ->
+                PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
                     if (stop.get()) return@session
                     var frames = 0
                     var lastText = 0
