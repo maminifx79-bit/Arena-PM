@@ -13,7 +13,7 @@ internal object SpokenClock {
     private val hour = "(?:بیست(?= و (?:$units) دقیقه)|$num)"
     private val reading = "$hour(?::[0-9]{1,2}| و $part)?(?: $periods)?"
     val expression = "(?:ساعت )?$reading"
-    val explicitSpan = Regex("(?<!\\S)ساعت (?:$reading|(?:(?:یک|یه) )?ربع به $num(?: $periods)?)(?!\\S)")
+    val explicitSpan = Regex("(?<!\\S)ساعت (?:(?:(?:یک|یه) )?ربع به $num(?: $periods)?|$reading)(?!\\S)")
     val clock = Regex("(?<!\\S)(ساعت )?($hour)(?::([0-9]{1,2})| و ($part))?(?: ($periods))?(?!\\S)")
     private val raw = expression.replace("[0-9]","[0-9۰-۹٠-٩]")
     private val correction = Regex("(?<!\\p{L})($raw)[،,\\s]+نه(?:[،,\\s]+(?:ببخشید|منظورم|اشتباه گفتم))?[،,\\s]+($raw)(?![\\p{L}\\p{N}:])")

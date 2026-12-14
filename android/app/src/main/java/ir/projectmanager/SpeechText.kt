@@ -159,7 +159,7 @@ object NoteText {
             val tail = command.drop(cut+1)
             val pos = previous.length-head.length
             if (pos >= dictatedFrom && (pos == 0 || previous[pos-1].isWhitespace()) && previous.endsWith(head) &&
-                (raw == tail || raw.startsWith("$tail "))) {
+                (raw == tail || raw.startsWith("$tail ") || tail.startsWith("$raw "))) {
                 val keep = if (pos > dictatedFrom && previous[pos-1] == ' ') pos-1 else pos
                 return previous.take(keep) to "$head $raw"
             }

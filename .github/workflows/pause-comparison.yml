@@ -1,4 +1,4 @@
-name: Compare Persian pause handling with Preview 4
+name: Compare multi-pause Persian handling with Preview 4
 on:
   push:
     branches: ['arena/**']

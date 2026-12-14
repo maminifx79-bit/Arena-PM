@@ -1,4 +1,4 @@
-name: Project Manager Preview 5 · Persian pause recovery, compatibility and endurance
+name: Project Manager Preview 5 · Persian pause and phrase recovery, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
