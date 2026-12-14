@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         val y = vertical
         horizontal = 0f
         vertical = 0f
-        if (!hasWindowFocus() || isFinishing || isDestroyed) return@Runnable
+        if (!canNavigate()) return@Runnable
         // Move spatial focus directly. Sending a delayed DPAD key to an
         // editor can move a cursor after its text has already changed.
         val direction = when {
@@ -94,9 +94,19 @@ class MainActivity : ComponentActivity() {
         lastMoveAt = android.os.SystemClock.uptimeMillis()
         focusManager?.moveFocus(direction)
     }
+    private fun canNavigate() = hasWindowFocus() && !isFinishing && !isDestroyed &&
+        lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && pendingMove) {
+        if (!hasFocus) cancelNavigation()
+    }
+    override fun onPause() {
+        cancelNavigation()
+        super.onPause()
+    }
+    private fun cancelNavigation() {
+        if (pendingMove) {
             window.decorView.removeCallbacks(navigate)
             pendingMove = false
             horizontal = 0f
@@ -108,6 +118,9 @@ class MainActivity : ComponentActivity() {
             !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
             return super.dispatchTrackballEvent(event)
         }
+        // Focus loss can trail onPause; a callback posted during that gap
+        // must not be replayed in a different editor on the next resume.
+        if (!canNavigate()) return true
         horizontal += event.x
         vertical += event.y
         if (!pendingMove) {
@@ -138,6 +151,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
         val font = FontFamily(Font("fonts/Vazirmatn-Regular.ttf", assets))
         setContent {
+            // Match Android 12 root Back on R. Register before child handlers:
+            // editor, menu and dashboard navigation always get first refusal.
+            if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
+                BackHandler {
+                    if (!isTaskRoot || !moveTaskToBack(false)) finishAfterTransition()
+                }
+            }
             val manager = androidx.compose.ui.platform.LocalFocusManager.current
             DisposableEffect(manager) {
                 focusManager = manager

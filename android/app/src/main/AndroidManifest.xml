@@ -20,7 +20,8 @@
         </receiver>
         <!-- Reopening the foreground dashboard should not stack another
              input window above an active capture or unsaved note. -->
-        <activity android:name=".MainActivity" android:launchMode="singleTop" android:exported="true">
+        <activity android:name=".MainActivity" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

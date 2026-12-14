@@ -1,4 +1,4 @@
-name: Project Manager Preview 6 · Smart notes and single-top capture, compatibility and endurance
+name: Project Manager Preview 6 · Retain capture across display changes, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -127,6 +127,7 @@ jobs:
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
+            scripts/phone_profile.sh
             adb install delivery/Project-Manager.apk
             python scripts/smoke_locale.py
             python scripts/smoke_reminders.py
@@ -188,6 +189,7 @@ jobs:
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
+            scripts/phone_profile.sh
             scripts/install_matrix.sh
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
@@ -252,6 +254,7 @@ jobs:
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
+            scripts/phone_profile.sh
             echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
             # Let first-boot broadcasts finish before injecting rapid events;
             # keep the full event count, profiles, seeds and failure policy.

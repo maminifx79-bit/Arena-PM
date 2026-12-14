@@ -204,6 +204,7 @@
 - `scripts/input_trace.py`
 - `scripts/install_matrix.sh`
 - `scripts/offline_emulator.sh`
+- `scripts/phone_profile.sh`
 - `scripts/pressure.py`
 - `scripts/profile_install.py`
 - `scripts/profile_launch.sh`
