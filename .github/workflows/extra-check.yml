@@ -89,9 +89,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30]
-        image: [default, google_apis]
-        seed: [17, 29]
+        include:
+          - {api: 30, image: default, seed: 29}
+          - {api: 30, image: google_apis, seed: 29}
+          - {api: 35, image: google_apis_ps16k, seed: 29}
+          - {api: 35, image: google_apis_ps16k, seed: 17}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -117,6 +119,7 @@ jobs:
           disable-animations: true
           script: |
             scripts/offline_emulator.sh
+            adb shell getconf PAGE_SIZE
             scripts/smoke_preview.sh
             python scripts/smoke_locale.py
             python scripts/smoke_voice.py

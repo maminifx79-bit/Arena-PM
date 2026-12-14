@@ -204,14 +204,18 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     LaunchedEffect(slot) {
         if (typed.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(75)
-        slot.value = withContext(Dispatchers.Default) {
-            val action = LocalCommand.parse(typed,today)
-            if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
-            val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput).map { row ->
-                if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
+        // A composition's dispatcher can be unconfined in UI tests. Always
+        // publish on Android's main looper, retaining the effect's parent Job.
+        launch(Dispatchers.Main.immediate) {
+            slot.value = withContext(Dispatchers.Default) {
+                val action = LocalCommand.parse(typed,today)
+                if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
+                val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput).map { row ->
+                    if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
+                }
+                openKeys.value // Warm the duplicate index off the UI thread before showing cards.
+                CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
             }
-            openKeys.value // Warm the duplicate index off the UI thread before showing cards.
-            CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
         }
     }
     val preview = slot.value

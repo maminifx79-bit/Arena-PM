@@ -10,7 +10,6 @@
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
-- `.github/workflows/trace-reader.yml`
 - `.gitignore`
 - `CHANGELOG.md`
 - `LICENSE`

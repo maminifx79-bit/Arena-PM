@@ -1,4 +1,4 @@
-name: Verify capture freshness, offline speech and data integrity under load
+name: Verify main-thread previews, speech and data integrity on Android 9, 11 and 14
 on:
   workflow_dispatch:
   workflow_call:
@@ -57,8 +57,10 @@ jobs:
           for file in Path('android/app/build/outputs/androidTest-results').rglob('TEST-*.xml'):
               root = ET.parse(file).getroot()
               print('::notice::',root.attrib)
-              for failure in root.iter('failure'):
-                  print('::error::', ' '.join((failure.text or failure.get('message','')).splitlines()[:14])[:1600])
+              for case in root.iter('testcase'):
+                  failure = case.find('failure')
+                  if failure is None: continue
+                  print('::error::', case.get('classname'), case.get('name'), ' '.join((failure.text or failure.get('message','')).splitlines()[:14])[:1600])
           PY
           for file in "$RUNNER_TEMP"/{startup,memory}.txt; do
             if [ -f "$file" ]; then grep -E 'TotalTime:|TOTAL PSS:' "$file" | sed 's/^/::notice::/' || true; fi
