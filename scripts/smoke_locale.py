@@ -1,8 +1,11 @@
 """Verify both language settings survive a process restart on the signed APK."""
+import time
 from smoke_voice import adb, find
 
 
 def tap(label):
+    find(label)
+    time.sleep(0.35)  # let the bottom bar and system insets settle after launch
     adb('shell', 'input', 'tap', *find(label))
 
 

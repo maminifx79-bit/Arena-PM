@@ -10,7 +10,13 @@ count=${3:-5000}
 logs=${RUNNER_TEMP:-/tmp}/monkey.txt
 adb logcat -c
 result=0
-adb shell monkey -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
+# The complementary touch profile exercises taps, drags and pinches only;
+# the mixed profile still includes keyboard, trackball, system and app switches.
+args=()
+if [[ "${4:-mixed}" == touch ]]; then
+    args=(--pct-touch 55 --pct-motion 35 --pct-pinchzoom 10)
+fi
+adb shell monkey "${args[@]}" -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
     # Pull only the offending main stack, on synthetic, disposable emulator data.
@@ -25,7 +31,7 @@ for chunk in re.split('----- pid ',traces):
     if match:
         print('::notice::Main stack: '+' '.join(match.group().split())[:3700])
 PYTHON
-    tail -15 "$logs" | cut -c1-220 | sed 's/^/::notice::/'
+    grep -E 'ANR in |CRASH: |NOT RESPONDING: |Reason: |Events injected:|appears to have crashed' "$logs" | tail -8 | cut -c1-450 | sed 's/^/::notice::/' || true
     adb logcat -b events -d | grep -E 'am_anr|am_crash' | tail -6 | sed 's/^/::notice::/' || true
     adb logcat -d | grep -E 'ANR in |Reason: Input dispatching|FATAL EXCEPTION|am_crash|Fatal signal' | tail -8 | cut -c1-360 | sed 's/^/::notice::/' || true
     grep -E 'ANR in |CRASH: |NOT RESPONDING: |Monkey aborted|Events injected:|Exception|// Reason:' "$logs" | tail -12 | cut -c1-300 | sed 's/^/::notice::/' || true
