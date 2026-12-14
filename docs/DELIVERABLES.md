@@ -6,6 +6,7 @@
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/endurance.yml`
+- `.github/workflows/extra-check.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
@@ -33,6 +34,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/QuickAddTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ReleaseReadinessTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/ReminderCenterTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SpokenBatchUiTest.kt`

@@ -7,6 +7,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -112,7 +113,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     var initial by rememberSaveable { mutableStateOf<String?>(null) }
     var folded by remember { mutableStateOf(setOf<String>()) }
     var showArchive by remember { mutableStateOf(false) }
-    var alerts by remember { mutableStateOf(false) }
+    var alerts by rememberSaveable { mutableStateOf(false) }
     val noteAlarms by remember(database) { database.notes().alarms() }.collectAsState(emptyList())
     val alarms by remember(dao) { dao.alarms() }.collectAsState(emptyList())
     val projects by remember(dao) { dao.projects() }.collectAsState(emptyList())
@@ -142,6 +143,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     var noteLink by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openTask,draft?.id,capture) {
         if (openTask != null && draft == null && capture == null) {
+            alerts = false
             if (openTask.startsWith("note:")) {
                 page = Page.NOTES
                 selected = null
@@ -175,6 +177,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     }
     fun back() { go(if (selected != null || page.ordinal > 5) Page.PROJECTS else Page.TODAY) }
     BackHandler(page != Page.TODAY || focusDay != iso) { back() }
+    val dashboardList = key(page,selected,focusDay) { rememberLazyListState() }
+    if (alerts) {
+        ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true },
+            { id -> alerts = false; go(Page.NOTES); noteLink = id }) { alerts = false; draft = it }
+        return
+    }
     val filtered = remember(index,all,page,selected,focusDay,iso,calendar,searchResults) { when (page) {
         Page.TODAY -> active.filter { it.due_date == focusDay }
         Page.FUTURE -> active.filter { t -> t.due_date?.let { if (calendar) it == focusDay else it > iso } == true }
@@ -269,7 +277,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                 trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Icon(Icons.Rounded.Close,tr("Clear search", "پاک کردن جست‌وجو")) } },
                 placeholder = { Text(tr("Title, description, project or section", "عنوان، توضیح، پروژه یا سکشن")) },shape = RoundedCornerShape(16.dp))
             key(page,selected,focusDay) {
-                LazyColumn(Modifier.fillMaxSize(),contentPadding = PaddingValues(start = 20.dp,end = 20.dp,bottom = 116.dp)) {
+                LazyColumn(Modifier.fillMaxSize(),state = dashboardList,contentPadding = PaddingValues(start = 20.dp,end = 20.dp,bottom = 116.dp)) {
                     if (browse) {
                         items(listOf(Page.ALL,Page.FINISHED,Page.TRASH)) { section ->
                             Row(Modifier.fillMaxWidth().clickable { go(section) }.height(54.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +387,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
         }
     }
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
-    if (alerts) ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true },{ id -> alerts = false; go(Page.NOTES); noteLink = id }) { alerts = false; draft = it }
     draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
 }

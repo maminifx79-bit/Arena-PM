@@ -32,7 +32,19 @@ def main(args):
             adb('shell', 'settings', 'get', 'global', 'airplane_mode_on').strip() == '1'):
         raise SystemExit('Requires an offline preview emulator')
     adb('shell', 'dumpsys', 'gfxinfo', pkg, 'reset')
-    result = sp.run(['scripts/run_monkey.sh', *args])
+    # Opt in only on a dedicated test emulator: system-wide scheduling traces
+    # have overhead. Keep an untraced control in the same test matrix.
+    trace = os.getenv('PM_INPUT_TRACE') == '1'
+    if trace:
+        adb('shell', 'atrace', '--async_start', '-b', '32768', 'input', 'view', 'wm', 'sched')
+    try:
+        result = sp.run(['scripts/run_monkey.sh', *args])
+    finally:
+        if trace:
+            with (out / 'input.atrace').open('wb') as stream:
+                sp.run(['adb', 'exec-out', 'atrace', '--async_stop'], stdout=stream,
+                       check=True, timeout=90)
+
     frames = adb('shell', 'dumpsys', 'gfxinfo', pkg, 'framestats')
     logs = adb('logcat', '-b', 'all', '-d', '-v', 'threadtime')
     events = [line for line in logs.splitlines() if any(tag in line for tag in (
