@@ -1,0 +1,76 @@
+name: Recheck the exact signed Preview 6 on four-core emulators
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/recheck6.yml']
+permissions:
+  actions: read
+  contents: read
+env:
+  PM_TEST_PACKAGE: ir.projectmanager.preview6
+jobs:
+  signed-audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, target: default, seed: 3029, profile: mixed}
+          - {api: 30, target: google_apis, seed: 3029, profile: mixed}
+          - {api: 30, target: default, seed: 3029, profile: touch}
+          - {api: 30, target: default, seed: 3037, profile: touch}
+          - {api: 35, target: google_apis_ps16k, seed: 3517, profile: mixed}
+          - {api: 35, target: google_apis_ps16k, seed: 3517, profile: touch}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: f2c0917f97982f2e83f9060213c2aed74844da99
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+          run-id: 49275918927
+          github-token: ${{ github.token }}
+      - name: Verify signed artifact and enable acceleration
+        run: |
+          (cd delivery && sha256sum -c SHA256SUMS.txt)
+          echo '37fe77aa7271e3bd35f1872268c7771225a93149780d40ba3381d94d8ae074b5  delivery/Project-Manager.apk' | sha256sum -c -
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs delivery/Project-Manager.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          cores: 4
+          ram-size: 6144M
+          disk-size: 6144M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
+            if [ "${{ matrix.api }}" = 35 ]; then test "$(adb shell getconf PAGE_SIZE)" = 16384; fi
+            adb install delivery/Project-Manager.apk
+            python scripts/smoke_voice.py
+            python scripts/pressure.py ir.projectmanager.preview6 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+      - name: Classify process failures separately from runner errors
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          if test -f input.atrace; then python "$GITHUB_WORKSPACE/scripts/input_trace.py" input.atrace | sed 's/^/::notice::/' || true; fi
+          grep -E 'ANR in |Reason: Input dispatching|am_anr:|am_crash:|NOT RESPONDING:|Events injected:|CRASH:|Janky frames:|99th percentile:' monkey.txt perf.txt | head -15 | cut -c1-400 | sed 's/^/::notice::/' || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: audit-${{ matrix.seed }}-${{ matrix.api }}-${{ matrix.target }}-${{ matrix.profile }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/monkey.txt
+            ${{ runner.temp }}/perf.txt
+            ${{ runner.temp }}/pm-main.txt
+            ${{ runner.temp }}/memory.txt

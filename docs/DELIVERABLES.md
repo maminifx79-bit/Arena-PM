@@ -14,6 +14,7 @@
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/recheck3.yml`
+- `.github/workflows/recheck6.yml`
 - `.github/workflows/release.yml`
 - `.github/workflows/speech-benchmark.yml`
 - `.github/workflows/targeted.yml`
@@ -179,6 +180,7 @@
 - `docs/PREVIEW_3.md`
 - `docs/PREVIEW_4.md`
 - `docs/PREVIEW_5.md`
+- `docs/PREVIEW_6.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
