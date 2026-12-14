@@ -48,6 +48,7 @@ object QuickParser {
     private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
+    internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,SpokenAlert.remind,SpokenAlert.offset)
     private val weekday = Regex(weekdays)
     private val corrections = setOf("نه","نه ببخشید","نه منظورم","نه اشتباه گفتم")
 

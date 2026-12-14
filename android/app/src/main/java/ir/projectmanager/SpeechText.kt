@@ -50,7 +50,7 @@ object SpeechText {
         val normalized = parts.map(Persian::normalize)
         val flat = normalized.joinToString(" ")
         val inside = BooleanArray(flat.length)
-        for (pattern in listOf(SpokenClock.explicitSpan,dateSpan,reference)) for (m in pattern.findAll(flat)) {
+        for (pattern in (listOf(SpokenClock.explicitSpan,SpokenClock.beforeHour,SpokenClock.shorthand,dateSpan,reference) + QuickParser.scheduleSpans)) for (m in pattern.findAll(flat)) {
             inside.fill(true,m.range.first,m.range.last+1)
         }
         if (names.isNotEmpty()) for (marker in nameStart.findAll(flat)) {

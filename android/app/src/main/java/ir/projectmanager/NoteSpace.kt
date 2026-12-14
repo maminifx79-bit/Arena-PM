@@ -183,6 +183,13 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     }
     var sessionStart by remember { mutableIntStateOf(row.body.length) }
     var reviewable by remember { mutableStateOf(false) }
+    var smartPreview by remember { mutableStateOf(false) }
+    var undoSmart by remember { mutableStateOf<String?>(null) }
+    fun setBody(text: String) {
+        body = TextFieldValue(text,TextRange(text.length))
+        row = row.copy(body=text)
+        scope.launch { persist() }
+    }
     fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
     val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
         val text = rendered(row.body,words)
@@ -258,7 +265,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                         Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
                     })
-                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) reviewable = false; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
+                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) { reviewable = false; undoSmart = null }; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
                     Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
                     cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
@@ -266,15 +273,20 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         field()
                     } })
                 if (!busy && !speech.listening && !conflict && reviewable) {
-                    Alternatives(speech.phrases) { index,phrase ->
+                    val prior = undoSmart
+                    if (prior == null) TextButton({ smartPreview = true },Modifier.testTag("smartNote")) {
+                        Icon(Icons.Rounded.AutoFixHigh,null)
+                        Text(tr("Preview smart formatting", "پیش‌نمایش ویرایش هوشمند"))
+                    } else TextButton({ undoSmart = null; setBody(prior) },Modifier.testTag("undoSmartNote")) {
+                        Text(tr("Undo smart formatting", "بازگرداندن متن دیکته"))
+                    }
+                    if (prior == null) Alternatives(speech.phrases) { index,phrase ->
                         val selected = speech.phrases[index].edit(phrase)
                         val updated = speech.phrases.toMutableList().also { it[index] = selected }
                         val text = NoteText.replay(row.body.take(sessionStart),updated,prefs)
                         if (text.length <= NoteText.LIMIT) {
                             speech.phrases[index] = selected
-                            body = TextFieldValue(text,TextRange(text.length))
-                            row = row.copy(body=text)
-                            scope.launch { persist() }
+                            setBody(text)
                         } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت")
                     }
                 }
@@ -285,13 +297,23 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; speech.start() } },enabled = !busy) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() } },enabled = !busy) {
                         Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
                         Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (body.text.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
                     }
                     Spacer(Modifier.weight(1f))
                     Text("${body.text.length} ${tr("characters", "نویسه")}  ·  ${if (row == last) tr("Saved", "ذخیره شد") else tr("Saving", "در حال ذخیره")}".faDigits(),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
                 }
+            }
+        }
+        if (smartPreview && reviewable && !conflict && !busy && !speech.listening) {
+            val base = row.body.take(sessionStart)
+            val originalTail = row.body.drop(sessionStart)
+            SmartReview(originalTail,speech.phrases.toList(),prefs,NoteText.LIMIT-base.length,
+                dismiss = { smartPreview = false }) { replacement ->
+                smartPreview = false
+                undoSmart = row.body
+                setBody(base+replacement)
             }
         }
         LaunchedEffect(Unit) { if (startMic) speech.start() }
@@ -356,4 +378,44 @@ private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit
             ReminderAccess()
         }
     },confirmButton = { Button({ scope.launch { dao.storeSettings(values.map { Setting(it.key,it.value) }); close() } }) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton(close) { Text(tr("Cancel", "انصراف")) } })
+}
+
+
+/** Preview and compare without writing until the user explicitly accepts. */
+@Composable
+internal fun SmartReview(original: String,phrases: List<SpeechPhrase>,prefs: Map<String,String>,available: Int,
+                         dismiss: () -> Unit,apply: (String) -> Unit) {
+    var raw by remember { mutableStateOf(false) }
+    val suggestion by produceState<String?>(null,original,phrases,prefs) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val text = SmartNote.draft(phrases,prefs)
+            // Preserve the separator between older writing and this session.
+            original.takeWhile(Char::isWhitespace) + text.trimStart()
+        }
+    }
+    val candidate = suggestion
+    val valid = candidate != null && candidate.isNotBlank() && candidate != original && candidate.length <= available
+    AlertDialog(onDismissRequest=dismiss,title={ Text(tr("Smart formatting", "ویرایش هوشمند")) },text={
+        Column {
+            Text(tr("Only this dictation. Check numbers and times before applying.",
+                "فقط دیکتهٔ اخیر تغییر می‌کند. مبلغ‌ها و ساعت‌ها را بررسی کنید."),style=MaterialTheme.typography.bodySmall)
+            when {
+                candidate == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                candidate.length > available -> Text(tr("Not enough space in this note.","ظرفیت یادداشت کافی نیست."))
+                !valid -> Text(tr("No changes suggested.","تغییری پیشنهاد نشد."))
+                else -> {
+                    TextButton({ raw = !raw },Modifier.testTag("compareNote")) {
+                        Text(if (raw) tr("Show suggestion", "نمایش پیشنهاد") else tr("Show original", "نمایش متن اولیه"))
+                    }
+                    val text = if (raw) original else candidate
+                    val paragraphs = remember(text) { text.lines().flatMap { it.chunked(1500).ifEmpty { listOf("") } } }
+                    key(raw) { LazyColumn(Modifier.fillMaxWidth().heightIn(max=320.dp)) {
+                        items(paragraphs) { Text(it,style=MaterialTheme.typography.bodyLarge) }
+                    } }
+                }
+            }
+        }
+    },confirmButton={ TextButton({ candidate?.let(apply) },Modifier.testTag("applyNote"),enabled=valid && !raw) {
+        Text(tr("Apply", "اعمال"))
+    } },dismissButton={ TextButton(dismiss) { Text(tr("Cancel", "انصراف")) } })
 }

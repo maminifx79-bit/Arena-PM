@@ -45,6 +45,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/ReminderCenterTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionsTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/SmartReviewTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SpokenBatchUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/StoreTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/WorkspaceTest.kt`
@@ -84,6 +85,7 @@
 - `android/app/src/main/java/ir/projectmanager/SectionUi.kt`
 - `android/app/src/main/java/ir/projectmanager/Sections.kt`
 - `android/app/src/main/java/ir/projectmanager/SettingsPanel.kt`
+- `android/app/src/main/java/ir/projectmanager/SmartNote.kt`
 - `android/app/src/main/java/ir/projectmanager/SpeechContext.kt`
 - `android/app/src/main/java/ir/projectmanager/SpeechText.kt`
 - `android/app/src/main/java/ir/projectmanager/SpokenAlert.kt`
@@ -110,6 +112,7 @@
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ReadinessStressTest.kt`
 - `android/app/src/test/java/ir/projectmanager/RecurrenceTest.kt`
+- `android/app/src/test/java/ir/projectmanager/SmartNoteTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechContextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechReplayTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechTextTest.kt`

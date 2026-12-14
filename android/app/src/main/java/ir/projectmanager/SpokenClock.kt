@@ -19,7 +19,10 @@ internal object SpokenClock {
     private val correction = Regex("(?<!\\p{L})($raw)[،,\\s]+نه(?:[،,\\s]+(?:ببخشید|منظورم|اشتباه گفتم))?[،,\\s]+($raw)(?![\\p{L}\\p{N}:])")
     private val period = Regex(" $periods$")
     private val timedAction = Regex("^$expression (?=\\S)")
-    private val quarterTo = Regex("(?<!\\S)(?:ساعت )?(?:(?:یک|یه) )?ربع به ($num)(?: ($periods))?(?!\\S)")
+    // Common conversational times. Require a unit before «به» and an
+    // explicit period after shorthand minutes to avoid consuming task counts.
+    val beforeHour = Regex("(?<!\\S)(?:ساعت )?(?:(?:(?:یک|یه) )?ربع|($num) دقیقه) (?:مانده |مونده )?به (?:ساعت )?($num)(?: ($periods))?(?!\\S)")
+    val shorthand = Regex("(?<!\\S)ساعت ($num) و ($num) ($periods)(?!\\S)")
     private val conjunction = Regex(" و ")
 
     /** Do not split a time or reminder at the conjunction inside a compound number. */
@@ -40,17 +43,28 @@ internal object SpokenClock {
         return result
     }
 
-    fun expandQuarter(text: String) = quarterTo.replace(text) { m ->
-        val hour = number(m.groupValues[1]) ?: return@replace m.value
-        if (hour !in 1..12) return@replace m.value
-        val period = when (val value = m.groupValues[2]) {
-            "ظهر" -> if (hour == 12) "صبح" else value
-            "صبح" -> if (hour == 12) "شب" else value
-            "شب" -> if (hour == 1) "صبح" else value
-            else -> value
+    fun expandQuarter(text: String): String {
+        val expanded = beforeHour.replace(text) { m ->
+            val (amount,target,whenSpoken) = m.destructured
+            val minutes = if (amount.isEmpty()) 15 else number(amount) ?: return@replace m.value
+            if (minutes !in 1..59) return@replace m.value
+            val hour = number(target) ?: return@replace m.value
+            if (hour !in 1..12) return@replace m.value
+            val period = when (val value = whenSpoken) {
+                "ظهر" -> if (hour == 12) "صبح" else value
+                "صبح" -> if (hour == 12) "شب" else value
+                "شب" -> if (hour == 1) "صبح" else value
+                else -> value
+            }
+            val previous = if (hour == 1) 12 else hour-1
+            "ساعت $previous و ${60-minutes} دقیقه $period".trimEnd()
         }
-        val previous = if (hour == 1) 12 else hour-1
-        "ساعت $previous و چهل و پنج دقیقه $period".trimEnd()
+        return shorthand.replace(expanded) { m ->
+            val (hour,minute,period) = m.destructured
+            val h = number(hour) ?: return@replace m.value
+            val min = number(minute) ?: return@replace m.value
+            if (h in 1..12 && min in 1..59) "ساعت $h و $min دقیقه $period" else m.value
+        }
     }
 
     fun number(value: String): Int? {

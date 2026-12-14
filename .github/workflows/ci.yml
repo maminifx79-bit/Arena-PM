@@ -66,12 +66,12 @@ jobs:
           import pathlib, xml.etree.ElementTree as ET
           for path in pathlib.Path('android/app/build/test-results').rglob('TEST-*.xml'):
               root = ET.parse(path).getroot()
+              for case in root.iter("testcase"):
+                  for f in case.iter("failure"):
+                      print("::error::",case.get("name"), " ".join((f.text or "").splitlines()[:12])[:1000])
               for output in root.iter('system-out'):
                   for line in (output.text or '').splitlines():
                       if line.startswith('GOLDEN '): print('::notice::' + line)
-              for case in root.iter('testcase'):
-                  for f in case.iter('failure'):
-                      print('::notice::',case.get('name'), ' '.join((f.text or '').splitlines()[:12])[:1000])
           PY
       - name: Check exported Room schema
         if: always()
