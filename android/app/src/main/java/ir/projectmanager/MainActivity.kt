@@ -50,6 +50,19 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(base: android.content.Context) {
         super.attachBaseContext(UiLanguage.localized(base))
     }
+    // The dashboard owns its options. Do not create a second PhoneWindow
+    // options panel (TYPE_APPLICATION_ATTACHED_DIALOG) for a hardware MENU.
+    private var menuRequest by mutableIntStateOf(0)
+    override fun onCreatePanelMenu(featureId: Int, menu: android.view.Menu): Boolean =
+        featureId != android.view.Window.FEATURE_OPTIONS_PANEL && super.onCreatePanelMenu(featureId,menu)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) menuRequest++
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
     private var notificationTask by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -83,7 +96,7 @@ class MainActivity : ComponentActivity() {
                 titleMedium = t.titleMedium.copy(fontFamily = font), titleLarge = t.titleLarge.copy(fontFamily = font),
                 headlineSmall = t.headlineSmall.copy(fontFamily = font))
             CompositionLocalProvider(LocalLayoutDirection provides if (UiLanguage.persian) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records(), prefs,notificationTask) { notificationTask = null } }
+                MaterialTheme(colorScheme = colors, typography = type) { Dashboard(store.records(), prefs,notificationTask,menuRequest) { notificationTask = null } }
             }
         }
     }
@@ -106,7 +119,7 @@ fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
 }
 
 @Composable
-fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consumed: () -> Unit) {
+fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRequest: Int = 0, consumed: () -> Unit) {
     val database = androidx.compose.ui.platform.LocalContext.current.db()
     val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
     var sectionDraft by remember { mutableStateOf<Pair<Section,Boolean>?>(null) }
@@ -141,6 +154,16 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     val project = projects.find { it.id == selected }
     val browse = page == Page.PROJECTS && project == null
     var noteLink by rememberSaveable { mutableStateOf<String?>(null) }
+    var handledMenu by remember { mutableIntStateOf(menuRequest) }
+    LaunchedEffect(menuRequest) {
+        if (menuRequest != handledMenu) {
+            handledMenu = menuRequest
+            if (!alerts && capture == null && !settings && draft == null && projectDraft == null &&
+                sectionDraft == null && page != Page.NOTES) {
+                if (browse) settings = true else menu = !menu
+            }
+        }
+    }
     LaunchedEffect(openTask,draft?.id,capture) {
         if (openTask != null && draft == null && capture == null) {
             alerts = false

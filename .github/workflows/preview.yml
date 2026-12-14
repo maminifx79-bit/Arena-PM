@@ -1,4 +1,4 @@
-name: Project Manager APK and Android Files and language checks
+name: Project Manager Preview 3 · signed compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']

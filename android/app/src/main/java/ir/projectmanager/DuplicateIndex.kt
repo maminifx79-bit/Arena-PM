@@ -5,7 +5,7 @@ package ir.projectmanager
 internal class DuplicateIndex(tasks: List<Task>) {
     private class Title(value: String) {
         val key = Persian.key(value)
-        val words = Persian.normalize(value).split(' ').filter(String::isNotBlank).toSet()
+        val words = Persian.normalize(value).split(' ').filter { word -> word.any(Char::isLetterOrDigit) }.toSet()
         fun matches(other: Title): Boolean {
             if (key == other.key) return true
             val a = words.size

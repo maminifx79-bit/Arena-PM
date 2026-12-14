@@ -19,6 +19,8 @@ fi
 adb shell monkey "${args[@]}" -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
+    adb shell dumpsys window lastanr | grep -E 'mCurrentFocus=|mFocusedApp=|AtchDlg:|mLastFocus=' | cut -c1-220 | head -10 | sed 's/^/::notice::/' || true
+    adb shell dumpsys gfxinfo "$pkg" | grep -E 'DecorView|PopupLayout|Window: ' | head -12 | cut -c1-180 | sed 's/^/::notice::/' || true
     # Retain only the tested process main stack from this disposable emulator.
     adb shell dumpsys activity lastanr-traces > "$RUNNER_TEMP/lastanr.txt" || true
     adb shell "su 0 sh -c 'cat /data/anr/anr_*'" >> "$RUNNER_TEMP/lastanr.txt" 2>/dev/null || true
