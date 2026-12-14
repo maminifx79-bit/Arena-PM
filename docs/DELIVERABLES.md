@@ -172,6 +172,7 @@
 - `docs/PREVIEW_2_AUDIT.md`
 - `docs/PREVIEW_3.md`
 - `docs/PREVIEW_4.md`
+- `docs/PREVIEW_5.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
