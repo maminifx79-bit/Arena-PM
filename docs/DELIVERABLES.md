@@ -31,6 +31,7 @@
 - `android/app/src/androidTest/java/ir/avayekar/QuickAddTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/SectionsTest.kt`
+- `android/app/src/androidTest/java/ir/avayekar/SpokenBatchUiTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/StoreTest.kt`
 - `android/app/src/androidTest/java/ir/avayekar/WorkspaceTest.kt`
 - `android/app/src/main/AndroidManifest.xml`
@@ -85,6 +86,7 @@
 - `android/app/src/test/java/ir/avayekar/QuickParserTest.kt`
 - `android/app/src/test/java/ir/avayekar/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/avayekar/SpeechTextTest.kt`
+- `android/app/src/test/java/ir/avayekar/SpokenBatchTest.kt`
 - `android/app/src/test/java/ir/avayekar/SpokenClockTest.kt`
 - `android/app/src/test/java/ir/avayekar/TaskIndexTest.kt`
 - `android/app/src/test/java/ir/avayekar/TranscriptTest.kt`

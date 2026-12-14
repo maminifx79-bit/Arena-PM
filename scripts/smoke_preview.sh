@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.avayekar.rc7
+pkg=ir.avayekar.rc8
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 python - <<'PYTHON'
 import subprocess,time
 start=time.monotonic_ns()
-subprocess.run(['adb','install','delivery/Avaye-Kar-RC7.apk'],check=True)
+subprocess.run(['adb','install','delivery/Avaye-Kar.apk'],check=True)
 print(f'::notice::adb install including transfer {round((time.monotonic_ns()-start)/1e6)} ms')
 PYTHON
 adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch.txt"

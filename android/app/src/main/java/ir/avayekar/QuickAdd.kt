@@ -86,13 +86,20 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
     // non-contact fragment could still be a single instruction.
     if (rows.size == 2 && rows.first().joinWith(rows.last()) != null) {
         fun contact(row: Suggestion) = row.title.startsWith("تماس با ") || Communication.isContact(row.detail.ifBlank { row.title })
-        if (contact(rows.first()) && !contact(rows.last())) return false
+        val next = rows.last()
+        val independent = next.title.startsWith("خرید ") || next.title.startsWith("ارسال ") ||
+            next.title.startsWith("جلسه ") || next.title.endsWith(" بنویسم")
+        if (contact(rows.first()) && !contact(next) && !independent) return false
     }
     val seen = mutableSetOf<Triple<String?,String?,String>>()
     return rows.size in 1..30 && rows.all { r ->
         val destination = r.project ?: r.newProject?.let(Persian::key)
         val key = Persian.key(r.title)
-        r.namedProject && destination != null && key.isNotEmpty() && r.note.isBlank() && !r.needsReview &&
+        // An unambiguous local match is also a destination. In mixed batches a
+        // clearly spoken action without a destination belongs in the inbox.
+        val inbox = rows.size > 1 && rows.any { it.project != null || it.newProject != null } && r.title.contains(' ')
+        (destination != null || inbox) && key.isNotEmpty() && !SpeechText.ghostTask(r.title) &&
+            (r.namedProject || r.title.contains(' ')) && r.note.isBlank() && !r.needsReview &&
             r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) &&
             seen.add(Triple(destination,r.date?.toString(),key)) && tasks.none {
                 r.project != null && it.project_id == r.project && !it.is_completed && it.deleted_at == null &&
@@ -113,6 +120,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         .filter { !it.is_completed && it.deleted_at == null }
         .mapTo(mutableSetOf()) { Triple(it.project_id,it.due_date,Persian.key(it.title)) }
     val rows = items.mapIndexed { index,item ->
+        require(!automatic || !SpeechText.ghostTask(item.title))
         require(!item.needsReview && item.ambiguousHour == null && (item.reminder == null || item.time != null && item.date != null))
         val id = item.newProject?.let { name ->
             val key = Persian.key(name)
@@ -148,7 +156,10 @@ internal suspend fun Store.undoCapture(receipt: Receipt) = withTransaction {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
-             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit, saved: (Receipt) -> Unit) {
+             projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
+             dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
+                 rememberDictation(continuous,onWords = receive)
+             }, saved: (Receipt) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
     val vocabulary = remember(projects,aliases,tasks) { ProjectVocabulary.build(projects,aliases,tasks) }
@@ -160,7 +171,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     var manualEdit by rememberSaveable { mutableStateOf(false) }
-    val speech = rememberDictation(prefs["continuous"] != "false") {
+    val speech = dictation(prefs["continuous"] != "false") {
         input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
         fromVoice = true
     }
@@ -168,9 +179,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val focus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
     val command = remember(typed,today) { LocalCommand.parse(typed,today) }
-    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial,today) {
+    val voiceInput = (fromVoice || speech.listening) && !manualEdit
+    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial,today,voiceInput) {
         if (command != null) return@remember emptyList<Suggestion>()
-        QuickParser.parse(typed,today,vocabulary,current,defaultDay,sections,initial,prefs["compact"] != "false").map { row ->
+        QuickParser.parse(typed,today,vocabulary,current,defaultDay,sections,initial,prefs["compact"] != "false",voice = voiceInput).map { row ->
             val auto = (prefs["automatic"] ?: "0").toIntOrNull()
             if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
         }

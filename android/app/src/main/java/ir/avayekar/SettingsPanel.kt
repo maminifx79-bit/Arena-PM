@@ -51,7 +51,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Text("با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود.")
                 HorizontalDivider()
                 Text("گفتار و ثبت سریع",style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) { Text("ثبت خودکار گفتار و ساخت پروژهٔ نام‌برده",Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text("ثبت و دسته‌بندی خودکار پس از پایان گفتار",Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه",Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("خلاصه‌سازی عنوان‌ها",Modifier.weight(1f)); Switch(compact,{ compact = it }) }
                 HorizontalDivider()

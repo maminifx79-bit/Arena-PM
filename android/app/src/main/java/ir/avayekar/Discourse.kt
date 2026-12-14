@@ -24,8 +24,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     }
 
     // Explicit project markers only. Keep a multiword name up to a spoken task boundary.
-    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
-    private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی")
+    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|جارو|ظرف|لباس|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
+    private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی","ما","اون","این")
     private fun candidate(rest: String): String? {
         val words = rest.split(' ')
         val boundary = (1 until words.size).firstOrNull { taskStart.matches(words[it]) }
@@ -51,6 +51,12 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             .replace(Regex("(?<![0-9۰-۹])[:：](?![0-9۰-۹])")," ")
             .replace(Regex("(پروژه|سکشن|بخش|برای|توی|ساعت|به|با) *\\n+"),"$1 ")
             .replace(Regex("(?i)(?:سکشن های|سکشنِ|سِکشن|سکشن ی|سکشن‌ِ|سکشنه) "),"سکشن ")
+            .replace(Regex("(?<!\\S)(?:یه |یک )?پروژه (?:جدید )?([^،؛,.!؟\\n]{1,55}?) (?:بساز|ایجاد کن)(?: و)?(?: (?:توی|برای|در) (?:اون|همون|این)(?: پروژه)?)?(?=\\s|[،؛,.!؟]|$)")) { m ->
+                // «پروژه آسمان لوگو بساز» describes a task, not a project named آسمان لوگو.
+                val words = m.groupValues[1].split(' ')
+                if (words.size > 5 || words.drop(1).any { taskStart.matches(it) || it == "و" }) m.value
+                else "پروژه ${m.groupValues[1]}؛"
+            }
         val suffix = Regex("^(.+?) (?:رو |را )?(?:بذار |بگذار )?((?:(?:برای|توی|تو|در|داخل|واسه) )?(?:پروژه |سکشن |بخش |#|/).+?)(?: بذار| بگذار| ثبت کن| اضافه کن)?$")
         return normalized.split(Regex("[؛;،,\\n.!؟]+")).joinToString(" ؛ ") { chunk ->
             val text = chunk.trim()
@@ -78,7 +84,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             if (project) {
                 val match = prefix(rest,projectNames.keys)
                 if (h == null && (match == null || (plain == null && match != rest &&
-                        (match in listOf("خرید","کار","خانه","شخصی","کاری") || text != input.trim())))) break
+                        (match in listOf("خرید","کار","خانه","خونه","منزل","شرکت","شخصی","کاری") || text != input.trim())))) break
                 val id = match?.let { projectNames[Persian.key(it)]?.distinct()?.singleOrNull() }
                 uncertain = false
                 proposed = if (match == null && h != null) candidate(rest) else null

@@ -56,7 +56,7 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc7"
+            applicationIdSuffix = ".rc8"
             versionNameSuffix = "-rc.7"
             isDebuggable = false
             matchingFallbacks += listOf("release")

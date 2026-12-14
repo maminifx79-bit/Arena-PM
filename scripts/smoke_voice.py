@@ -28,7 +28,7 @@ def find(label, timeout=40):
 
 
 if __name__ == '__main__':
-    package = 'ir.avayekar.rc7'
+    package = 'ir.avayekar.rc8'
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'
     adb('shell', 'pm', 'grant', package, 'android.permission.RECORD_AUDIO')

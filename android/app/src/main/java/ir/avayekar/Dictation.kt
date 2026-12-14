@@ -89,7 +89,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         scope.launch {
             var received = false
             fun deliver(segment: Transcript) {
-                val words = if (notes) segment.words else SpeechText.clean(segment.words,true)
+                val words = if (notes) segment.words else SpeechText.taskSegment(segment.words)
                 voice.partial = ""
                 if (words.isBlank()) return
                 received = true
@@ -104,11 +104,12 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                     var hasWords = false
                     capture(stop, ready = { withContext(Dispatchers.Main) { voice.preparing = false } }) { chunk ->
                         val result = decoder.feed(chunk)
+                        val useful = result != null && result.words.isNotBlank() && (notes || !SpeechText.ghostTask(result.words))
                         frames++
                         if (result != null || frames % 3 == 0) {
-                            val partial = if (result == null) decoder.partial() else ""
-                            if (!result?.words.isNullOrBlank() || partial.isNotBlank()) lastText = frames
-                            if (!result?.words.isNullOrBlank()) {
+                            val partial = if (result == null) decoder.partial().takeUnless { !notes && SpeechText.ghostTask(it) }.orEmpty() else ""
+                            if (useful || partial.isNotBlank()) lastText = frames
+                            if (useful) {
                                 hasWords = true
                                 if (!keepGoing) stop.set(true)
                             }

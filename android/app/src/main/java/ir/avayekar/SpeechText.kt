@@ -20,6 +20,24 @@ object SpeechText {
             .replace(Regex("(?:^| )((?:با|به|برای|ساعت|پروژه) [^ ،,]+) \\1(?= |$)")," $1")
         return text.trim(' ','،',',','؛').takeIf { it.any(Char::isLetterOrDigit) }.orEmpty()
     }
+    // The offline decoder sometimes emits a standalone «ما» at an endpoint.
+    // Never delete the pronoun from real text, typed tasks or note dictation.
+    private val ghost = Regex("(?:و )?ما(?: ما)*")
+    fun ghostTask(raw: String) = ghost.matches(Persian.normalize(raw).trim(' ','.',',','!',';','?'))
+    fun taskSegment(raw: String): String = clean(raw,true).takeUnless(::ghostTask).orEmpty()
+
+    private val speechIntro = Regex("^(?:خب |لطفا )?(?:من )?(?:می[ ‌]?خوام |می[ ‌]?خواهم )?(?=(?:برای |توی |در )?پروژه )")
+    private val listIntro = Regex("(?<!\\S)(?:و )?(?:(?:یه|یک) کار دیگه(?: هم)?|(?:دو|سه|چهار|پنج|چند|[۲-۹2-9]) تا کار) دارم(?=\\s|$)")
+    private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
+    fun taskBatch(input: String): String {
+        val text = input.lineSequence().filterNot(::ghostTask).joinToString("\n") { it.trim().replace(speechIntro,"") }
+            .replace(listIntro,"؛ ")
+        // Bare ordinals are list markers only with evidence of an ordered list.
+        return if (ordinal.findAll(text).take(2).map { it.groupValues[1] }.toList() == listOf("اول","دوم"))
+            text.replace(ordinal) { if (it.range.first >= 4 && text.regionMatches(it.range.first-4,"کار ",0,4)) it.value else "کار ${it.groupValues[1]} " }
+        else text
+    }
+
     data class Pick(val text: String,val uncertain: Boolean)
     // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
     private fun destinations(text: String,names: Set<String>): List<String?> =

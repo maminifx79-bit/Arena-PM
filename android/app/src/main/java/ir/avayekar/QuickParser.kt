@@ -45,7 +45,7 @@ object QuickParser {
         "low" to "(?:با )?اولویت پایین(?:ی)?(?: داره)?|کم اهمیت|p4",
         "normal" to "(?:با )?اولویت (?:معمولی|متوسط)|p3"
     ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
-    private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بگیرم|فوریه|داره)$")
+    private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بشورم|بچینم|فوریه|داره)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )بعد)(?!\\S))\\s*")
 
@@ -58,8 +58,9 @@ object QuickParser {
         val parts = mutableListOf<String>()
         val prepared = input.replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
             .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |قسمت |/[^0-9]))"),"؛$1")
+            .replace(Regex("(?<!\\S)(?:و )?(?:کار|تسک) (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )"),"؛")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
-            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر").replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
@@ -123,14 +124,16 @@ object QuickParser {
 
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
-              compact: Boolean = true): List<Suggestion> {
+              compact: Boolean = true, voice: Boolean = false): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val speech = Communication(input,discourse.destinationKeys)
-        val parts = split(discourse.prepare(SpokenClock.repair(speech.protect(input))))
+        val transcript = if (voice) SpeechText.taskBatch(input) else input
+        val speech = Communication(transcript,discourse.destinationKeys)
+        val parts = split(discourse.prepare(SpokenClock.repair(speech.protect(transcript))))
         var seriesDay: LocalDate? = null
         var seriesOwner: Triple<String?,String?,String?>? = null
         var pending = ""
         return parts.mapIndexedNotNull { index,part ->
+            if (voice && SpeechText.ghostTask(part)) return@mapIndexedNotNull null
             val inline = Regex("^(.+?) (#[^ ]+)(.*)$").matchEntire(part)
             val route = discourse.route(inline?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: part)
             val original = pending + part
@@ -141,6 +144,7 @@ object QuickParser {
             }
             pending = ""
             if (text.isBlank() || text in listOf("خب","خوب","بدون","حالا","بریم سراغ","بعدش","و")) return@mapIndexedNotNull null
+            if (voice && SpeechText.ghostTask(text)) return@mapIndexedNotNull null
             val warnings = mutableListOf<String>()
             if (text.contains("بعدا") || text.contains("باهاش")) warnings += "زمان یا مخاطب را بررسی کنید"
             val hits = if (route.pinned) emptyList() else projectHits(text,projects)
@@ -228,6 +232,7 @@ object QuickParser {
             if (title.isEmpty() && original.isBlank()) return@mapIndexedNotNull null
             val linked = speech.linked(original)
             val summary = if (linked) speech.restore(title) else if (compact) discourse.summarize(title) else title
+            if (voice && SpeechText.ghostTask(summary)) return@mapIndexedNotNull null
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,

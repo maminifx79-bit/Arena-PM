@@ -15,15 +15,20 @@ object ProjectVocabulary {
     fun build(projects: List<Project>, aliases: List<Alias>, tasks: List<Task>): List<Vocabulary> {
         val byId = aliases.groupBy { it.project_id }
         val history = tasks.filter { it.project_id != null && it.deleted_at == null }.groupBy { it.project_id }
-        return projects.filterNot { it.is_archived }.map { p ->
+        val active = projects.filterNot { it.is_archived }
+        val spokenNames = mapOf("خانه" to listOf("خونه","منزل"), "کاری" to listOf("شرکت","کاریم"),
+            "شخصی" to listOf("شخصیم"), "خرید" to listOf("خریدها"))
+        val taken = (active.map { it.name } + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
+        return active.map { p ->
             val terms = byId[p.id].orEmpty()
             val names = listOf(p.name) + terms.filter { it.kind == "alias" }.map { it.alias }
+            val spoken = spokenNames[Persian.key(p.name)].orEmpty().filterNot { Persian.key(it) in taken }
             val known = names.map(Persian::key)
             val category = domains.filter { (labels,_) -> labels.any { Persian.key(it) in known } }.flatMap { it.second }
             val learned = history[p.id].orEmpty().take(150).flatMap { task ->
                 Persian.normalize(task.title).split(' ').distinct().filter { word -> word.length >= 4 && word !in generic && word.all(Char::isLetter) }
             }.groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
-            Vocabulary(p.id,names,terms.filter { it.kind == "keyword" }.map { it.alias },(category + learned).distinct())
+            Vocabulary(p.id,names + spoken,terms.filter { it.kind == "keyword" }.map { it.alias },(category + learned).distinct())
         }
     }
 }

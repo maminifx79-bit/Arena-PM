@@ -362,7 +362,10 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
             else if (saved.all { it.date == today }) go(Page.TODAY) else go(Page.ALL)
             scope.launch {
                 snack.currentSnackbarData?.dismiss()
-                val message = "${saved.size} کار ثبت شد" + if (receipt.created.isEmpty()) "" else " · ${receipt.created.size} پروژه ساخته شد"
+                val destinations = saved.mapNotNull { it.project }.distinct().size
+                val message = "${saved.size} کار ثبت شد" +
+                    (if (destinations > 1) " · $destinations پروژه" else "") +
+                    (if (receipt.created.isEmpty()) "" else " · ${receipt.created.size} پروژه ساخته شد")
                 if (snack.showSnackbar(message.faDigits(),"برگردان",duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
                     database.undoCapture(receipt)
                     if (receipt.created.any { it.id == selected }) go(Page.TODAY)
