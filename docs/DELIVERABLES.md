@@ -3,6 +3,7 @@
 - `.editorconfig`
 - `.gitattributes`
 - `.githooks/pre-commit`
+- `.github/workflows/acceptance-probes.yml`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/audit-preview2.yml`
 - `.github/workflows/ci.yml`
@@ -168,6 +169,7 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
+- `qa/Preview2Audit.kt`
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
