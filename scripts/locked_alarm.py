@@ -86,9 +86,12 @@ def test():
                             raise RuntimeError('Missing bundled bell channel or sound URI on ' + title)
                     time.sleep(1.5)
                     events = shell('logcat','-b','events','-d','-s','notification_alert:I')
-                    beeps = [line for line in events.splitlines() if pkg in line and re.search(r',[01],1,[01]\]',line)]
-                    if api == 33 and not beeps:
-                        raise RuntimeError('No Android 13 beep event: ' + str([line for line in events.splitlines() if pkg in line])[:220])
+                    # EventLog adds politeness (API 35) and mute reason (API 36)
+                    # after key,buzz,beep,blink. Only the beep field counts.
+                    beeps = [line for line in events.splitlines() if pkg in line and
+                             re.search(r'notification_alert\s*:\s*\[[^,]+,[01],1,[01](?:,-?\d+){0,2}\]',line)]
+                    if not beeps:
+                        raise RuntimeError(f'No Android API {api} beep event: ' + str([line for line in events.splitlines() if pkg in line])[:220])
                     print(f'::notice::API {api} posted bell URI on each alert; Android beep events: {len(beeps)}')
                 return
             time.sleep(.65)

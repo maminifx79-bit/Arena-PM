@@ -5,6 +5,7 @@
 - `.githooks/pre-commit`
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/audit-preview2.yml`
+- `.github/workflows/beep-check.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/control.yml`
 - `.github/workflows/diagnose6.yml`
