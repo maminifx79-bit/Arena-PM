@@ -46,6 +46,9 @@ public class Probe extends android.app.Instrumentation {
     }
 }
 JAVA
+if [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager ]]; then
+    sed -i "s/ir\\.projectmanager\\.preview6/ir.projectmanager/g" Probe.java
+fi
 javac --release 11 -classpath "$platform" -d . Probe.java
 "$tools/d8" --min-api 28 --lib "$platform" qa/pmprobe/Probe.class
 "$tools/aapt" package -M AndroidManifest.xml -I "$platform" -F probe.apk

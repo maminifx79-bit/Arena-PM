@@ -42,4 +42,5 @@ jobs:
           script: |
             scripts/offline_emulator.sh
             adb install android/app/build/outputs/apk/debug/app-debug.apk
+            if [ "${{ matrix.api }}" = 28 ]; then scripts/editor_probe.sh; fi
             python scripts/permission_setup.py

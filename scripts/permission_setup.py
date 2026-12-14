@@ -48,7 +48,13 @@ def test():
             assert f'android.permission.{name}: granted={str(allow).lower()}' in dump, name
         shell('input','tap',*find('Close'))
         shell('input','tap',*find('New task'))
-        find('What needs doing?')
+        if api == 28:
+            from editor_pressure import probe
+            probe('no')
+            shell('input','text','pm6789')
+            probe('yes')
+        else:
+            find('What needs doing?')
         print(f'::notice::API {api} runtime permissions allow={allow}: native prompts, OS state and task editor verified')
 
 
