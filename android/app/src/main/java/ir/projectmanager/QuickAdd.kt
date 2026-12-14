@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** Match Room's instant-based offset, including midnight and daylight-saving transitions. */
 internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
@@ -227,7 +228,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
     val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
     val dao = db.records()
-    val previousDraft by remember(dao) { dao.draftText() }.collectAsState(null)
+    // null means Room has not answered yet; empty means there is no draft.
+    // Don't animate the IME under a newly appearing Resume/Discard row.
+    val previousDraft by remember(dao) { dao.draftText().map { it.orEmpty() } }.collectAsState(null)
     var touched by rememberSaveable { mutableStateOf(false) }
     suspend fun storeText(text: String) {
         if (text.isNotBlank()) dao.storeSettings(listOf(Setting("capture.draft",text)))
@@ -277,10 +280,21 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 Text(if (speech.preparing) tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…") else if (speech.listening) tr("Listening…  ${speech.elapsed} s", "گوش می‌دهم…  ${speech.elapsed} ثانیه").faDigits() else if (fromVoice) tr("Voice capture", "ثبت با صدا") else tr("Quick add", "افزودن سریع"),Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,tr("Close", "بستن")) }
             }
-            if (!speech.listening && input.isEmpty() && !previousDraft.isNullOrBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ input = previousDraft.orEmpty(); manualEdit = true },Modifier.testTag("resumeDraft")) { Text(tr("Resume draft", "ادامهٔ پیش‌نویس قبلی")) }
-                    TextButton({ scope.launch { dao.forgetDraft() } }) { Text(tr("Discard draft", "حذف پیش‌نویس")) }
+            val resumable = previousDraft
+            if (!speech.listening && input.isEmpty() && !resumable.isNullOrBlank()) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({
+                        if (input.isEmpty() && !busy && !speech.listening) {
+                            input = resumable
+                            manualEdit = true
+                            focus.requestFocus()
+                        }
+                    },Modifier.weight(1f).testTag("resumeDraft"),enabled = !busy) {
+                        Text(tr("Resume draft", "ادامهٔ پیش‌نویس قبلی"))
+                    }
+                    TextButton({ scope.launch { dao.forgetDraft() } },Modifier.weight(1f),enabled = !busy) {
+                        Text(tr("Discard draft", "حذف پیش‌نویس"))
+                    }
                 }
             }
             BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; manualEdit = it.isNotBlank(); failure = "" } },
@@ -293,10 +307,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         field()
                     }
                 })
-            LaunchedEffect(Unit) {
-                if (!started) {
+            LaunchedEffect(previousDraft != null) {
+                if (!started && (spoken || previousDraft != null)) {
                     started = true
-                    if (spoken) speech.start() else focus.requestFocus()
+                    if (spoken) speech.start() else if (previousDraft.isNullOrBlank()) focus.requestFocus()
                 }
             }
             if (speech.listening) Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {

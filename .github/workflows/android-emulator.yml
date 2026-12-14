@@ -1,4 +1,4 @@
-name: Verify reminder navigation, speech and data integrity under mixed input
+name: Verify draft recovery, reminder navigation and data integrity on Android 9, 11 and 14
 on:
   workflow_dispatch:
   workflow_call:

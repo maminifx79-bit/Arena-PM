@@ -25,10 +25,11 @@ class DraftTest {
         rule.activityRule.scenario.recreate()
         rule.onNodeWithTag("newTask").performClick()
         rule.waitUntil(8000) { rule.onAllNodesWithTag("resumeDraft").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("resumeDraft").performClick()
+        rule.onNodeWithTag("resumeDraft").assertIsDisplayed().performClick()
         rule.onNodeWithTag("quickInput").assertTextContains(text)
         rule.awaitCapturePreview()
-        rule.onNodeWithTag("confirmQuick").performClick()
+        assertEquals(text,runBlocking { dao.draftText().first() })
+        rule.onNodeWithTag("confirmQuick").assertIsEnabled().performClick()
         rule.waitUntil(8000) { runBlocking { dao.draftText().first() == null } }
     }
 
