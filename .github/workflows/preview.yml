@@ -1,4 +1,4 @@
-name: Offline APK and Android Files installation checks
+name: Project Manager APK and Android Files installation checks
 on:
   workflow_dispatch:
   push:

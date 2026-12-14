@@ -1,4 +1,4 @@
-name: Android regression with bilingual Project Manager
+name: Android regression with Project Manager locale changes
 on:
   workflow_dispatch:
   workflow_call:

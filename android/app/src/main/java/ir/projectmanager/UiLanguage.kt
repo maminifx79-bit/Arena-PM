@@ -1,4 +1,4 @@
-package ir.avayekar
+package ir.projectmanager
 
 import android.content.Context
 import android.content.res.Configuration
