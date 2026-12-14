@@ -15,6 +15,8 @@ def launch():
 
 if __name__ == '__main__':
     import os
+    import sys
+    sys.excepthook = lambda typ, value, tb: print(f"::error::Locale smoke test: {typ.__name__}: {value}")
     package = os.environ.get('PM_TEST_PACKAGE', 'ir.projectmanager.preview2')
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'

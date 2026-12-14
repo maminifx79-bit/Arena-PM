@@ -11,8 +11,11 @@ PYTHON
 adb shell am start -S -W -n "$pkg/ir.projectmanager.MainActivity" > "$RUNNER_TEMP/launch.txt"
 grep -q 'Status: ok' "$RUNNER_TEMP/launch.txt"
 grep 'TotalTime:' "$RUNNER_TEMP/launch.txt" | sed 's/^/::notice::/'
-for attempt in 1 2 3 4; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null || continue
+# A 16 KiB emulator may finish am start before its accessibility tree is ready.
+# Wait without relaunching, and never accept the previous dump on an idle timeout.
+deadline=$((SECONDS + 40))
+while ((SECONDS < deadline)); do
+    adb shell uiautomator dump /sdcard/ui.xml | grep -qi 'dumped' || continue
     adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/window.xml"
     if grep -q 'Notes' "$RUNNER_TEMP/window.xml" && grep -q 'Reminders' "$RUNNER_TEMP/window.xml" && grep -q 'Today' "$RUNNER_TEMP/window.xml" && grep -q 'Voice capture' "$RUNNER_TEMP/window.xml" && grep -q 'New task' "$RUNNER_TEMP/window.xml"; then
         adb shell pidof "$pkg"
@@ -38,5 +41,7 @@ for attempt in 1 2 3 4; do
         exit 0
     fi
 done
+adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | head -2 | cut -c1-220 | sed 's/^/::notice::/' || true
+adb logcat -b events -d | grep -F "$pkg" | grep -E 'am_anr|am_crash|am_proc_died' | tail -4 | cut -c1-220 | sed 's/^/::notice::/' || true
 echo '::error::Dashboard not visible after install'
 exit 1

@@ -19,6 +19,7 @@ def main():
     find('Today')
     pid = adb('shell', 'pidof', package)
     for exit_path in ('close', 'back', 'resume', 'settings'):
+        print('Reminder navigation:', exit_path, flush=True)
         adb('shell', 'input', 'tap', *find('Reminders'))
         find('Set a reminder on a task or note.')
         if exit_path == 'resume':
