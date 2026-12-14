@@ -52,6 +52,8 @@ def main():
     assert package == 'ir.projectmanager.preview9' and shell('getprop','ro.kernel.qemu')=='1'
     assert shell('settings','get','global','airplane_mode_on') == '1'
     shell('pm','grant',package,'android.permission.POST_NOTIFICATIONS')
+    # Establish a non-muted phone as the baseline (test emulator only).
+    shell('cmd','media_session','volume','--stream','5','--set','5')
     for silent in (True,False):
         settings()
         button = locate('Notification sound',switch=True)
@@ -62,6 +64,9 @@ def main():
         settings()
         assert locate('Notification sound',switch=True).get('checked') == str(not silent).lower(), 'Stale after restart'
         test = locate('Send test notification')
+        # Let the accessibility automation service detach before alerting.
+        time.sleep(3)
+        print('::notice::Emulator volume: '+shell('cmd','media_session','volume','--stream','5','--get')[-160:])
         adb('logcat','-b','events','-c')
         press(test)
         time.sleep(1)
@@ -79,6 +84,11 @@ def main():
         assert channel in samples[0].splitlines()[0], 'Incorrect active channel'
         assert any('notification_enqueue' in line for line in entries), 'No fresh event log'
         beep = any(package in line and re.search(r',[01],1,[01]\]',line) for line in lines)
+        if beep == silent:
+            debug = shell('dumpsys','notification')
+            print('::notice::Effects: '+str([v.strip() for v in debug.splitlines() if 'disable_effects' in v.lower() or 'mDisableNotificationEffects' in v or 'mListenerHints=' in v or 'mCallState=' in v][-6:])[:700])
+            print('::notice::Ringer: '+str([v.strip() for v in audio.splitlines() if 'ringer mode' in v.lower() or 'internal =' in v or 'external =' in v or 'muted streams' in v][:8]))
+            print('::notice::Log: '+str([v for v in shell('logcat','-d','-s','NotificationService:V').splitlines() if 'Muting' in v or 'suppress' in v][-3:])[:500])
         assert beep != silent, f'{channel} unexpected beep={beep}: {lines[-2:]}'
         print(f'::notice::{channel} persisted after restart, sample delivered, system beep={beep}')
 
