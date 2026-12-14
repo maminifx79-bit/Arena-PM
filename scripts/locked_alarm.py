@@ -54,9 +54,11 @@ def test():
         raise RuntimeError('Keyguard not showing with display asleep')
     shell('dumpsys','battery','unplug')
     try:
-        shell('dumpsys','deviceidle','force-idle')
-        if 'mState=IDLE' not in shell('dumpsys','deviceidle'):
-            raise RuntimeError('Could not enter idle mode')
+        shell('dumpsys','deviceidle','enable','deep')
+        forced = shell('dumpsys','deviceidle','force-idle','deep')
+        state = shell('dumpsys','deviceidle','get','deep')
+        if state != 'IDLE':
+            raise RuntimeError(f'Could not enter idle mode: {forced}, deep={state}')
         print('::notice::Scheduled from UI; process absent, screen asleep, keyguard showing and Doze forced',flush=True)
         remaining = due - int(shell('date','+%s'))
         if not 8 <= remaining <= 125:

@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 
 private val queueLock = Mutex()
 internal fun Context.alertWake(): PendingIntent = PendingIntent.getBroadcast(this,0,
-    Intent(this,AlarmReceiver::class.java).setAction("ir.projectmanager.DUE"),PendingIntent.FLAG_IMMUTABLE)
+    Intent(this,AlarmReceiver::class.java).setAction("ir.projectmanager.DUE").addFlags(Intent.FLAG_RECEIVER_FOREGROUND),PendingIntent.FLAG_IMMUTABLE)
 
 private fun Context.armNext(at: Long?) {
     val alarms = getSystemService(AlarmManager::class.java)
@@ -38,7 +38,7 @@ internal suspend fun Context.refreshAlerts() = queueLock.withLock {
     val previous = ledger.all.mapValues { it.value as Long }
     val byTask = tasks.associateBy { "t:${it.id}" }
     val byNote = notes.associateBy { "n:${it.id}" }
-    val tickets = byTask.map { (key,row) -> Ticket(key,row.reminder_at_utc,"task:${row.task_id}") } +
+    val tickets = byTask.map { (key,row) -> Ticket(key,row.reminder_at_utc,"task:${row.task_id}",row.created_at) } +
         byNote.map { (key,row) -> Ticket(key,row.remind,key) }
     val current = tickets.associate { it.key to it.at }
     val manager = getSystemService(NotificationManager::class.java)

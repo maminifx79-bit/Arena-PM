@@ -41,6 +41,14 @@ class DefaultScheduleTest {
         }
         println("GOLDEN 1440 exact scheduled task times with due notification")
     }
+    @Test fun rescheduleExistingTask() {
+        val command = LocalCommand.parse("موعد تماس رو بذار برای فردا بعد از ظهر",today,mapOf("clock.afternoon" to "15:45"))!!
+        assertEquals("update_task",command.intent)
+        assertEquals(today.plusDays(1),command.date)
+        assertEquals(LocalTime.of(15,45),command.time)
+        assertEquals(LocalTime.of(11,35),LocalCommand.parse("موعد تماس رو بنداز فردا ساعت ۱۱:۳۵",today)!!.time)
+        assertEquals("15:30",task("فردا بعد از ظهر ساعت ۱۵:۳۰ قرار دارم").time.toString())
+    }
     @Test fun noteNumbers() {
         assertEquals("پیشرفت ۳۵٪ است.",SmartNote.suggest("پیشرفت سی و پنج درصد است"))
         assertEquals("شماره همراه ۰۹۱۲۳۴۵۶۷۸۹",SmartNote.suggest("شماره همراه صفر نه یک دو سه چهار پنج شش هفت هشت نه"))

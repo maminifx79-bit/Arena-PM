@@ -53,6 +53,7 @@ class AlarmReceiver : BroadcastReceiver() {
         // alarm have completed. Android releases its broadcast wake lock on return.
         val lock = context.getSystemService(android.os.PowerManager::class.java)
             .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"ProjectManager:delivery")
+        lock.setReferenceCounted(false)
         lock.acquire(9000L)
         CoroutineScope(Dispatchers.IO).launch {
             try {

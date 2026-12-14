@@ -298,7 +298,8 @@ object QuickParser {
                 val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || (tonight && !dawn) || text.contains("عصر ")
                 val am = dawn || period in listOf("صبح","قبل از ظهر") || text.contains("صبح ")
                 if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
-                if (pm && am || period.isNotEmpty() && h !in 1..12 || tonight && period == "ظهر") h = -1
+                val compatible24 = schedulePrefs != null && (pm && h in 13..23 || am && h == 0)
+                if (pm && am || period.isNotEmpty() && h !in 1..12 && !compatible24 || tonight && period == "ظهر") h = -1
                 if (pm && h in 1..11) h += 12
                 if ((am || period == "شب" || tonight) && h == 12) h = 0
                 if (tonight && (h == 0 || dawn && h in 1..11) && day != null) {
@@ -347,7 +348,7 @@ object QuickParser {
                 val current = now ?: LocalTime.MIDNIGHT
                 if (at == null) {
                     val periods = DayParts.span.findAll(text).filter { m ->
-                        !text.substring(0,m.range.first).trimEnd().endsWith("از") &&
+                        text.substring(0,m.range.first).trimEnd().substringAfterLast(' ') != "از" &&
                             !text.substring(m.range.last+1).trimStart().startsWith("تا ")
                     }.toList()
                     val bands = periods.map { DayParts.key(it.value) } + if (dated?.tonight == true) listOf("night") else emptyList()

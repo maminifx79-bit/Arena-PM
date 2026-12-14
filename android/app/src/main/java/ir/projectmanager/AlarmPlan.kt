@@ -1,7 +1,7 @@
 package ir.projectmanager
 
 /** One system wake-up regardless of the size of the user's backlog. */
-internal data class Ticket(val key: String, val at: Long, val owner: String)
+internal data class Ticket(val key: String, val at: Long, val owner: String, val created: Long? = null)
 internal data class AlarmPlan(val next: Long?, val due: List<Ticket>, val armed: Map<String,Long>) {
     companion object {
         const val GRACE = 24 * 60 * 60 * 1000L
@@ -14,8 +14,10 @@ internal data class AlarmPlan(val next: Long?, val due: List<Ticket>, val armed:
                 if (row.at > now) {
                     armed[row.key] = row.at
                     next = minOf(next ?: row.at,row.at)
-                } else if (row.at >= now - GRACE && previous[row.key] == row.at) {
-                    // Only recover previously scheduled alerts, never import a backlog of past reminders.
+                } else if (row.at >= now - GRACE && (previous[row.key] == row.at ||
+                        row.created != null && row.created <= row.at && row.created >= now - 60_000L)) {
+                    // The clock can cross the deadline between a new transaction and
+                    // its first Room observer. Never revive an imported old backlog.
                     overdue += row
                 }
             }

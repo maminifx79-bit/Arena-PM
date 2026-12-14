@@ -16,6 +16,12 @@ class AlarmPlanTest {
         println("GOLDEN single wake for 10001 reminders, simultaneous task and note")
     }
 
+    @Test fun immediatelyDueWriteDoesNotWaitForTheFirstObserver() {
+        val ticket = Ticket("first",now-10,"task",now-250)
+        assertEquals(listOf(ticket),AlarmPlan.build(now,listOf(ticket),emptyMap()).due)
+        assertTrue(AlarmPlan.build(now,listOf(ticket),mapOf(ticket.key to -ticket.at)).due.isEmpty())
+        assertTrue(AlarmPlan.build(now,listOf(ticket.copy(created=now-90_000)),emptyMap()).due.isEmpty())
+    }
     @Test fun recoveryOnlyForPreviouslyArmedUnsentAlerts() {
         val rows = listOf(Ticket("old",now-AlarmPlan.GRACE-1,"old"),Ticket("first",now-5000,"task"),
             Ticket("last",now-4000,"task"),Ticket("sent",now-1000,"sent"),Ticket("early",now+1000,"early"))

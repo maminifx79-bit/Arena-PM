@@ -6,7 +6,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 /** Commands always bypass automatic creation. The user must choose a particular live row. */
-internal data class LocalCommand(val intent: String, val target: String = "", val date: LocalDate? = null, val priority: String? = null) {
+internal data class LocalCommand(val intent: String, val target: String = "", val date: LocalDate? = null, val priority: String? = null, val time: LocalTime? = null) {
     fun matches(tasks: List<Task>): List<Task> {
         val open = tasks.filter { !it.is_completed && it.deleted_at == null && it.status != "ARCHIVED" }
         if (intent == "query_tasks") return open.filter { it.due_date == date?.toString() }
@@ -22,7 +22,7 @@ internal data class LocalCommand(val intent: String, val target: String = "", va
         private val move = Regex("(?:مهلت|موعد|تاریخ) (.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن) (?:به |برای )?(.+)")
         private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چی|چه کار) دارم")
         private val unnamed = Regex(".*پروژه (?:جدیدم|جدید|نامشخص|نامعلوم) (?:یه |یک )?(?:کار|تسک) (?:ثبت|اضافه) کن")
-        fun parse(input: String,today: LocalDate): LocalCommand? {
+        fun parse(input: String,today: LocalDate,prefs: Map<String,String> = emptyMap()): LocalCommand? {
             val text = Persian.normalize(input).trimEnd('.','!','?').trim().removePrefix("لطفا ")
             // Reported questions/imperatives belong to the call, not to the task database.
             val delete = deletion.matchEntire(text)
@@ -48,6 +48,20 @@ internal data class LocalCommand(val intent: String, val target: String = "", va
             done.matchEntire(text)?.let { return LocalCommand("complete_task",it.groupValues[1]) }
             val update = move.matchEntire(text)
             val day = update?.groupValues?.get(2) ?: query.matchEntire(text)?.groupValues?.get(1) ?: return null
+            if (update != null) {
+                // Keep a date-only move distinct from an explicit new time.
+                val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(day)
+                val newDay = tail?.let { RelativeDates.resolve(it.groupValues[1],today) }
+                if (tail != null && newDay?.day != null && newDay.through == null) {
+                    val whenText = tail.groupValues[2]
+                    val time = if (DayParts.span.matches(whenText)) DayParts.clock(prefs,DayParts.key(whenText)) else {
+                        val parsed = QuickParser.parse("فردا $whenText پیگیری",today,emptyList(),schedulePrefs=prefs).singleOrNull()
+                        parsed?.takeIf { !it.defaultedTime && it.ambiguousHour == null && !it.needsReview }?.time
+                            ?: return LocalCommand("needs_clarification")
+                    }
+                    return LocalCommand("update_task",update.groupValues[1],newDay.day,time=time)
+                }
+            }
             val hint = RelativeDates.resolve(day,today)
             if (hint.day == null || hint.through != null) return LocalCommand("needs_clarification")
             return if (update == null) LocalCommand("query_tasks",date = hint.day)
@@ -70,9 +84,16 @@ internal suspend fun Store.confirmCommand(command: LocalCommand,selected: Task) 
         "complete_task" -> dao.setCompleted(current.id,true)
         "update_task" -> {
             val day = requireNotNull(command.date)
-            val utc = current.due_time?.let { day.atTime(LocalTime.parse(it)).atZone(ZoneId.of(current.timezone)).toInstant().toEpochMilli() }
-            dao.save(current.copy(due_date = day.toString(),due_at_utc = utc,
-                occurrence_date = current.series_id?.let { day.toString() }),dao.steps(current.id),dao.labels(current.id))
+            val zone = ZoneId.of(current.timezone)
+            val local = java.time.ZonedDateTime.now(zone)
+            val settings = listOf("clock.default","automatic","alsoDue").associateWith { dao.setting(it).orEmpty() }.filterValues(String::isNotBlank)
+            val time = command.time ?: current.due_time?.let(LocalTime::parse)
+                ?: DayParts.fallback(day,local.toLocalDate(),local.toLocalTime(),DayParts.clock(settings,"default"))
+            val utc = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
+            val offsets = if (current.due_time == null || command.time != null && dao.reminders(current.id).isEmpty())
+                DayParts.offsets(settings,emptyList()) else null
+            dao.save(current.copy(due_date = day.toString(),due_time = time.toString(),due_at_utc = utc,
+                occurrence_date = current.series_id?.let { day.toString() }),dao.steps(current.id),dao.labels(current.id),offsets)
         }
         else -> error("Not an edit")
     }

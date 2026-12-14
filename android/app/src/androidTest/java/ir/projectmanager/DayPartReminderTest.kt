@@ -46,6 +46,11 @@ class DayPartReminderTest {
             assertEquals(ctx.toneUri("rain"),manager.getNotificationChannel(profile.channel("reminders")).sound)
             assertNull(manager.getNotificationChannel(profile.channel("notes")).sound)
             assertTrue(ctx.postReminder())
+            runBlocking {
+                kotlinx.coroutines.withTimeout(5000) {
+                    while (manager.activeNotifications.none { it.tag == "sample" }) kotlinx.coroutines.delay(100)
+                }
+            }
             val notification = manager.activeNotifications.first { it.tag == "sample" }.notification
             assertEquals(profile.channel("reminders"),notification.channelId)
             assertNotNull(notification.publicVersion)

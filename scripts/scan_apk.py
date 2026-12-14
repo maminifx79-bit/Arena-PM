@@ -33,3 +33,15 @@ with ZipFile(sys.argv[1]) as archive:
     with ZipFile(io.BytesIO(model)) as inner:
         for member in inner.namelist():
             scan(member, inner.read(member).replace(b"vosk-" + b"model-small-fa-0.42", b""))
+
+# A shrinker cannot infer names stored in Android notification channels. Check
+# contents rather than ZIP paths, which aapt can shorten in a minified APK.
+from pathlib import Path
+raw = Path(__file__).resolve().parents[1] / 'android/app/src/main/res/raw'
+expected_tones = {hashlib.sha256(p.read_bytes()).hexdigest() for p in raw.glob('pm_*.wav')}
+with ZipFile(sys.argv[1]) as archive:
+    actual_tones = {hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
+                    if name.endswith('.wav')}
+if len(expected_tones) != 16 or not expected_tones <= actual_tones:
+    raise SystemExit('Packaged notification tones missing or modified')
+print('::notice::All 16 packaged notification tones verified by SHA-256')

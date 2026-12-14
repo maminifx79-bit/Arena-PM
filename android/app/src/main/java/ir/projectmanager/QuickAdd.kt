@@ -221,7 +221,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         // publish on Android's main looper, retaining the effect's parent Job.
         launch(Dispatchers.Main.immediate) {
             slot.value = withContext(Dispatchers.Default) {
-                val action = LocalCommand.parse(typed,today)
+                val action = LocalCommand.parse(typed,today,schedulePrefs)
                 if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
                 val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone),schedulePrefs = schedulePrefs)
                 openKeys.value // Warm the duplicate index off the UI thread before showing cards.
@@ -389,7 +389,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
             if (command != null && !speech.listening) {
                 val targets = preview?.targets.orEmpty()
-                val date = command.date?.let { SolarDate.from(it).display() }
+                val date = command.date?.let { SolarDate.from(it).display() + (command.time?.let { clock -> "  $clock".faDigits() } ?: "") }
                 var deleting by remember(command,typed) { mutableStateOf<Task?>(null) }
                 val label = when (command.intent) {
                     "delete_task" -> tr("Choose a task to move to Trash", "برای انتقال به سطل بازیابی، کار را انتخاب کنید")

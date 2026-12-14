@@ -109,6 +109,7 @@
 - `android/app/src/main/res/drawable/pm_icon.xml`
 - `android/app/src/main/res/drawable/pm_letters.xml`
 - `android/app/src/main/res/mipmap-anydpi-v26/pm_launcher.xml`
+- `android/app/src/main/res/raw/ir_projectmanager_keep.xml`
 - `android/app/src/main/res/raw/pm_bell.wav`
 - `android/app/src/main/res/raw/pm_breeze.wav`
 - `android/app/src/main/res/raw/pm_cedar.wav`

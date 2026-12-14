@@ -1,4 +1,4 @@
-name: Project Manager Preview 7 · Spoken schedules and locked device alerts, compatibility and endurance
+name: Project Manager Preview 7 · Packaged tones, rescheduling and cold Doze delivery, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
