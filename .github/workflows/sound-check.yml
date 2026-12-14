@@ -1,0 +1,49 @@
+name: Preview 9 · Mute and restore notification sound through settings
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/sound-check.yml','scripts/mute_check.py']
+env:
+  PM_TEST_PACKAGE: ir.projectmanager.preview9
+permissions:
+  actions: read
+  contents: read
+jobs:
+  sound-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+          run-id: 49324704976
+          github-token: ${{ github.token }}
+      - run: echo '3b64606b66d721a6aeafa7f3ab303ce953421c10d86763ab3b010b18018e9abd  delivery/Project-Manager.apk' | sha256sum -c -
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api >= 35 && 'google_apis' || 'default' }}
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 || matrix.api == 35 }}
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb shell wm size 720x1600
+            adb shell wm density 320
+            adb install delivery/Project-Manager.apk
+            python scripts/mute_check.py

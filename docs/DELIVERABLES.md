@@ -20,6 +20,7 @@
 - `.github/workflows/recheck3.yml`
 - `.github/workflows/recheck6.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/sound-check.yml`
 - `.github/workflows/speech-benchmark.yml`
 - `.github/workflows/targeted.yml`
 - `.gitignore`
@@ -241,6 +242,7 @@
 - `scripts/install_matrix.sh`
 - `scripts/locked_alarm.py`
 - `scripts/make_chimes.py`
+- `scripts/mute_check.py`
 - `scripts/offline_emulator.sh`
 - `scripts/permission_setup.py`
 - `scripts/phone_profile.sh`
