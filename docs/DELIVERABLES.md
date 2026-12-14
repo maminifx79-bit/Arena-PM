@@ -10,6 +10,7 @@
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/targeted.yml`
 - `.gitignore`
 - `CHANGELOG.md`
 - `LICENSE`
@@ -178,6 +179,7 @@
 - `scripts/set_github_secrets.py`
 - `scripts/smoke_locale.py`
 - `scripts/smoke_preview.sh`
+- `scripts/smoke_reminders.py`
 - `scripts/smoke_voice.py`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
