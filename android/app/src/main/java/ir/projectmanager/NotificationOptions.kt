@@ -85,3 +85,40 @@ internal fun SoundOptions(value: AlertProfile, update: (AlertProfile) -> Unit) {
         Text(tr("Phone volume & Do Not Disturb","بلندی صدای گوشی و مزاحم نشوید"))
     }
 }
+
+@Composable
+internal fun XiaomiReminderGuide() {
+    val brand = android.os.Build.BRAND
+    if (listOf(brand, android.os.Build.MANUFACTURER).none { it.lowercase() in setOf("xiaomi", "redmi", "poco") }) return
+    val ctx = LocalContext.current
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    OutlinedButton({ expanded = !expanded }, Modifier.fillMaxWidth().testTag("xiaomiReminders")) {
+        Text(tr("Xiaomi reminders · MIUI / HyperOS", "یادآورهای شیائومی · MIUI / HyperOS"))
+    }
+    if (!expanded) return
+    val app = remember(ctx) { ctx.applicationInfo.loadLabel(ctx.packageManager).toString() }
+    Text(tr("Check $app manually. Android's permission indicators above do not verify Xiaomi settings.",
+        "تنظیمات «$app» را دستی بررسی کنید. وضعیت مجوزهای اندروید در بالا، تنظیمات شیائومی را تأیید نمی‌کند."))
+    Text(tr("1. Settings → Apps → Permissions → Background autostart (Autostart in MIUI). Enable this app.",
+        "۱. در تنظیمات، بخش برنامه‌ها و سپس مجوزها، «شروع خودکار در پس‌زمینه» یا «شروع خودکار» را برای این برنامه روشن کنید."))
+    TextButton({
+        // Xiaomi's private settings screen is not exported on every ROM.
+        val intent = Intent().setClassName("com.miui.securitycenter",
+            "com.miui.permcenter.autostart.AutoStartManagementActivity")
+        runCatching { ctx.startActivity(intent) }.onFailure {
+            android.widget.Toast.makeText(ctx, tr("Search phone settings for Autostart.",
+                "در تنظیمات گوشی «شروع خودکار» یا Autostart را جست‌وجو کنید."), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }) { Text(tr("Open autostart list", "باز کردن فهرست شروع خودکار")) }
+    Text(tr("2. If reminders are late, try Battery saver → No restrictions for this app only. This may increase battery use. Under Notifications, allow lock screen notifications and sound.",
+        "۲. اگر اعلان دیر می‌رسد، در اطلاعات همین برنامه، ذخیرهٔ باتری را روی «بدون محدودیت» بگذارید. مصرف باتری ممکن است بیشتر شود. در بخش اعلان‌ها، نمایش روی صفحهٔ قفل و صدا را فعال کنید."))
+    TextButton({
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${ctx.packageName}"))) }.onFailure {
+            android.widget.Toast.makeText(ctx, tr("Long press the app icon and select App info.",
+                "روی آیکون برنامه نگه دارید و اطلاعات برنامه را بزنید."), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }) { Text(tr("App info: battery and notifications", "اطلاعات برنامه: باتری و اعلان‌ها")) }
+    Text(tr("3. Save a reminder for three minutes from now. Go Home and lock the screen. Do not force stop the app.",
+        "۳. یادآوری برای سه دقیقه بعد ذخیره کنید، به صفحهٔ اصلی بروید و گوشی را قفل کنید. توقف اجباری نزنید."))
+}

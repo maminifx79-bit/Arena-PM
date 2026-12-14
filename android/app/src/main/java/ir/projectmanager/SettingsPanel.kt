@@ -108,6 +108,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder()) tr("Test notification sent", "اعلان آزمایشی ارسال شد") else tr("Check notification permission and reminder channels", "اجازهٔ اعلان و کانال یادآورها را بررسی کنید"),android.widget.Toast.LENGTH_LONG).show() }) { Text(tr("Send test notification", "ارسال اعلان آزمایشی")) }
                 TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text(tr("Notification sounds and channels", "صدا و کانال‌های اعلان گوشی")) }
                 ReminderAccess(showChannels = true)
+                XiaomiReminderGuide()
                 HorizontalDivider()
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text(tr("Backup, restore & CSV", "پشتیبان‌گیری، بازیابی و CSV")) }
                 HorizontalDivider()
