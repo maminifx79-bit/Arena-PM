@@ -1,5 +1,8 @@
 name: Project Manager APK and Android Files and language checks
 on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/preview.yml']
   workflow_dispatch:
     inputs:
       seed_suffix:
@@ -91,6 +94,40 @@ jobs:
           path: android/app/build/outputs/mapping/preview/mapping.txt
           if-no-files-found: error
           retention-days: 14
+  offline-check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 35 && 'google_apis_ps16k' || 'default' }}
+          disk-size: 4096M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            scripts/smoke_preview.sh
+            python scripts/smoke_locale.py
+            python scripts/smoke_reminders.py
+            python scripts/smoke_voice.py
   signed-install:
     needs: build
     strategy:
@@ -140,7 +177,7 @@ jobs:
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview2 ${{ matrix.api }}${{ inputs.seed_suffix == '17' && '17' || '29' }} 10000
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview2 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
             adb uninstall ir.projectmanager.preview2
             python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview2
       - uses: actions/upload-artifact@v6
