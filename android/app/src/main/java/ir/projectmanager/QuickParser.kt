@@ -47,6 +47,7 @@ object QuickParser {
     ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
     private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بشورم|بچینم|فوریه|داره)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
+    private val onlyJoins = Regex("(?:و )*+و")
     private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )بعد)(?!\\S))\\s*")
 
     // A pause from the recognizer after a date or time is not a task boundary.
@@ -66,20 +67,27 @@ object QuickParser {
         for (chunk in prepared.split(separators)) {
             val phrase = SpokenClock.expandQuarter(Persian.normalize(chunk).trim().removePrefix("و "))
                 .replace(Regex("^(?:بعدش|همچنین|سپس|بعد هم) +"),"")
-            if (phrase.isBlank()) continue
-            var current = ""
+            if (phrase.isBlank() || onlyJoins.matches(phrase)) continue
+            val current = StringBuilder()
+            var endsAction = false
             for (word in SpokenClock.clauses(phrase)) {
                 val tail = word.trim()
+                if (onlyJoins.matches(tail)) continue
                 val metadata = offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
                     schedule(tail) || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
-                if (current.isNotBlank() && !metadata && (verb.containsMatchIn(current) || newStart.containsMatchIn(tail) || SpokenClock.startsAction(tail))) {
-                    parts += current
-                    current = tail
-                } else current = if (current.isEmpty()) tail else "$current و $tail"
+                if (current.isNotBlank() && !metadata && (endsAction || newStart.containsMatchIn(tail) || SpokenClock.startsAction(tail))) {
+                    parts += current.toString()
+                    current.clear()
+                }
+                // All verb alternatives end at the end of a single word. Only
+                // the new clause can determine the suffix of the combined text.
+                if (current.isNotEmpty()) current.append(" و ")
+                current.append(tail)
+                endsAction = verb.containsMatchIn(tail)
             }
             if (parts.isNotEmpty() && (offset.matches(current) || remind.matches(current) || priorityTerms.values.any { it.matches(current) })) {
                 parts[parts.lastIndex] += " $current"
-            } else if (current.isNotEmpty()) parts += current
+            } else if (current.isNotEmpty()) parts += current.toString()
         }
         val joined = mutableListOf<String>()
         for ((i,part) in parts.withIndex()) {
@@ -167,7 +175,7 @@ object QuickParser {
             if ((leads.isEmpty() && remind.containsMatchIn(text)) || SpokenAlert.atDue.containsMatchIn(text)) leads.add(0)
             val minutes = leads.firstOrNull()
             text = text.replace(remind," ").replace(Regex("\\s+")," ").trim()
-                .replace(Regex("(?: و)+$"),"")
+                .replace(Regex("(?: و)++$"),"")
             val pattern = repeatPattern.find(text)
             val freq = pattern?.groupValues?.get(1)
             if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")

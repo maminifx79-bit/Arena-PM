@@ -6,6 +6,23 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ReadinessStressTest {
+    @Test fun longRepetitionsStayWithinTheInputLimitWithoutPhantomTasks() {
+        val day = LocalDate.of(2026,12,13)
+        assertEquals("",SpeechText.taskSegment("ما ".repeat(3000)))
+        assertEquals("نه",SpeechText.clean("نه ".repeat(3000),true))
+        assertEquals("ساعت نه نه",SpeechText.clean("ساعت نه نه",true))
+        assertEquals("بار باران",SpeechText.clean("بار بار باران",true))
+        assertEquals("ما",SpeechText.clean("ما",false))
+        assertTrue(QuickParser.parse("و ".repeat(4500),day,emptyList()).isEmpty())
+        val action = "گزارش بنویسم"
+        for (noise in listOf("خب ".repeat(2900),"حالا ".repeat(1750))) {
+            assertEquals(action,QuickParser.parse(noise+action,day,emptyList()).single().title)
+        }
+        assertEquals(action,QuickParser.parse(action+" و".repeat(4400),day,emptyList()).single().title)
+        val joined = List(1100) { "مداد" }.joinToString(" و ")
+        assertEquals(joined,QuickParser.parse(joined,day,emptyList(),compact=false).single().title)
+    }
+
     @Test fun fullSolarRangeAndSeriesBoundaries() {
         var day = SolarDate(1300,1,1).iso()
         val end = SolarDate(1499,12,1).nextMonth()

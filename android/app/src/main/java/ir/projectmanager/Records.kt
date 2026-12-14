@@ -4,11 +4,30 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 class StaleTask : IllegalStateException()
+class StaleCaptureDraft : IllegalStateException()
 
 @Dao
 abstract class Records {
     @Query("SELECT value FROM app_settings WHERE `key`='capture.draft'")
     abstract fun draftText(): Flow<String?>
+    @Query("SELECT * FROM app_settings WHERE `key`='capture.draft'")
+    abstract fun draftSnapshot(): Flow<Setting?>
+    @Query("SELECT * FROM app_settings WHERE `key`='capture.draft'")
+    protected abstract suspend fun currentDraft(): Setting?
+
+    @Transaction
+    open suspend fun writeDraft(previous: Setting?, text: String): Setting {
+        require(text.isNotBlank())
+        if (currentDraft() != previous) throw StaleCaptureDraft()
+        val next = Setting("capture.draft",text, maxOf(System.currentTimeMillis(), (previous?.updated_at ?: 0L) + 1L))
+        storeSettings(listOf(next))
+        return next
+    }
+
+    // Commit, discard and blank-input cleanup must not consume a newer revision.
+    @Query("DELETE FROM app_settings WHERE `key`='capture.draft' AND value=:text AND updated_at=:revision")
+    abstract suspend fun consumeDraft(text: String, revision: Long): Int
+    // Only a full database replacement deliberately discards every local draft.
     @Query("DELETE FROM app_settings WHERE `key`='capture.draft'")
     abstract suspend fun forgetDraft()
     @Query("SELECT * FROM app_settings WHERE `key`!='capture.draft'")

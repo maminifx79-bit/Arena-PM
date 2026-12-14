@@ -13,8 +13,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     private var section = available.find { it.id == initial && it.project_id == current }?.id
     private var locked = section != null
     private var problem = ""
-    private val header = Regex("^(?:(?:حالا|خب|بریم سراغ|بریم روی|بعدی|و|برای|واسه|داخل|در|تو|توی|روی) )*(پروژه(?: ی)? +|# *|سکشن +|section +|بخش +|/ *|قسمت +)")
-    private val filler = Regex("^(?:(?:خب|خوب|لطفا|حالا|اولا|اول از همه|در واقع|من|باید|می خوام|میخوام|می خواهم|میخواهم|یادم باشه|یادم نره|حتما|اینکه|که|یه کاری که باید انجام بدم اینه که|بعدش هم|کار اول|کار دوم|کار سوم|هم) )+")
+    private val header = Regex("^(?:(?:حالا|خب|بریم سراغ|بریم روی|بعدی|و|برای|واسه|داخل|در|تو|توی|روی) )*+(پروژه(?: ی)? +|# *|سکشن +|section +|بخش +|/ *|قسمت +)")
+    private val filler = Regex("^(?:(?:خب|خوب|لطفا|حالا|اولا|اول از همه|در واقع|من|باید|می خوام|میخوام|می خواهم|میخواهم|یادم باشه|یادم نره|حتما|اینکه|که|یه کاری که باید انجام بدم اینه که|بعدش هم|کار اول|کار دوم|کار سوم|هم) )++")
     private val ending = Regex(" (?:رو هم)?(?:برام )?(?:ثبت کن|اضافه کن|توی لیست بذار)$")
     data class Route(val text: String,val project: String?,val section: String?,val pinned: Boolean,val warning: String,val proposed: String?,val explicit: Boolean)
 

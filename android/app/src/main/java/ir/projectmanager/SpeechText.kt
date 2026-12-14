@@ -6,7 +6,9 @@ object SpeechText {
     private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")
     private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|هفته آینده|ماه آینده|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
     private val correction = Regex("(?<!\\p{L})$date[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=$date(?!\\p{L}))")
-    private val repeat = Regex("(?<!\\p{L})([\\p{L}‌]{2,30})(?:[،, ]+\\1)+(?!\\p{L})")
+    // Consume whole repeated words without one backtracking frame per copy.
+    // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
+    private val repeat = Regex("(?<!\\p{L})([\\p{L}‌]{2,30})(?:[،, ]+\\1(?!\\p{L}))++")
     private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
     fun clean(raw: String, task: Boolean): String {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
@@ -22,7 +24,7 @@ object SpeechText {
     }
     // The offline decoder sometimes emits a standalone «ما» at an endpoint.
     // Never delete the pronoun from real text, typed tasks or note dictation.
-    private val ghost = Regex("(?:و )?ما(?: ما)*")
+    private val ghost = Regex("(?:و )?ما(?: ما)*+")
     fun ghostTask(raw: String) = ghost.matches(Persian.normalize(raw).trim(' ','.',',','!',';','?'))
     fun taskSegment(raw: String): String = clean(raw,true).takeUnless(::ghostTask).orEmpty()
 

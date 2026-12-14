@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -37,6 +38,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Match Room's instant-based offset, including midnight and daylight-saving transitions. */
 internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
@@ -111,7 +115,14 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
     }
 }
 
-internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String,automatic: Boolean = false): Receipt = withTransaction {
+private val noDraft = Setting("capture.draft","",0L)
+private val draftSaver = listSaver<Setting,Any>(
+    save = { listOf(it.value,it.updated_at) },
+    restore = { Setting("capture.draft",it[0] as String,it[1] as Long) }
+)
+
+internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,spoken: Boolean,batch: String,
+                                           automatic: Boolean = false, draft: Setting? = null): Receipt = withTransaction {
     require(items.size in 1..30)
     val dao = records()
     val created = mutableListOf<Project>()
@@ -143,7 +154,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         taskIds += task.id
         row
     }
-    dao.forgetDraft()
+    if (draft != null) dao.consumeDraft(draft.value,draft.updated_at)
     Receipt(rows,taskIds,created)
 }
 
@@ -228,19 +239,40 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
     val ready = rows.size in 1..30 && rows.all { (_,r) -> !r.needsReview && r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) }
     val dao = db.records()
-    // null means Room has not answered yet; empty means there is no draft.
-    // Don't animate the IME under a newly appearing Resume/Discard row.
-    val previousDraft by remember(dao) { dao.draftText().map { it.orEmpty() } }.collectAsState(null)
+    // null means Room has not answered yet. Keep the revision owned by this
+    // capture separate from the live flow: a late confirmation must not clear
+    // a newer draft, even if someone restored the very same text.
+    val previousDraft by remember(dao) { dao.draftSnapshot().map { it ?: noDraft } }.collectAsState(null)
+    var owned by rememberSaveable(stateSaver = draftSaver) { mutableStateOf(noDraft) }
+    val draftLock = remember { Mutex() }
     var touched by rememberSaveable { mutableStateOf(false) }
-    suspend fun storeText(text: String) {
-        if (text.isNotBlank()) dao.storeSettings(listOf(Setting("capture.draft",text)))
-        else if (touched) dao.forgetDraft()
+    var draftConflict by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    fun draftFailure(error: Throwable) {
+        if (error is StaleCaptureDraft) draftConflict = true
+        else if (error !is kotlinx.coroutines.CancellationException) {
+            failure = tr("Draft could not be saved.", "پیش‌نویس ذخیره نشد.")
+        }
     }
+    suspend fun storeText(text: String, closing: Boolean = false): Unit = draftLock.withLock {
+        if (!closing && (busy || input != text)) return@withLock
+        // Finish recording ownership if cancellation arrives during a Room write.
+        withContext(NonCancellable) {
+            if (text.isBlank()) {
+                if (owned != noDraft) dao.consumeDraft(owned.value,owned.updated_at)
+                owned = noDraft
+            } else if (owned.value != text) {
+                owned = dao.writeDraft(owned.takeUnless { it == noDraft },text)
+            }
+            draftConflict = false
+        }
+    }
+    suspend fun pendingDraft() = draftLock.withLock { owned.takeUnless { it == noDraft } }
     LaunchedEffect(input,busy) {
         if (!busy && (input.isNotEmpty() || touched)) {
             touched = true
             if (!fromVoice) kotlinx.coroutines.delay(350)
-            runCatching { storeText(input) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failure = tr("Draft could not be saved.", "پیش‌نویس ذخیره نشد.") }
+            runCatching { storeText(input) }.onFailure(::draftFailure)
         }
     }
     fun dismissCapture() {
@@ -248,8 +280,12 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         if (speech.listening) { speech.finish(); return }
         busy = true
         scope.launch {
-            runCatching { storeText(input) }.onSuccess { close() }
-                .onFailure { failure = tr("Draft could not be saved.", "پیش‌نویس ذخیره نشد."); busy = false }
+            runCatching { storeText(input,closing = true) }.onSuccess { close() }
+                .onFailure {
+                    busy = false
+                    draftFailure(it)
+                    if (!sheetState.isVisible) sheetState.show()
+                }
         }
     }
     fun submit(automatic: Boolean = false) {
@@ -257,7 +293,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         val entries = rows.map { it.second }
         busy = true
         scope.launch {
-            runCatching { db.saveSuggestions(entries,zone,fromVoice,batch,automatic) }
+            runCatching { db.saveSuggestions(entries,zone,fromVoice,batch,automatic,pendingDraft()) }
                 .onSuccess { saved(it) }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
         }
     }
@@ -273,26 +309,40 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && preview.automatic) submit(automatic = true)
         }
     }
-    ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = sheetState,
         containerColor = colors.surface, shape = RoundedCornerShape(topStart = 26.dp,topEnd = 26.dp)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (speech.preparing) tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…") else if (speech.listening) tr("Listening…  ${speech.elapsed} s", "گوش می‌دهم…  ${speech.elapsed} ثانیه").faDigits() else if (fromVoice) tr("Voice capture", "ثبت با صدا") else tr("Quick add", "افزودن سریع"),Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,tr("Close", "بستن")) }
             }
+            if (draftConflict && input.isNotBlank() && !speech.listening) {
+                Text(tr("Another draft was kept. Save these tasks or close without saving this text.",
+                    "پیش‌نویس دیگر حفظ شد. کارها را ثبت کنید یا بدون ذخیرهٔ این متن ببندید."),color = colors.error)
+                TextButton(close,Modifier.testTag("leaveUnsaved"),enabled = !busy) {
+                    Text(tr("Close without saving", "بستن بدون ذخیره"))
+                }
+            }
             val resumable = previousDraft
-            if (!speech.listening && input.isEmpty() && !resumable.isNullOrBlank()) {
+            if (!speech.listening && input.isEmpty() && owned == noDraft && resumable != null && resumable.value.isNotBlank()) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
                     TextButton({
                         if (input.isEmpty() && !busy && !speech.listening) {
-                            input = resumable
+                            owned = resumable
+                            input = resumable.value
                             manualEdit = true
                             focus.requestFocus()
                         }
                     },Modifier.weight(1f).testTag("resumeDraft"),enabled = !busy) {
                         Text(tr("Resume draft", "ادامهٔ پیش‌نویس قبلی"))
                     }
-                    TextButton({ scope.launch { dao.forgetDraft() } },Modifier.weight(1f),enabled = !busy) {
+                    TextButton({
+                        scope.launch {
+                            runCatching { dao.consumeDraft(resumable.value,resumable.updated_at) }.onFailure {
+                                if (it !is kotlinx.coroutines.CancellationException) failure = tr("Could not discard draft.", "حذف پیش‌نویس انجام نشد.")
+                            }
+                        }
+                    },Modifier.weight(1f),enabled = !busy) {
                         Text(tr("Discard draft", "حذف پیش‌نویس"))
                     }
                 }
@@ -310,7 +360,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             LaunchedEffect(previousDraft != null) {
                 if (!started && (spoken || previousDraft != null)) {
                     started = true
-                    if (spoken) speech.start() else if (previousDraft.isNullOrBlank()) focus.requestFocus()
+                    if (spoken) speech.start() else if (previousDraft == noDraft) focus.requestFocus()
                 }
             }
             if (speech.listening) Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
@@ -342,7 +392,13 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 if (!busy && input == sourceText && !speech.listening) {
                                     busy = true
                                     scope.launch {
-                                        runCatching { db.withTransaction { db.confirmCommand(command,task); dao.forgetDraft() } }.onSuccess { close() }
+                                        runCatching {
+                                            val draft = pendingDraft()
+                                            db.withTransaction {
+                                                db.confirmCommand(command,task)
+                                                if (draft != null) dao.consumeDraft(draft.value,draft.updated_at)
+                                            }
+                                        }.onSuccess { close() }
                                             .onFailure { busy = false; failure = tr("This task changed or the date is invalid.", "کار تغییر کرده یا این موعد قابل ثبت نیست.") }
                                     }
                                 }
