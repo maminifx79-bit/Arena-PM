@@ -15,29 +15,30 @@ internal val tones get() = linkedMapOf(
     "star" to tr("Star", "ستاره"), "pulse" to tr("Pulse", "تپش"), "breeze" to tr("Breeze", "نسیم"),
     "glass" to tr("Glass", "بلور"), "piano" to tr("Piano", "پیانو"), "spring" to tr("Spring", "بهار"),
     "signal" to tr("Signal", "سیگنال"), "moon" to tr("Moon", "مهتاب"), "chord" to tr("Chord", "آکورد"), "flight" to tr("Flight", "پرواز"))
-internal val alertKinds get() = linkedMapOf("reminders" to tr("Tasks","کارها"), "urgent" to tr("Urgent tasks","کارهای فوری"), "notes" to tr("Notes","یادداشت‌ها"))
+internal val alertKinds get() = linkedMapOf("reminders" to tr("Tasks","کارها"), "urgent" to tr("Urgent tasks","کارهای فوری"), "notes" to tr("Notes","یادداشت‌ها"), "late" to tr("Overdue summary","خلاصهٔ عقب‌افتاده‌ها"))
 internal fun Context.toneUri(tone: String): Uri? = when(tone) {
     "silent" -> null
     "system" -> Settings.System.DEFAULT_NOTIFICATION_URI
     // A name survives resource ID changes after an update.
     else -> Uri.parse("android.resource://$packageName/raw/pm_$tone")
 }
-internal data class AlertProfile(val sounds: Map<String,String>,val vibrate: Boolean, val publicText: Boolean) {
-    fun tone(kind: String) = sounds[kind]?.takeIf { it in tones } ?: "system"
-    fun channel(kind: String): String = if (tone(kind) == "system" && vibrate) kind else "$kind.${tone(kind)}.${if (vibrate) 1 else 0}"
+data class AlertProfile(val sounds: Map<String,String>,val vibrate: Boolean, val publicText: Boolean, val audible: Boolean = true) {
+    fun tone(kind: String) = sounds[kind]?.takeIf { it in tones } ?: "bell"
+    fun effective(kind: String) = if (audible) tone(kind) else "silent"
+    fun channel(kind: String): String = if (effective(kind) == "system" && vibrate) kind else "$kind.${effective(kind)}.${if (vibrate) 1 else 0}"
     fun save(ctx: Context) {
         val prefs = ctx.getSharedPreferences("alert-profile",Context.MODE_PRIVATE).edit()
         for (kind in alertKinds.keys) {
             ctx.ensureAlertChannel(kind,this)
             prefs.putString(kind,tone(kind))
         }
-        check(prefs.putBoolean("vibration",vibrate).putBoolean("public",publicText).commit())
+        check(prefs.putBoolean("audible",audible).putBoolean("vibration",vibrate).putBoolean("public",publicText).commit())
         (ctx.applicationContext as ProjectManagerApp).requestAlertRefresh()
     }
 }
 internal fun Context.alertProfile(): AlertProfile {
     val p = getSharedPreferences("alert-profile",Context.MODE_PRIVATE)
-    return AlertProfile(alertKinds.keys.associateWith { p.getString(it,"system") ?: "system" },p.getBoolean("vibration",true),p.getBoolean("public",false))
+    return AlertProfile(alertKinds.keys.associateWith { p.getString(it,"bell") ?: "bell" },p.getBoolean("vibration",true),p.getBoolean("public",false),p.getBoolean("audible",true))
 }
 
 // Sound/vibration are immutable after channel creation. Reuse a bounded set of
@@ -46,10 +47,10 @@ internal fun Context.ensureAlertChannel(kind: String, profile: AlertProfile): St
     val id = profile.channel(kind)
     val manager = getSystemService(NotificationManager::class.java)
     if (manager.getNotificationChannel(id) == null) {
-        val label = "${alertKinds.getValue(kind)} · ${tones.getValue(profile.tone(kind))}"
-        val channel = NotificationChannel(id,label,NotificationManager.IMPORTANCE_HIGH)
+        val label = "${alertKinds.getValue(kind)} · ${tones.getValue(profile.effective(kind))}"
+        val channel = NotificationChannel(id,label,if (kind == "late") NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH)
         channel.enableVibration(profile.vibrate)
-        channel.setSound(toneUri(profile.tone(kind)), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+        channel.setSound(toneUri(profile.effective(kind)), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         manager.createNotificationChannel(channel)
     }

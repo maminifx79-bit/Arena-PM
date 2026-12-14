@@ -57,7 +57,7 @@ class NotesTest {
         try {
             dao.save(note)
             val shown = checkAlert()
-            assertEquals("notes",shown.channelId)
+            assertEquals("notes.bell.1",shown.channelId)
             assertNotNull(shown.contentIntent)
             shown.actions[0].actionIntent.send()
             withTimeout(8000) { while (dao.get(note.id)?.remind == note.remind || manager.activeNotifications.any { it.tag == note.id }) delay(100) }

@@ -18,7 +18,7 @@ android {
     compileSdk = 36
     // Ship a standalone APK. Let PackageInstaller extract only the device ABI.
     packaging { jniLibs { useLegacyPackaging = true } }
-    androidResources { noCompress += "zip" }
+    androidResources { noCompress += listOf("zip", "wav") }
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/persian"))
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

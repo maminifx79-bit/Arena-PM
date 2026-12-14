@@ -40,7 +40,7 @@ class NotificationTest {
             ctx.sendBroadcast(intent)
             withTimeout(25000) { while (manager.activeNotifications.none { it.tag == alarm.id }) delay(200) }
             val shown = manager.activeNotifications.single { it.tag == alarm.id }.notification
-            assertEquals("urgent",shown.channelId)
+            assertEquals("urgent.bell.1",shown.channelId)
             assertNotNull(shown.contentIntent)
             assertEquals(2,shown.actions.size)
             // Changing defaults after posting must not alter the duration printed on this button.
@@ -88,7 +88,7 @@ class NotificationTest {
             withTimeout(8000) { while (manager.activeNotifications.count { it.tag == id || it.tag == note.id } != 2) delay(100) }
             val noteAlert = manager.activeNotifications.single { it.tag == note.id }.notification
             assertEquals("Tap to read",noteAlert.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
-            assertEquals("reminders",manager.activeNotifications.single { it.tag == id }.notification.channelId)
+            assertEquals("reminders.bell.1",manager.activeNotifications.single { it.tag == id }.notification.channelId)
             manager.cancel(id,1)
             dao.storeSettings(listOf(Setting("note.delay","5")))
             val before = System.currentTimeMillis()

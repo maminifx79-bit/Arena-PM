@@ -75,8 +75,9 @@ class DailyWorker : JobService() {
             val count = records.overdue(today)
             if (count > 0) {
                 val notifications = applicationContext.getSystemService(NotificationManager::class.java)
-                if (notifications.getNotificationChannel("late")?.importance == NotificationManager.IMPORTANCE_NONE) return
-                notifications.notify(1003,NotificationCompat.Builder(applicationContext,"late").setContentTitle("Project Manager")
+                val channel = applicationContext.ensureAlertChannel("late",applicationContext.alertProfile())
+                if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
+                notifications.notify(1003,NotificationCompat.Builder(applicationContext,channel).setContentTitle("Project Manager")
                     .setContentText(tr("Overdue tasks: $count", "$count کار عقب‌افتاده دارید.").faDigits()).setContentIntent(applicationContext.openReminder()).setAutoCancel(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).build())
             }
             records.storeSettings(listOf(Setting("lastDigest",today)))

@@ -234,6 +234,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     var calendarMode by rememberSaveable { mutableIntStateOf(2) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var guide by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var prioritySort by rememberSaveable { mutableStateOf(false) }
@@ -331,6 +332,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(if (prioritySort) tr("Sort by time", "مرتب‌سازی زمانی") else tr("Sort by priority", "مرتب‌سازی با اولویت")) },onClick = { prioritySort = !prioritySort; menu = false })
             DropdownMenuItem(text = { Text(tr("All tasks", "همهٔ کارها")) },onClick = { go(Page.ALL) })
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
+            DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
     if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
         Column {
@@ -504,6 +506,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }
+    if (guide) SpeechGuidePanel { guide = false }
     if (settings) SettingsPanel(dao,prefs) { settings = false }
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }

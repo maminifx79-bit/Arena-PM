@@ -40,6 +40,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ForegroundLaunchTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/GuideSoundTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/LanguageTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/MaintenanceTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/NoteUiTest.kt`
@@ -100,6 +101,7 @@
 - `android/app/src/main/java/ir/projectmanager/SettingsPanel.kt`
 - `android/app/src/main/java/ir/projectmanager/SmartNote.kt`
 - `android/app/src/main/java/ir/projectmanager/SpeechContext.kt`
+- `android/app/src/main/java/ir/projectmanager/SpeechGuide.kt`
 - `android/app/src/main/java/ir/projectmanager/SpeechText.kt`
 - `android/app/src/main/java/ir/projectmanager/SpokenAlert.kt`
 - `android/app/src/main/java/ir/projectmanager/SpokenClock.kt`
@@ -146,6 +148,7 @@
 - `android/app/src/test/java/ir/projectmanager/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SmartNoteTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechContextTest.kt`
+- `android/app/src/test/java/ir/projectmanager/SpeechGuideTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechReplayTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenBatchTest.kt`

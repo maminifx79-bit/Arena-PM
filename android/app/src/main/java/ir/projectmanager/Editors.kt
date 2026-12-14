@@ -297,7 +297,7 @@ internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 
             val allowed = ctx.notificationsAllowed()
             val blocked = if (showChannels && allowed) {
                 val profile = ctx.alertProfile()
-                val active = alertKinds.keys.map(profile::channel) + "late"
+                val active = alertKinds.keys.map(profile::channel)
                 ctx.getSystemService(android.app.NotificationManager::class.java).notificationChannels
                     .filter { it.id in active && it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
             } else emptyList()

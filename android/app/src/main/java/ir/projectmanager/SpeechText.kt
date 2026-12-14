@@ -137,7 +137,7 @@ object SpeechText {
 
 object NoteText {
     const val LIMIT = 250000
-    private val commands = linkedMapOf(
+    internal val commands: Map<String,String> = linkedMapOf(
         "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "نقطه برو خط بعد" to ".\n",
         "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n",
         "خط بعدی" to "\n", "سطر بعدی" to "\n", "برو خط بعدی" to "\n", "برو سطر بعدی" to "\n",

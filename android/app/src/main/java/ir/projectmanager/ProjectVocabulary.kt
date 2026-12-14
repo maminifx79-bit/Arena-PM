@@ -2,7 +2,7 @@ package ir.projectmanager
 
 /** Only match categories already created by the user, never invent project IDs. */
 object ProjectVocabulary {
-    private val domains = listOf(
+    internal val domains = listOf(
         listOf("خانه","خونه","منزل","خانواده","امور منزل") to listOf("قبض برق","قبض آب","قبض گاز","شارژ ساختمان","صاحبخانه","نظافت","اجاره خانه","ظرفشویی"),
         listOf("کار","کاری","شرکت","دفتر","اداری") to listOf("جلسه","ارسال گزارش","گزارش کاری","مشتری","قرارداد","همکار","فاکتور","مدیرعامل","پیش فاکتور"),
         listOf("خرید","خریدها","لیست خرید") to listOf("بخرم","خریداری","سوپرمارکت","فروشگاه","بخر"),

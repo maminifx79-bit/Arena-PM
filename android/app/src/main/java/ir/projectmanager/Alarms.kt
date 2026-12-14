@@ -29,11 +29,11 @@ private fun Context.action(row: Reminder, verb: String, minutes: Int = 0): Pendi
     return PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE)
 }
 
-fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10): Boolean {
+fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10, sampleProfile: AlertProfile? = null): Boolean {
     if (!notificationsAllowed()) return false
     val notifications = getSystemService(NotificationManager::class.java)
     val urgent = task?.priority == "urgent"
-    val profile = alertProfile()
+    val profile = if (task == null && sampleProfile != null) sampleProfile else alertProfile()
     val channel = ensureAlertChannel(if (urgent) "urgent" else "reminders",profile)
     if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
     val content = if (task == null) tr("Project Manager test notification", "اعلان آزمایشی Project Manager") else listOf(location,task.due_time?.faDigits().orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
@@ -87,4 +87,6 @@ internal fun Context.createAlertChannels() {
         NotificationChannel("reminders",tr("Reminders", "یادآورها"),high).apply { enableVibration(true) }, NotificationChannel("urgent",tr("Urgent tasks", "کارهای فوری"),high).apply { enableVibration(true) },
         NotificationChannel("notes",tr("Notes", "یادداشت‌ها"),high).apply { enableVibration(true) },NotificationChannel("late",tr("Overdue tasks", "وظایف عقب‌افتاده"),NotificationManager.IMPORTANCE_DEFAULT)
     ))
+    val profile = alertProfile()
+    alertKinds.keys.forEach { ensureAlertChannel(it,profile) }
 }

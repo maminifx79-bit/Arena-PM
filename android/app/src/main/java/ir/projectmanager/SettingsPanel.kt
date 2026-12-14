@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
+    var guide by remember { mutableStateOf(false) }
     var language by remember { mutableStateOf(UiLanguage.code) }
     var name by remember { mutableStateOf(prefs["name"].orEmpty()) }
     var theme by remember { mutableStateOf(prefs["theme"] ?: "system") }
@@ -71,6 +72,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 OutlinedButton({ about = true },Modifier.fillMaxWidth().testTag("about")) {
                     Text(tr("About Project Manager", "دربارهٔ Project Manager"))
                 }
+                OutlinedButton({ guide = true },Modifier.fillMaxWidth().testTag("speechGuide")) { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) }
                 Field(tr("Display name", "نام نمایشی"),name) { name = it.take(50) }
                 Choice(tr("Theme", "ظاهر"),theme,mapOf("system" to tr("System", "سیستم"), "light" to tr("Light", "روشن"), "dark" to tr("Dark", "تاریک"))) { theme = it }
                 Choice(tr("Time zone", "منطقهٔ زمانی"),zone,mapOf("Asia/Tehran" to tr("Tehran", "تهران"), "Europe/Istanbul" to tr("Istanbul", "استانبول"), "Asia/Dubai" to tr("Dubai", "دبی"), "Europe/London" to tr("London", "لندن"), "UTC" to "UTC")) { zone = it }
@@ -106,7 +108,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Choice(tr("Snooze", "تعویق"),snooze,listOf(5,10,15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { snooze = it }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Overdue summary", "خلاصهٔ عقب‌افتاده‌ها"),Modifier.weight(1f)); Switch(digest,{ digest = it }) }
                 if (digest) Choice(tr("Starting at", "از ساعت"),digestHour,(0..23).associate { it.toString() to "$it:00".faDigits() }) { digestHour = it }
-                TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder()) tr("Test notification sent", "اعلان آزمایشی ارسال شد") else tr("Check notification permission and reminder channels", "اجازهٔ اعلان و کانال یادآورها را بررسی کنید"),android.widget.Toast.LENGTH_LONG).show() }) { Text(tr("Send test notification", "ارسال اعلان آزمایشی")) }
+                TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder(sampleProfile = profile)) tr("Test notification sent", "اعلان آزمایشی ارسال شد") else tr("Check notification permission and reminder channels", "اجازهٔ اعلان و کانال یادآورها را بررسی کنید"),android.widget.Toast.LENGTH_LONG).show() }) { Text(tr("Send test notification", "ارسال اعلان آزمایشی")) }
                 TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text(tr("Notification sounds and channels", "صدا و کانال‌های اعلان گوشی")) }
                 ReminderAccess(showChannels = true)
                 XiaomiReminderGuide()
@@ -115,6 +117,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 HorizontalDivider()
             }
         }
+        if (guide) SpeechGuidePanel { guide = false }
         if (about) AboutPanel { about = false }
         if (backup) BackupPanel { backup = false }
     }
