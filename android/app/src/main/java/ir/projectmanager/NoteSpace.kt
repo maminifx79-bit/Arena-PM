@@ -267,7 +267,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     } })
                 if (!busy && !speech.listening && !conflict && reviewable) {
                     Alternatives(speech.phrases) { index,phrase ->
-                        val selected = speech.phrases[index].select(phrase)
+                        val selected = speech.phrases[index].edit(phrase)
                         val updated = speech.phrases.toMutableList().also { it[index] = selected }
                         val text = NoteText.replay(row.body.take(sessionStart),updated,prefs)
                         if (text.length <= NoteText.LIMIT) {

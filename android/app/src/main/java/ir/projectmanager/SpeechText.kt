@@ -39,7 +39,7 @@ object SpeechText {
     private val completed = Regex("(?:کنم|بدم|بزنم|بگیرم|بخرم|بفرستم|برم|دارم|بنویسم|بپردازم|بنداز)$")
     private val pauseDate = Regex("(?:^| )$date$")
     private val dateSpan = Regex("(?<!\\S)$date(?!\\S)")
-    private val nameStart = Regex("(?<!\\S)پروژه(?: ی)? ")
+    private val nameStart = Regex("(?<!\\S)(?:برای |توی |در |داخل |واسه )?پروژه(?: ی)? ")
     private val reference = Regex("(?<!\\S)(?:برای |توی |در )?(?:همون|همان|همین|این) پروژه(?: هم)?(?!\\S)")
 
     // Look across *all* nearby endpoints. A two-line window cannot see a
@@ -199,7 +199,7 @@ object NoteText {
 
     // Replaying an early correction must not copy a 250k note once per phrase.
     // All cross-phrase rules inspect fewer than 64 characters of session text.
-    fun replay(prefix: String,phrases: List<SpeechPhrase>,prefs: Map<String,String>): String = buildString {
+    internal fun replay(prefix: String,phrases: List<SpeechPhrase>,prefs: Map<String,String>): String = buildString {
         append(prefix)
         for (part in phrases) {
             val from = maxOf(0,length-96)

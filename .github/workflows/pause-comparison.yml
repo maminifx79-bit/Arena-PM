@@ -1,0 +1,37 @@
+name: Compare Persian pause handling with Preview 4
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/pause-comparison.yml', 'qa/ComparePauses.kt']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 37c3bbc673ee9cd9b803026bc0433e5ef8918c63
+          path: baseline
+          sparse-checkout: android/app/src/main/java/ir/projectmanager
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Run both text processors on identical simulated endpoint sequences
+        run: |
+          tests=android/app/src/test/java/ir/projectmanager
+          sed -e 's/SpeechText/SpeechText4/g' -e 's/NoteText/NoteText4/g' baseline/android/app/src/main/java/ir/projectmanager/SpeechText.kt > "$tests/Baseline.kt"
+          cp qa/ComparePauses.kt "$tests/"
+          cd android
+          ./gradlew :app:testDebugUnitTest --tests ir.projectmanager.ComparePauses
+          grep -o 'PAUSES [^<]*' app/build/test-results/testDebugUnitTest/TEST-ir.projectmanager.ComparePauses.xml | sed 's/^/::notice::/'

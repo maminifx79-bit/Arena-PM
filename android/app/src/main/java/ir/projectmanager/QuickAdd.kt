@@ -374,7 +374,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 Alternatives(speech.phrases) { index,choice ->
                     val suffix = speech.phrases.joinToString("\n") { it.text }
                     if (input.endsWith(suffix)) {
-                        val replaced = speech.phrases[index].select(choice)
+                        val replaced = speech.phrases[index].edit(choice)
                         val proposed = input.dropLast(suffix.length) + speech.phrases.mapIndexed { i,item ->
                             if (i == index) replaced.text else item.text
                         }.joinToString("\n")
@@ -383,7 +383,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                             input = proposed
                             reviewRequired = true
                             speech.completed = false
-                        }
+                        } else failure = tr("Maximum 9,000 characters", "حداکثر ۹۰۰۰ نویسه")
                     }
                 }
             }
@@ -570,7 +570,7 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
 
 @Composable
 internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> Unit) {
-    val positions = phrases.indices.filter { phrases[it].others.isNotEmpty() }
+    val positions = phrases.indices.filter { phrases[it].needsReview }
     if (positions.isEmpty()) return
     var current by remember(positions) { mutableIntStateOf(0) }
     val index = positions[current]
@@ -581,7 +581,19 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> U
         }
         key(index,item) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected=true,onClick={},enabled=false,label={ Text(item.text) })
+                var editing by remember { mutableStateOf(false) }
+                FilterChip(selected=true,onClick={ editing = true },modifier=Modifier.testTag("editSpeech"),
+                    leadingIcon={ Icon(Icons.Rounded.Edit,tr("Edit phrase", "ویرایش عبارت")) },label={ Text(item.text) })
+                if (editing) {
+                    var draft by remember { mutableStateOf(item.text) }
+                    AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={
+                        OutlinedTextField(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
+                            modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
+                    },confirmButton={
+                        TextButton({ editing=false; choose(index,draft.trim()) },enabled=draft.isNotBlank() && draft.trim()!=item.text,
+                            modifier=Modifier.testTag("applySpeech")) { Text(tr("Apply", "اعمال")) }
+                    },dismissButton={ TextButton({ editing=false }) { Text(tr("Cancel", "انصراف")) } })
+                }
                 for (phrase in item.others) AssistChip(onClick={ choose(index,phrase) },label={ Text(phrase) })
             }
         }

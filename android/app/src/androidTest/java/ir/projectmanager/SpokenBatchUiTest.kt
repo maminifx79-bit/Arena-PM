@@ -98,5 +98,12 @@ class SpokenBatchUiTest {
         rule.onNodeWithTag("quickInput").assertTextContains(phrase.others.single()+"\n"+tail)
         rule.onNodeWithText(phrase.text).performScrollTo().performClick()
         rule.onNodeWithTag("quickInput").assertTextContains(phrase.text+"\n"+tail)
+        rule.onNodeWithTag("editSpeech").performScrollTo().performClick()
+        val custom = "پروژه باران آبی گزارش بفرستم"
+        rule.onNodeWithTag("speechCorrection").performTextReplacement(custom)
+        rule.onNodeWithTag("applySpeech").performClick()
+        rule.onNodeWithTag("quickInput").assertTextContains(custom+"\n"+tail)
+        rule.onNodeWithText(phrase.text).performScrollTo().performClick()
+        rule.onNodeWithTag("quickInput").assertTextContains(phrase.text+"\n"+tail)
     }
 }

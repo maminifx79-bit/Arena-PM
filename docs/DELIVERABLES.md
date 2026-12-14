@@ -9,6 +9,7 @@
 - `.github/workflows/control.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/paired-android.yml`
+- `.github/workflows/pause-comparison.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/recheck3.yml`
@@ -180,6 +181,7 @@
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
+- `qa/ComparePauses.kt`
 - `qa/PairedSpeech.kt`
 - `scripts/android_control.sh`
 - `scripts/assemble_release.sh`

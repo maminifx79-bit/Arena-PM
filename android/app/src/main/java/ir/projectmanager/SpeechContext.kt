@@ -57,9 +57,17 @@ internal object SpeechContext {
 
 /** Holds text only for the current microphone session; the initial reading
  * always remains selectable. No edits are made to earlier typed content. */
-internal data class SpeechPhrase(val text: String,val others: List<String>) {
+internal data class SpeechPhrase(val text: String,val others: List<String>,val needsReview: Boolean = others.isNotEmpty(),
+                                 private val original: String = text) {
+    fun edit(value: String): SpeechPhrase {
+        require(value.isNotBlank() && '\n' !in value && '\r' !in value)
+        if (value == text) return this
+        if (value in others) return select(value)
+        val options = (listOf(original,text)+others).distinct().take(5)
+        return copy(text=value,others=options,needsReview=true)
+    }
     fun select(value: String): SpeechPhrase {
         require(value in others)
-        return SpeechPhrase(value,listOf(text) + others.filterNot { it == value })
+        return copy(text=value,others=listOf(text) + others.filterNot { it == value })
     }
 }

@@ -105,7 +105,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 val alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
                 else (listOf(segment.words) + segment.alternatives).map { if (notes) it else SpeechText.taskSegment(it) }
                     .filter { it.isNotBlank() && it != words }.distinct().take(3)
-                voice.phrases.add(SpeechPhrase(words,alternatives))
+                voice.phrases.add(SpeechPhrase(words,alternatives,alternatives.isNotEmpty() || segment.uncertain ||
+                    corrected != segment.words || (!notes && segment.confusableClock())))
                 receive(words)
             }
             try {
