@@ -1,0 +1,55 @@
+name: Extended candidate checks
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/extra-check.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49212875550
+          name: Project-Manager
+          github-token: ${{ github.token }}
+          path: delivery
+      - run: cd delivery && sha256sum -c SHA256SUMS.txt
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 35 && 'google_apis_ps16k' || matrix.api == 36 && 'google_apis' || 'default' }}
+          disk-size: 4096M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            scripts/smoke_preview.sh
+            python scripts/smoke_locale.py
+            python scripts/smoke_voice.py
+            scripts/run_monkey.sh ir.projectmanager.preview2 ${{ matrix.api }}29 10000
+            scripts/profile_launch.sh ir.projectmanager.preview2
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: stress-${{ matrix.api }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/monkey.txt
+            ${{ runner.temp }}/memory.txt
+            ${{ runner.temp }}/startup.txt
