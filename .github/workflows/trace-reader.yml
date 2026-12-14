@@ -15,30 +15,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          run-id: ${{ matrix.source }}
-          pattern: stress-*
-          github-token: ${{ github.token }}
-          path: reports
-      - run: |
-          python - <<'PY'
-          import pathlib
-          for f in pathlib.Path('reports').rglob('monkey.txt'):
-              lines=f.read_text(errors='replace').splitlines()
-              summary=[l for l in lines if any(v in l for v in ('ANR in ', 'CRASH:', 'Reason: ', 'NOT RESPONDING:', 'Events injected:', 'appears to have crashed', 'Short Msg:', 'Long Msg:'))]
-              perf=f.with_name('perf.txt').read_text(errors='replace').splitlines()
-              stats=' '.join(l for l in perf if l.startswith(('Total frames','Janky frames','99th percentile','Number Missed','Number High input','Number Slow UI')))
-              print('::notice::'+str(f)+' '+' '.join(summary)[:1100]+' '+stats[:450])
-              for i,l in enumerate(lines):
-                  if 'CRASH: ir.projectmanager' in l:
-                      print('::notice::'+' '.join(lines[i:i+60])[:3700])
-              if any('NOT RESPONDING' in l for l in summary):
-                  life=[l for l in perf if 'ir.projectmanager.preview2' in l and ('wm_on_' in l or 'InputDispatcher' in l or 'am_anr' in l)]
-                  print('::notice::'+str(f)+' '+' '.join(life)[-2100:])
-                  i=next(i for i,l in enumerate(lines) if 'NOT RESPONDING' in l)
-
-          PY
-      - uses: actions/download-artifact@v5
-        with:
           run-id: 49217694352
           name: preview-r8-mapping
           github-token: ${{ github.token }}
@@ -48,9 +24,6 @@ jobs:
           from pathlib import Path
           import re
           names=set('T.z T.C0 T.A0 F0.b0 F0.Z Q.o2 a2.K a2.J1 a2.U0 T.t'.split())
-          for f in Path('reports').rglob('monkey.txt'):
-              s=f.read_text(errors='replace').partition('CRASH: ir.projectmanager')[2]
-              names.update(re.findall(r'at ([a-zA-Z0-9]+\.[a-zA-Z0-9]+)\.',s[:4500]))
           methods={'Q.o2':'a','a2.K':'E','a2.J1':'a','a2.U0':'i','T.t':'L'}
           key=None
           mapped=[]
@@ -60,6 +33,6 @@ jobs:
                   key=l.split()[-1].rstrip(':')
                   if key in names: mapped.append(l)
               elif key in methods and l.endswith(' -> '+methods[key]) and '(' in l:
-                  mapped.append(l.split('(')[0][-120:])
+                  mapped.append(key+' '+l.split('(')[0].split()[-1])
           print('::notice::'+'; '.join(dict.fromkeys(mapped))[:3600])
           PY
