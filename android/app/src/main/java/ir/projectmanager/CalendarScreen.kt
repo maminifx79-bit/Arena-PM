@@ -14,8 +14,8 @@ import java.time.temporal.TemporalAdjusters
 import java.time.temporal.ChronoUnit
 
 @Composable
-fun CalendarScreen(selected: LocalDate, tasks: List<Task>, choose: (LocalDate) -> Unit) {
-    var mode by remember { mutableIntStateOf(2) }
+fun CalendarScreen(selected: LocalDate, tasks: List<Task>, mode: Int, changeMode: (Int) -> Unit,
+                   choose: (LocalDate) -> Unit) {
     val solar = SolarDate.from(selected)
     val first = solar.copy(day = 1).iso()
     val next = solar.nextMonth()
@@ -34,7 +34,7 @@ fun CalendarScreen(selected: LocalDate, tasks: List<Task>, choose: (LocalDate) -
     Surface(shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(6.dp),horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(tr("Daily", "روزانه"),tr("Weekly", "هفتگی"),tr("Monthly", "ماهانه")).forEachIndexed { i, name -> FilterChip(i == mode,{ mode = i },label = { Text(name) }) }
+                listOf(tr("Daily", "روزانه"),tr("Weekly", "هفتگی"),tr("Monthly", "ماهانه")).forEachIndexed { i, name -> FilterChip(i == mode,{ changeMode(i) },label = { Text(name) }) }
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ move(-1) }) { Text(tr("Previous", "قبلی")) }

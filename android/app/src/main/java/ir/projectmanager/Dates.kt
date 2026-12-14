@@ -18,6 +18,7 @@ data class SolarDate(val year: Int, val month: Int, val day: Int) {
             fun leaps(year: Int) = (8L * year + 21) / 33
             return LocalDate.of(2026, 3, 21).plusDays(365L * (y - 1405) + leaps(y) - leaps(1405))
         }
+        fun supports(date: LocalDate) = date >= start(1300) && date < start(1500)
         fun from(date: LocalDate): SolarDate {
             var y = date.year - 621
             if (date < start(y)) y--
@@ -43,8 +44,11 @@ data class SolarDate(val year: Int, val month: Int, val day: Int) {
     fun numeric(): String = String.format(Locale.ROOT, "%04d/%02d/%02d", year, month, day)
     fun monthLabel() = tr(englishMonths[month - 1], months[month - 1])
     fun display() = "$day ${monthLabel()} $year".faDigits()
-    fun nextMonth() = from(copy(day = 1).iso().plusDays(31)).copy(day = 1).iso()
+    fun nextMonth() = if (month == 12) start(year + 1) else copy(month = month + 1,day = 1).iso()
 }
+
+// Offsets and zone conversions can cross the editor's calendar bounds.
+internal fun LocalDate.displayDate() = if (SolarDate.supports(this)) SolarDate.from(this).display() else toString()
 
 data class DateHint(
     val day: LocalDate? = null,

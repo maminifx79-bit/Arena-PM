@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=ir.projectmanager.preview1
+pkg=${PM_TEST_PACKAGE:-ir.projectmanager.preview2}
 (cd delivery && sha256sum -c SHA256SUMS.txt)
 python - <<'PYTHON'
 import subprocess,time

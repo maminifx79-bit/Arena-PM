@@ -1,13 +1,12 @@
 name: Published APK endurance
 on:
   workflow_dispatch:
-  push:
-    branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/endurance.yml']
 permissions:
   contents: read
 jobs:
   offline:
+    env:
+      PM_TEST_PACKAGE: ir.projectmanager.preview1
     strategy:
       fail-fast: false
       matrix:

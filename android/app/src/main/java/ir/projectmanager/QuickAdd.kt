@@ -47,7 +47,7 @@ internal fun Suggestion.reminderPreview(zone: ZoneId): String? {
     val day = when (alert.toLocalDate()) {
         date -> ""
         date.minusDays(1) -> tr("previous day, ", "روز قبل، ")
-        else -> SolarDate.from(alert.toLocalDate()).display() + tr(", ", "، ")
+        else -> alert.toLocalDate().displayDate() + tr(", ", "، ")
     }
     return tr("Reminder $day${alert.toLocalTime().withSecond(0).withNano(0)}", "یادآور $day${alert.toLocalTime().withSecond(0).withNano(0)}").faDigits()
 }

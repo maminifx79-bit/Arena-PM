@@ -39,6 +39,10 @@ abstract class Notes {
         // A stale editor must never silently overwrite text restored or saved elsewhere.
         if (current.body != previous.body || current.title != previous.title) throw StaleNote()
         val merged = edited.copy(
+            // Merge untouched metadata too: another editor may have pinned the note,
+            // or deleting a notebook may have cleared its foreign key.
+            pinned = if (previous.pinned == edited.pinned) current.pinned else edited.pinned,
+            book = if (previous.book == edited.book) current.book else edited.book,
             remind = if (previous.remind == edited.remind) current.remind else edited.remind,
             updated_at = System.currentTimeMillis()
         )

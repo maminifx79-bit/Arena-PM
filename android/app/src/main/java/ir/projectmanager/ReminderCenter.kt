@@ -37,7 +37,7 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
                     val whenDue = Instant.ofEpochMilli(row.at).atZone(zone)
                     Column(Modifier.fillMaxWidth().clickable { row.open() }.padding(vertical = 10.dp)) {
                         Text(row.title,style = MaterialTheme.typography.bodyLarge)
-                        Text(row.kind + "  ·  " + SolarDate.from(whenDue.toLocalDate()).display() + "  ·  " + whenDue.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits(),color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(row.kind + "  ·  " + whenDue.toLocalDate().displayDate() + "  ·  " + whenDue.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits(),color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     HorizontalDivider()
                 }

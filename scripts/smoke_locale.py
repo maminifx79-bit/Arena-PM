@@ -11,7 +11,8 @@ def launch():
 
 
 if __name__ == '__main__':
-    package = 'ir.projectmanager.preview1'
+    import os
+    package = os.environ.get('PM_TEST_PACKAGE', 'ir.projectmanager.preview2')
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'
     launch()

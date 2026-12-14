@@ -18,6 +18,7 @@
 - `android/app/src/androidTest/assets/meeting.pcm`
 - `android/app/src/androidTest/java/ir/projectmanager/AutoFileTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/BackupTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/CalendarModeTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ClockStorageTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/CommandTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/CommunicationUiTest.kt`
@@ -92,6 +93,7 @@
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
+- `android/app/src/test/java/ir/projectmanager/ReadinessStressTest.kt`
 - `android/app/src/test/java/ir/projectmanager/RecurrenceTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenBatchTest.kt`

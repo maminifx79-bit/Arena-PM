@@ -132,6 +132,11 @@ object Backup {
                 db.records().forgetDraft()
                 tables.reversed().forEach { sql.delete(it,null,null) }
             }
+            // A reminder has no updated_at. Its parent task owns the schedule;
+            // never mix reminder generations from two edits of the same task.
+            val keepLocalSchedule = mutableSetOf<String>()
+            val localSnoozes = mutableMapOf<String,Long>()
+            val tagIds = mutableMapOf<String,String>()
             for (table in tables) {
                 val columns = sql.query("SELECT * FROM `$table` LIMIT 0").use { it.columnNames.toSet() }
                 val items = data.getJSONArray(table)
@@ -149,18 +154,47 @@ object Backup {
                             else -> error("unsupported type")
                         }
                     }
+                    if (!replace) when (table) {
+                        "reminders" -> {
+                            if (row.getString("task_id") in keepLocalSchedule) continue
+                            // A title-only edit elsewhere must not undo a local snooze.
+                            localSnoozes[row.getString("id")]?.let { snoozed ->
+                                if (row.getString("reminder_type") != "snoozed") {
+                                    values.put("reminder_type","snoozed")
+                                    values.put("reminder_at_utc",snoozed)
+                                }
+                            }
+                        }
+                        "tags" -> {
+                            // Independent installations generate different UUIDs for the same label.
+                            val existing = db.records().tagId(row.getString("name"))
+                            if (existing != null) {
+                                tagIds[row.getString("id")] = existing
+                                continue
+                            }
+                            sql.insert(table,SQLiteDatabase.CONFLICT_ABORT,values)
+                            continue
+                        }
+                        "task_tags" -> tagIds[row.getString("tag_id")]?.let { values.put("tag_id",it) }
+                    }
                     if (!replace && "updated_at" in columns) {
                         val id = row.getString("id")
                         val old = sql.query("SELECT updated_at FROM `$table` WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getLong(0) else null }
                         if (old != null) {
                             if (old < row.getLong("updated_at") && row.isNull("deleted_at")) {
+                                if (table == "tasks") {
+                                    db.records().reminders(id).filter { it.reminder_type == "snoozed" }.forEach {
+                                        localSnoozes[it.id] = it.reminder_at_utc
+                                    }
+                                    sql.delete("reminders","task_id=?",arrayOf(id))
+                                }
                                 sql.update(table,SQLiteDatabase.CONFLICT_ABORT,values,"id=?", arrayOf(id))
-                            }
+                            } else if (table == "tasks") keepLocalSchedule += id
                             continue
                         }
                     }
                     if (!replace) {
-                        val exists = if (table == "task_tags") sql.query("SELECT 1 FROM task_tags WHERE task_id=? AND tag_id=?", arrayOf(row.getString("task_id"),row.getString("tag_id")))
+                        val exists = if (table == "task_tags") sql.query("SELECT 1 FROM task_tags WHERE task_id=? AND tag_id=?", arrayOf(row.getString("task_id"),values.getAsString("tag_id")))
                             else sql.query("SELECT 1 FROM `$table` WHERE id=?", arrayOf(row.getString("id")))
                         if (exists.use { it.moveToFirst() }) continue
                     }

@@ -101,7 +101,7 @@ fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
     today -> tr("Today", "امروز")
     today.plusDays(1) -> tr("Tomorrow", "فردا")
     today.minusDays(1) -> tr("Yesterday", "دیروز")
-    else -> SolarDate.from(day).let { "${it.day} ${it.monthLabel()}".faDigits() }
+    else -> if (!SolarDate.supports(day)) day.toString() else SolarDate.from(day).let { "${it.day} ${it.monthLabel()}".faDigits() }
 }
 
 @Composable
@@ -127,6 +127,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var focusDay by rememberSaveable(iso) { mutableStateOf(iso) }
     val day = LocalDate.parse(focusDay)
+    var calendarMode by rememberSaveable { mutableIntStateOf(2) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -292,7 +293,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, consum
                         item { TextButton({ projectDraft = Project(color = projects.size % palette.size) }) { Icon(Icons.Rounded.Add,null); Text(tr("Add project", "افزودن پروژه")) } }
                         if (projects.isEmpty()) item { Text(tr("Give each project a name and keywords to help match spoken tasks.", "به هر پروژه نام و چند کلیدواژه بدهید تا کارهای مرتبط هنگام گفتار به‌صورت خودکار پیشنهاد شوند."),color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium) }
                     } else {
-                        if (page == Page.FUTURE && calendar) item { CalendarScreen(day,active) { focusDay = it.toString() } }
+                        if (page == Page.FUTURE && calendar) item { CalendarScreen(day,active,calendarMode,{ calendarMode = it }) { focusDay = it.toString() } }
                         if (project != null && project.description.isNotBlank()) item { Text(project.description,color = colors.onSurfaceVariant) }
                         val displayLate = page == Page.TODAY && today == day && late.isNotEmpty()
                         if (displayLate) {

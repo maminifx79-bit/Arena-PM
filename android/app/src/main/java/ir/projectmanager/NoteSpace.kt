@@ -163,7 +163,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 val snapshot = row
                 val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { dao.saveDraft(last,snapshot) }
                 last = saved
-                if (row.remind == snapshot.remind) row = row.copy(remind = saved.remind,updated_at = saved.updated_at)
+                row = row.copy(
+                    book = if (row.book == snapshot.book) saved.book else row.book,
+                    pinned = if (row.pinned == snapshot.pinned) saved.pinned else row.pinned,
+                    remind = if (row.remind == snapshot.remind) saved.remind else row.remind,
+                    updated_at = saved.updated_at
+                )
             }
             if (exit) close(null)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
@@ -298,7 +303,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
 @Composable
 private fun NoteReminder(value: Long?,zone: ZoneId,close: () -> Unit,set: (Long?) -> Unit) {
     val first = remember { value?.let { Instant.ofEpochMilli(it).atZone(zone) } ?: ZonedDateTime.now(zone).plusHours(1) }
-    var day by remember { mutableStateOf(SolarDate.from(first.toLocalDate()).numeric().faDigits()) }
+    var day by remember { mutableStateOf(first.toLocalDate().takeIf { SolarDate.supports(it) }?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
     var time by remember { mutableStateOf(first.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits()) }
     val at = runCatching { SolarDate.parse(day)?.atTime(LocalTime.parse(Persian.normalize(time)))?.atZone(zone)?.toInstant()?.toEpochMilli() }.getOrNull()
     AlertDialog(onDismissRequest = close,title = { Text(tr("Note reminder", "یادآور یادداشت")) },text = {

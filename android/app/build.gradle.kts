@@ -24,7 +24,7 @@ android {
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         targetSdk = 36
         resourceConfigurations += listOf("fa", "en")
-        versionCode = 10000
+        versionCode = 10001
         versionName = "1.0.0"
     }
     val signingFile = System.getenv("PM_SIGNING_FILE")
@@ -56,8 +56,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".preview1"
-            versionNameSuffix = "-preview.1"
+            applicationIdSuffix = ".preview2"
+            versionNameSuffix = "-preview.2"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")

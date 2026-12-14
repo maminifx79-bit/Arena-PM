@@ -44,6 +44,23 @@ class ReleaseReadinessTest {
         assertEquals("Replayed old alerts",0,dao.activeReminders().size)
     }
 
+    @Test fun newerTaskScheduleReplacesOldOffsetsWithoutRewindingSnooze() = testStores { source,dest ->
+        val task = Task(title="Original",due_at_utc=2_000_000_000_000L)
+        source.records().save(task,emptyList(),emptyList(),listOf(-15,0))
+        merge(source,dest)
+        val dao = dest.records()
+        val due = dao.reminders(task.id).single { it.offset_minutes == 0 }
+        val later = due.reminder_at_utc + 900000L
+        assertEquals(1,dao.snooze(due.id,due.reminder_at_utc,later))
+        val previous = dao.task(task.id)!!.updated_at
+        source.records().save(task.copy(title="Edited"),emptyList(),emptyList(),listOf(-30,0))
+        source.openHelper.writableDatabase.execSQL("UPDATE tasks SET updated_at=? WHERE id=?",arrayOf(previous+1000L,task.id))
+        merge(source,dest)
+        assertEquals("Edited",dao.task(task.id)?.title)
+        assertEquals(listOf(-30,0),dao.reminders(task.id).mapNotNull { it.offset_minutes }.sorted())
+        assertEquals(later,dao.reminders(task.id).single { it.id == due.id }.reminder_at_utc)
+    }
+
     @Test fun noteAutosaveCannotUndoConcurrentPinOrNotebookRemoval() = testStores { db,_ ->
         val dao = db.notes()
         val book = Notebook(name="Drafts")
