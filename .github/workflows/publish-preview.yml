@@ -1,6 +1,8 @@
-name: Publish verified Project Manager voice batches
+name: Publish verified Project Manager · PM
 on:
-  workflow_dispatch:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/publish-preview.yml']
 permissions:
   actions: read
   contents: write
@@ -11,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: afa11c3eb086b1fa427a919063d58fb15b6d7187
-      APK_SHA: b6ae74516e46384a71c1778c57fd7217438e0b18ced7c2eba529e75ac845860f
-      TAG: voice-batch
+      BUILD_SHA: 7e718d545a60db1c7ace455f1252edf9af2bf58c
+      APK_SHA: 3ca09c2bbac66981c5d0cfc53eae81ff1bb071afa0ddc5973fa69772185e77c9
+      TAG: project-manager-1
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49206228342
+          run-id: 49210675862
           name: Project-Manager
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -41,7 +43,7 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49206228342" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49210675862" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
           test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
