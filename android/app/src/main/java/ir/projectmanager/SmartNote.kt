@@ -8,7 +8,7 @@ internal object SmartNote {
     private val restart = Regex("^(?:امروز|فردا|دیروز|سپس|قرار شد|در نهایت|از طرف دیگر|همچنین|موضوع بعدی|آیا|چرا|چطور|چه زمانی|کجا|چگونه)(?: |$)")
     private val ordered = Regex("(?<!\\S)مورد (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
     private val order = "اول دوم سوم چهارم پنجم ششم هفتم هشتم نهم دهم".split(' ')
-    private val questions = Regex("(?<=[.!؟]) +|(?<=\\n)")
+    private val questions = Regex("(?<=[.!؟]) +")
     private val punctuation = Regex("(?=[،؛؟!…:.)»])")
     private val startsList = Regex("^(?:•|[۰-۹]+[)]) ")
     private fun mark(line: String): String {
@@ -30,7 +30,7 @@ internal object SmartNote {
             for ((i,m) in markers.withIndex()) {
                 append(text.substring(from,m.range.first).trimEnd(' '))
                 if (isNotEmpty() && last() != '\n') append('\n')
-                append(digits((i+1).toString())).append(") ")
+                append(digits((i+1).toString())).append(")")
                 from = m.range.last+1
             }
             append(text.substring(from))
@@ -104,6 +104,7 @@ internal object SmartNote {
     }
 
     private fun times(text: String): String {
+        if ("ساعت" !in text && "ربع" !in text && "دقیقه" !in text) return text
         val expanded = SpokenClock.expandQuarter(text)
         return SpokenClock.clock.replace(expanded) { match ->
             val (label,h,digitsPart,fraction,period) = match.destructured

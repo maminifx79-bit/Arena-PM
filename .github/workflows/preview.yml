@@ -1,4 +1,4 @@
-name: Project Manager Preview 5 · Spatial focus and targeted Persian replay, compatibility and endurance
+name: Project Manager Preview 6 · Smart notes and conversational times, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
 env:
-  PM_TEST_PACKAGE: ir.projectmanager.preview5
+  PM_TEST_PACKAGE: ir.projectmanager.preview6
 permissions:
   contents: read
 jobs:
@@ -67,7 +67,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
-          grep -Fq "package: name='ir.projectmanager.preview5' versionCode='10004' versionName='1.0.0-preview.5'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='ir.projectmanager.preview6' versionCode='10005' versionName='1.0.0-preview.6'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -159,6 +159,8 @@ jobs:
           echo 'f8ed1f6b7d6f58f2fa69b353732c6cc3105beb50e7b4a3f6246c665e6e207175  rc-7.apk' | sha256sum -c -
           echo 'd4cd2933f09e8aceefee105bd9af1838e91ceb64521464655b8f360b07081a38  rc-5.apk' | sha256sum -c -
           echo '765a446a688812ffc732c35df66a38c2f651a0c9d278e5c54e7479efe333a776  rc-6.apk' | sha256sum -c -
+          gh release download project-manager-5 -p Project-Manager.apk -O pm5.apk
+          echo '7a21ec36aa0a6aa77fde95b748c8901a14d112fbb15dcc58fcdcfeff5981fd12  pm5.apk' | sha256sum -c -
           gh release download project-manager-4 -p Project-Manager.apk -O pm4.apk
           echo '75fb17e54d44ebe43d4cb9c34d3819efd1d71fdeac0b5c3354a7b2867acb5bc9  pm4.apk' | sha256sum -c -
           gh release download project-manager-3 -p Project-Manager.apk -O pm3.apk
@@ -190,9 +192,9 @@ jobs:
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview5 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
-            adb uninstall ir.projectmanager.preview5
-            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview5
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview6 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
+            adb uninstall ir.projectmanager.preview6
+            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview6
       - name: Identify failing process
         if: always()
         run: |
@@ -253,7 +255,7 @@ jobs:
             echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            python scripts/pressure.py ir.projectmanager.preview5 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            python scripts/pressure.py ir.projectmanager.preview6 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify process failures separately from runner errors
         if: always()
         run: |

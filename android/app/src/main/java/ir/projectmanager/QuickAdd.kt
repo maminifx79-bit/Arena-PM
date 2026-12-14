@@ -595,8 +595,22 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> U
                 if (editing) {
                     var draft by remember { mutableStateOf(item.text) }
                     AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={
-                        OutlinedTextField(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
-                            modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            OutlinedTextField(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
+                                modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),minLines=2,maxLines=6)
+                            val choices = remember(item) { item.wordChoices() }
+                            if (draft == item.text && choices.isNotEmpty()) {
+                                Text(tr("Replace just one word", "فقط همین واژه را عوض کنید"),style=MaterialTheme.typography.labelLarge)
+                                for ((range,options) in choices) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,
+                                        horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                        Text(item.text.substring(range)+" :")
+                                        for (choice in options) AssistChip(onClick={ draft=item.text.replaceRange(range,choice) },
+                                            label={ Text(choice) })
+                                    }
+                                }
+                            }
+                        }
                     },confirmButton={
                         TextButton({ editing=false; choose(index,draft.trim()) },enabled=draft.isNotBlank() && draft.trim()!=item.text,
                             modifier=Modifier.testTag("applySpeech")) { Text(tr("Apply", "اعمال")) }

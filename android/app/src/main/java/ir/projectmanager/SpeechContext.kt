@@ -63,6 +63,34 @@ internal data class SpeechPhrase(val text: String,val others: List<String>,val n
         if (text != original || doubtful.isEmpty()) return emptyList()
         return Regex("\\S+").findAll(text).mapIndexedNotNull { i,m -> m.range.takeIf { i in doubtful } }.toList()
     }
+    // Use surrounding words as anchors. An alternative may differ elsewhere;
+    // the user can adopt just this word without also changing a name or time.
+    fun wordChoices(): Map<IntRange,List<String>> {
+        if (text != original || doubtful.isEmpty() || others.isEmpty()) return emptyMap()
+        val tokens = Regex("\\S+").findAll(text).take(65).toList()
+        if (tokens.size > 64) return emptyMap()
+        val options = others.map { it.split(' ') }
+        return buildMap {
+            for (i in doubtful.sorted()) {
+                val target = tokens.getOrNull(i) ?: continue
+                val before = tokens.getOrNull(i-1)?.value
+                val after = tokens.getOrNull(i+1)?.value
+                val matches = options.mapNotNull { words ->
+                    // Repeated anchors are ambiguous; don't guess a position.
+                    val spans = mutableListOf<String>()
+                    for (j in words.indices) {
+                        if (words.getOrNull(j-1) != before) continue
+                        for (size in 1..minOf(3,words.size-j)) {
+                            if (words.getOrNull(j+size) == after) spans += words.subList(j,j+size).joinToString(" ")
+                        }
+                    }
+                    spans.singleOrNull()?.takeIf { it.isNotBlank() && it != target.value }
+                }.distinct()
+                if (matches.isNotEmpty()) put(target.range,matches)
+            }
+        }
+    }
+
     fun edit(value: String): SpeechPhrase {
         require(value.isNotBlank() && '\n' !in value && '\r' !in value)
         if (value == text) return this

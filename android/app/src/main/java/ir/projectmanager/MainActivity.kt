@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private var vertical = 0f
     private var focusManager: androidx.compose.ui.focus.FocusManager? = null
     private var pendingMove = false
+    private var lastMoveAt = 0L
     private val navigate = Runnable {
         if (!pendingMove) return@Runnable
         pendingMove = false
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
             y < 0 -> FocusDirection.Up
             else -> return@Runnable
         }
+        lastMoveAt = android.os.SystemClock.uptimeMillis()
         focusManager?.moveFocus(direction)
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -101,16 +103,20 @@ class MainActivity : ComponentActivity() {
             vertical = 0f
         }
     }
-    override fun onTrackballEvent(event: MotionEvent): Boolean {
+    override fun dispatchTrackballEvent(event: MotionEvent): Boolean {
         if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R ||
             !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
-            return super.onTrackballEvent(event)
+            return super.dispatchTrackballEvent(event)
         }
         horizontal += event.x
         vertical += event.y
         if (!pendingMove) {
             pendingMove = true
-            window.decorView.postOnAnimation(navigate)
+            // Avoid repeating focus/layout work faster than a directional
+            // key can repeat. A single move still runs on the next frame.
+            val delay = (lastMoveAt + android.view.ViewConfiguration.getKeyRepeatDelay() -
+                android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
+            window.decorView.postOnAnimationDelayed(navigate,delay)
         }
         return true
     }

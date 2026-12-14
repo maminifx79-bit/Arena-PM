@@ -18,17 +18,17 @@ install() {
     fi
     grep -q Success <<< "$log"
 }
-for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk pm3.apk pm4.apk; do
+for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk pm3.apk pm4.apk pm5.apk; do
     install --no-streaming "$file"
 done
 install --no-streaming "$apk"
 install -r "$apk"
-for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk pm3.apk pm4.apk "$apk"; do
+for file in rc-5.apk rc-6.apk rc-7.apk previous.apk pm1.apk pm2.apk pm3.apk pm4.apk pm5.apk "$apk"; do
     installed=$(aapt dump badging "$file" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
     test -n "$installed"
     adb shell pm path "$installed" | grep -q base.apk
 done
-echo '::notice::Side by side with eight previous releases and same-signature reinstall succeeded'
+echo '::notice::Side by side with nine previous releases and same-signature reinstall succeeded'
 adb uninstall "$pkg"
 if [[ "$api" == 34 ]]; then
     python scripts/files_install.py

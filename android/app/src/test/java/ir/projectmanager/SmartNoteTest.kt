@@ -59,4 +59,14 @@ class SmartNoteTest {
         assertEquals(LocalTime.of(0,15),timer.time)
         println("GOLDEN $n conversational clocks with simultaneous split alert and destination")
     }
+    @Test fun repairOnlyTheWeakWordNotAnUnrelatedChange() {
+        val p = SpeechPhrase("ساعت هشت جلسه با علی",listOf("ساعت نه جلسه با رضا","ساعت نه و نیم جلسه با سارا"),doubtful=setOf(1))
+        val (range,choices) = p.wordChoices().entries.single()
+        assertEquals(listOf("نه","نه و نیم"),choices)
+        val changed = p.edit(p.text.replaceRange(range,choices.last()))
+        assertEquals("ساعت نه و نیم جلسه با علی",changed.text)
+        assertTrue(changed.wordChoices().isEmpty())
+        val ambiguous = SpeechPhrase("با علی تماس",listOf("با رضا تماس و با بهار تماس"),doubtful=setOf(1))
+        assertTrue(ambiguous.wordChoices().isEmpty())
+    }
 }
