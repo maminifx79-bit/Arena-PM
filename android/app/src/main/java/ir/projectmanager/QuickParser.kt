@@ -41,7 +41,7 @@ object QuickParser {
     private val num = SpokenClock.num
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
     private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
-    private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه) (?:دیگه|دیگر|بعد)(?!\\S)")
+    private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))? (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
@@ -139,7 +139,7 @@ object QuickParser {
             if (phrase.isBlank() || onlyJoins.matches(phrase)) continue
             val current = StringBuilder()
             var endsAction = false
-            for (word in SpokenClock.clauses(phrase)) {
+            for (word in SpokenClock.clauses(phrase,countdown,datePattern)) {
                 val tail = word.trim()
                 if (onlyJoins.matches(tail)) continue
                 val sharedWeek = !endsAction && weekday.matchAt(tail,0) != null &&
@@ -301,15 +301,22 @@ object QuickParser {
             }
             var checkTimer = false
             if (timer != null) {
-                val (amount,unit) = timer.destructured
+                val (amount,unit,extra) = timer.destructured
                 val scale = if (unit == "ساعت") 60 else 1
-                val delta = when (amount) {
+                val additional = when {
+                    extra.isEmpty() -> 0
+                    unit != "ساعت" || amount in listOf("نیم","ربع") -> -1
+                    extra == "نیم" -> 30
+                    extra == "ربع" -> 15
+                    else -> number(extra.removeSuffix(" دقیقه")) ?: -1
+                }
+                val delta = additional + when (amount) {
                     "ربع" -> scale/4
                     "نیم" -> scale/2
                     else -> (number(amount) ?: 0)*scale
                 }
                 val target = now?.let { today.atTime(it).withSecond(0).withNano(0).plusMinutes(delta.toLong()) }
-                if (target != null && SolarDate.supports(target.toLocalDate()) && delta > 0 &&
+                if (target != null && SolarDate.supports(target.toLocalDate()) && delta > 0 && additional in 0..59 &&
                     timers.size == 1 && dated == null && clocks.isEmpty() && freq == null) {
                     day = target.toLocalDate()
                     at = target.toLocalTime()

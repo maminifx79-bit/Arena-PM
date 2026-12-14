@@ -99,7 +99,6 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
         if (contact(rows.first()) && !contact(next) && !independent) return false
     }
     val existing = DuplicateIndex(tasks)
-    val seen = mutableSetOf<Triple<String?,String?,String>>()
     return rows.size in 1..30 && rows.all { r ->
         val destination = r.project ?: r.newProject?.let(Persian::key)
         val key = Persian.key(r.title)
@@ -109,8 +108,7 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
         (destination != null || inbox) && key.isNotEmpty() && !SpeechText.ghostTask(r.title) &&
             (r.namedProject || r.title.contains(' ')) && r.note.isBlank() && !r.needsReview &&
             r.ambiguousHour == null && (r.reminder == null || (r.date != null && r.time != null)) &&
-            seen.add(Triple(destination,r.date?.toString(),key)) &&
-            !existing.contains(destination,r.date?.toString(),r.title)
+            existing.addIfDistinct(destination,r.date?.toString(),r.title)
     }
 }
 
@@ -130,7 +128,6 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
     val aliases = dao.vocabulary().first().filter { it.kind == "alias" }.groupBy { it.project_id }
     // Check again inside the writer transaction: flows can lag another save/restore.
     val existing = if (automatic) DuplicateIndex(dao.tasksIncludingTrash().first()) else null
-    val seen = mutableSetOf<Triple<String?,String?,String>>()
     val rows = items.mapIndexed { index,item ->
         require(!automatic || !SpeechText.ghostTask(item.title))
         require(!item.needsReview && item.ambiguousHour == null && (item.reminder == null || item.time != null && item.date != null))
@@ -148,8 +145,7 @@ internal suspend fun Store.saveSuggestions(items: List<Suggestion>,zone: ZoneId,
         val row = item.copy(project = id,newProject = null)
         val task = row.asTask(zone,spoken,batch,index)
         if (existing != null) {
-            require(!existing.contains(task.project_id,task.due_date,task.title))
-            require(seen.add(Triple(task.project_id,task.due_date,Persian.key(task.title))))
+            require(existing.addIfDistinct(task.project_id,task.due_date,task.title))
         }
         dao.save(task,emptyList(),row.tags,row.offsets)
         taskIds += task.id
@@ -444,6 +440,14 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         },Modifier.testTag("undoJoin")) { Text(tr("Split", "جدا کردن")) }
                     }
                 }
+                val repeated = remember(rows,openKeys) {
+                    val batch = DuplicateIndex(emptyList())
+                    rows.filter { (_,row) ->
+                        val destination = row.project ?: row.newProject?.let(Persian::key)
+                        val day = row.date?.toString()
+                        !batch.addIfDistinct(destination,day,row.title) || openKeys.value.contains(destination,day,row.title)
+                    }.map { it.first }.toSet()
+                }
                 LazyColumn(Modifier.weight(1f,fill = false)) {
                     itemsIndexed(rows,key = { _,pair -> pair.first }) { _,(i,row) ->
                         val p = projects.find { it.id == row.project }
@@ -462,7 +466,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                         OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null)) }) { Text(t.toString().faDigits()) }
                                     }
                                 }
-                                if (openKeys.value.contains(row.project,row.date?.toString(),row.title)) {
+                                if (i in repeated) {
                                     Text(tr("A similar task exists. Saving will create another copy.", "کار مشابهی دارید؛ ثبت، نسخهٔ دیگری می‌سازد."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 }
                             }

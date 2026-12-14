@@ -84,9 +84,19 @@ class Preview2Audit {
         val timer = rows("پانزده دقیقه دیگه به سارا زنگ بزنم").single()
         assertEquals(today.plusDays(1),timer.date)
         assertEquals(LocalTime.of(0,10),timer.time)
+        assertEquals(LocalTime.of(1,25),rows("یک ساعت و نیم دیگه گزارش بفرستم").single().time)
+        assertEquals(today.plusDays(22),rows("بیست و دو روز بعد گزارش بفرستم").single().date)
         val weekly = rows("هر شنبه و دوشنبه ساعت هشت صبح گزارش بفرستم")
         assertEquals(listOf("FREQ=WEEKLY;BYDAY=SA","FREQ=WEEKLY;BYDAY=MO"),weekly.map { it.repeat })
         assertTrue(weekly.all { it.time == LocalTime.of(8,0) && "گزارش" in it.title })
+    }
+
+    @Test fun duplicateBatchAndReportedCommands() {
+        val row = capture("فردا گزارش مالی شرکت را برای مدیر ارسال کنم").single()
+        val other = row.copy(title=row.title+" امروز")
+        assertFalse(canAutoFile(listOf(row,other),emptyList()))
+        assertTrue(canAutoFile(listOf(row,other.copy(date=today.plusDays(2))),emptyList()))
+        assertNull(LocalCommand.parse("به سارا زنگ بزنم و بگم کار بررسی مدل‌ها رو حذف کن",today))
     }
 
     @Test fun mutationsOnlyAffectSelectedFreshTask() = runBlocking {

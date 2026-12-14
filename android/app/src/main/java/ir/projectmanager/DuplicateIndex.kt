@@ -21,6 +21,12 @@ internal class DuplicateIndex(tasks: List<Task>) {
             groups.getOrPut(task.project_id to task.due_date) { mutableListOf() }.add(Title(task.title))
         }
     }
+    fun addIfDistinct(project: String?, day: String?, title: String): Boolean {
+        val group = groups.getOrPut(project to day) { mutableListOf() }
+        val value = Title(title)
+        if (group.any { it.matches(value) }) return false
+        return group.add(value)
+    }
     fun contains(project: String?, day: String?, title: String): Boolean {
         val candidates = groups[project to day] ?: return false
         val value = Title(title)

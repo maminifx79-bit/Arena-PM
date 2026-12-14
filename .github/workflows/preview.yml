@@ -205,3 +205,61 @@ jobs:
             ${{ runner.temp }}/pm-main.txt
             ${{ runner.temp }}/perf.txt
             ${{ runner.temp }}/input.atrace
+  signed-audit:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 30, target: default, seed: 3029, profile: mixed}
+          - {api: 30, target: google_apis, seed: 3029, profile: mixed}
+          - {api: 30, target: default, seed: 3029, profile: touch}
+          - {api: 35, target: google_apis_ps16k, seed: 3517, profile: mixed}
+          - {api: 35, target: google_apis_ps16k, seed: 3517, profile: touch}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+      - name: Verify signed artifact and enable acceleration
+        run: |
+          (cd delivery && sha256sum -c SHA256SUMS.txt)
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs delivery/Project-Manager.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
+            adb install delivery/Project-Manager.apk
+            python scripts/smoke_voice.py
+            python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+      - name: Classify process failures separately from runner errors
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          grep -E 'ANR in |Reason: Input dispatching|am_anr:|am_crash:|NOT RESPONDING:|Events injected:|CRASH:|Janky frames:|99th percentile:' monkey.txt perf.txt | head -15 | cut -c1-400 | sed 's/^/::notice::/' || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: audit-${{ matrix.api }}-${{ matrix.target }}-${{ matrix.profile }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/monkey.txt
+            ${{ runner.temp }}/perf.txt
+            ${{ runner.temp }}/pm-main.txt
+            ${{ runner.temp }}/memory.txt
