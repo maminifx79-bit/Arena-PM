@@ -1,4 +1,4 @@
-name: Compare offline Persian task times and note formatting with Preview 5
+name: Compare Preview 6 offline Persian task times and note formatting with Preview 5
 on:
   workflow_call:
   push:
