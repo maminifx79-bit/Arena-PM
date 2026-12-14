@@ -1,0 +1,49 @@
+name: Verify 10000 key events and five editor resumes on signed Preview 6
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/editor-pressure.yml']
+permissions:
+  actions: read
+  contents: read
+env:
+  PM_TEST_PACKAGE: ir.projectmanager.preview6
+jobs:
+  editing:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 30, 34]
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+          run-id: 49290566309
+          github-token: ${{ github.token }}
+      - run: echo 'f11c948bf178072846e649b4f5824ef4110bb833a39b259bf8792b9bbae6a374  delivery/Project-Manager.apk' | sha256sum -c -
+      - name: Verify signed artifact and enable acceleration
+        run: |
+          (cd delivery && sha256sum -c SHA256SUMS.txt)
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs delivery/Project-Manager.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install delivery/Project-Manager.apk
+            python scripts/editor_pressure.py

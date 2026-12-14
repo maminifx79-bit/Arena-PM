@@ -1,0 +1,49 @@
+"""Deterministic editor stress, complementary to unrestricted Monkey."""
+import os
+import sys
+import xml.etree.ElementTree as ET
+from smoke_voice import adb, find
+
+
+def check_editor(package, expected):
+    find(expected)
+    nodes = ET.fromstring(adb('exec-out', 'cat', '/sdcard/voice.xml'))
+    if not any(n.get('package') == package and n.get('class') == 'android.widget.EditText'
+               and n.get('text') == expected for n in nodes.iter('node')):
+        raise RuntimeError('The editor lost or changed the sentinel text')
+
+
+def run():
+    package = os.environ['PM_TEST_PACKAGE']
+    if (package != 'ir.projectmanager.preview6' or adb('shell','getprop','ro.kernel.qemu') != '1'
+            or adb('shell','settings','get','global','airplane_mode_on') != '1'):
+        raise RuntimeError('Only on an offline preview emulator')
+    launch = ['shell','am','start','-W','-n',package + '/ir.projectmanager.MainActivity']
+    adb(*launch)
+    adb('shell','input','tap',*find('New task'))
+    find('What needs doing?')
+    marker = 'pm6789'
+    adb('shell','input','text',marker)
+    check_editor(package,marker)
+    pid = adb('shell','pidof',package)
+    # Insert before the last character, delete the insertion, move right.
+    # 50 x 25 x 4 key presses, each consisting of DOWN and UP.
+    burst = ['KEYCODE_DPAD_LEFT','KEYCODE_B','KEYCODE_DEL','KEYCODE_DPAD_RIGHT'] * 25
+    for i in range(50):
+        adb('shell','input','keyevent',*burst)
+        if i % 10 == 9:
+            check_editor(package,marker)
+            adb('shell','input','keyevent','KEYCODE_HOME')
+            adb(*launch)
+            check_editor(package,marker)
+            if adb('shell','pidof',package) != pid:
+                raise RuntimeError('Process restarted during editing')
+            print(f'::notice::{200*(i+1)} key events; text and process verified after resume')
+    events = adb('logcat','-b','events','-d')
+    if any(package in line and ('am_anr' in line or 'am_crash' in line) for line in events.splitlines()):
+        raise RuntimeError('App crash or ANR in event log')
+
+
+if __name__ == '__main__':
+    sys.excepthook = lambda typ, value, tb: print(f'::error::Editor pressure: {typ.__name__}: {str(value)[:300]}')
+    run()

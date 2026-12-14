@@ -8,6 +8,7 @@
 - `.github/workflows/ci.yml`
 - `.github/workflows/control.yml`
 - `.github/workflows/diagnose6.yml`
+- `.github/workflows/editor-pressure.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/intent-android.yml`
 - `.github/workflows/paired-android.yml`
@@ -201,6 +202,7 @@
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
+- `scripts/editor_pressure.py`
 - `scripts/files_install.py`
 - `scripts/gen_json_schema.py`
 - `scripts/input_trace.py`
