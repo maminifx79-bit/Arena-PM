@@ -129,7 +129,7 @@ jobs:
             scripts/install_matrix.sh
             scripts/smoke_preview.sh
             python scripts/smoke_voice.py
-            scripts/run_monkey.sh ir.projectmanager.preview2 ${{ matrix.api }}29 10000
+            python scripts/pressure.py ir.projectmanager.preview2 ${{ matrix.api }}29 10000
             adb uninstall ir.projectmanager.preview2
             python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview2
       - uses: actions/upload-artifact@v6
@@ -142,3 +142,4 @@ jobs:
             ${{ runner.temp }}/startup.txt
             ${{ runner.temp }}/memory.txt
             ${{ runner.temp }}/pm-main.txt
+            ${{ runner.temp }}/perf.txt
