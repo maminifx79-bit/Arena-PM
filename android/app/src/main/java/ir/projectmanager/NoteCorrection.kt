@@ -27,10 +27,15 @@ internal object NoteCorrection {
         val vocabulary = HashSet<String>()
         val pair = Regex("[\\p{L}‌]+")
         fun index(text: String) {
+            var first = ""
             var prior = ""
+            var end = 0
             for (match in pair.findAll(text)) {
                 val word = match.value
-                if (prior.isNotEmpty()) vocabulary += "$prior $word"
+                if (text.substring(end,match.range.first).any { it != ' ' }) { first = ""; prior = "" }
+                if (first.isNotEmpty()) vocabulary += "$first $prior $word"
+                end = match.range.last+1
+                first = prior
                 prior = word
             }
         }
@@ -41,7 +46,7 @@ internal object NoteCorrection {
                 if (old.length < 3 || old.startsWith('ن') || SpokenClock.number(old)!=null) return@mapNotNull null
                 val left = part.text.take(span.first).trimEnd().substringAfterLast(' ')
                 val right = part.text.drop(span.last+1).trimStart().substringBefore(' ')
-                fun known(w: String) = "$left $w" in vocabulary && "$w $right" in vocabulary
+                fun known(w: String) = "$left $w $right" in vocabulary
                 if (known(old)) return@mapNotNull null
                 val replacement = choices.singleOrNull { candidate -> candidate.length >= 3 &&
                     pair.matches(candidate) && candidate.first()==old.first() && SpokenClock.number(candidate)==null && known(candidate) }

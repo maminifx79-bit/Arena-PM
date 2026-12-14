@@ -54,6 +54,7 @@ class NoteReplay {
             val old = a.filter(String::isNotBlank).map { SpeechPhrase(it,emptyList()) }
             val next = b.filter(String::isNotBlank).map { SpeechPhrase(it,emptyList()) }
             val ref = expected.getValue(raw)
+            check(ref.isNotBlank() && kind == "notes")
             t[0]++
             t[1] += distance(normalized(raw),normalized(a.joinToString(" ")))
             t[2] += distance(normalized(raw),normalized(b.joinToString(" ")))

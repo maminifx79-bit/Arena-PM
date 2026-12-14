@@ -1,7 +1,7 @@
 package ir.projectmanager
 
 /** A reversible suggestion, never a replacement for the saved transcript.
- * Only the current dictation is passed here; the existing note is opaque. */
+ * Earlier text provides read-only context; only the new tail is returned. */
 internal object SmartNote {
     private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه طور|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|کدوم|کِی|از کجا|تا کی)(?: |$)")
     private val finish = Regex("(?:^| )(?:است|نیست|بود|شد|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|کردم|کردیم|کردند|گفتیم|گرفتیم|رسیدیم|رسید|باشه|باشد|کنیم|کنم|کنید|بفرستم|بفرستیم|بگیریم|بگیرم|بشه|میشه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم)$")
