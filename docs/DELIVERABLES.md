@@ -6,7 +6,6 @@
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/audit-preview2.yml`
 - `.github/workflows/ci.yml`
-- `.github/workflows/compare4.yml`
 - `.github/workflows/control.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/paired-android.yml`
@@ -170,6 +169,7 @@
 - `docs/PREVIEW_2.md`
 - `docs/PREVIEW_2_AUDIT.md`
 - `docs/PREVIEW_3.md`
+- `docs/PREVIEW_4.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`

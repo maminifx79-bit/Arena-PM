@@ -13,9 +13,9 @@ jobs:
     timeout-minutes: 10
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: 1d993adf9a6be6218aa26e041c48b858ee135876
-      APK_SHA: d63a7db8194c0607e5c0f42fd439726ba69930a20b769e19342c8500088611cf
-      TAG: project-manager-3
+      BUILD_SHA: 37c3bbc673ee9cd9b803026bc0433e5ef8918c63
+      APK_SHA: 75fb17e54d44ebe43d4cb9c34d3819efd1d71fdeac0b5c3354a7b2867acb5bc9
+      TAG: project-manager-4
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,7 +23,7 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49234748151
+          run-id: 49247170811
           name: Project-Manager
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -43,9 +43,9 @@ jobs:
             "$signer" verify --print-certs "$apk"
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/49234748191" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
-          test "$(gh api "repos/$GH_REPO/actions/runs/49234748151" --jq .head_sha)" = "$BUILD_SHA"
-          gh api "repos/$GH_REPO/actions/runs/49234748151/jobs?per_page=100" > jobs.json
+          test "$(gh api "repos/$GH_REPO/actions/runs/49247170804" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/49247170811" --jq .head_sha)" = "$BUILD_SHA"
+          gh api "repos/$GH_REPO/actions/runs/49247170811/jobs?per_page=100" > jobs.json
           jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "instrumented / instrumented (28)", "instrumented / instrumented (30)", "instrumented / instrumented (34)", "offline-check (30)", "offline-check (35)", "signed-install (28)", "signed-install (30)", "signed-install (33)", "signed-install (34)", "signed-install (35)", "signed-install (36)", "signed-audit (35, google_apis_ps16k, 3517, mixed)", "signed-audit (35, google_apis_ps16k, 3517, touch)"])' jobs.json
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
