@@ -32,6 +32,7 @@ echo '::notice::Side by side with four previous releases and same-signature rein
 adb uninstall "$pkg"
 if [[ "$api" == 34 ]]; then
     python scripts/files_install.py
+    python scripts/smoke_locale.py
     python scripts/smoke_voice.py
     adb uninstall "$pkg"
 fi

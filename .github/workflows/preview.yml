@@ -1,4 +1,4 @@
-name: Project Manager APK and Android Files installation checks
+name: Project Manager APK and Android Files and language checks
 on:
   workflow_dispatch:
   push:

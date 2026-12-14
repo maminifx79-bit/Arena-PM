@@ -2,11 +2,18 @@
 
 [دانلود Project Manager برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.apk) · [همان فایل در ZIP](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.zip) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
 
-مدیریت پروژه و کار با رابط فارسی و ورودی گفتار برای Android 9 به بالا. **نسخهٔ توسعه، نه انتشار ۱٫۰٫۰.** انتشار تا تکمیل دروازه‌های کیفیت و دسترسی به Secrets متوقف است.
+مدیریت پروژه و کار با رابط انگلیسی و فارسی و ورودی گفتار فارسی برای Android 9 به بالا. **نسخهٔ توسعه، نه انتشار ۱٫۰٫۰.** انتشار تا تکمیل دروازه‌های کیفیت و دسترسی به Secrets متوقف است.
 
 [سند محصول](docs/PRD.md) · [وضعیت](docs/PROGRESS.md) · [گزارش تست](docs/TEST_REPORT.md) · [محدودیت‌ها](docs/KNOWN_LIMITATIONS.md) · [تصمیم‌ها](docs/DECISIONS.md)
 
+## Project Manager · PM
+
+[PM logo](docs/artwork/PM.svg) · Created by **Mohammad Amini (محمد امینی)**. English is the default on every device. Open **Projects → Settings (gear) → Language**, choose **فارسی** or **English**, then tap **Save / ذخیره**. The **About Project Manager** button in Settings opens app details, offline instructions, privacy, licensing and the user notice. Voice recognition and spoken commands use Persian in both modes. The calendar remains Solar Hijri. No account, internet or extra language download is required.
+
 ## شروع
+
+- زبان اولیهٔ برنامه انگلیسی است. در **Projects ← Settings (چرخ‌دنده) ← Language** گزینهٔ فارسی را انتخاب کنید و **Save** را بزنید. برای بازگشت، در «پروژه‌ها ← تنظیمات ← زبان»، English و سپس «ذخیره» را بزنید. بخش «دربارهٔ Project Manager» در همان صفحه است.
+- زبان رابط کاربری، اعلان‌های جدید و ارقام با این انتخاب تغییر می‌کنند. تقویم شمسی می‌ماند و گفتار، تحلیل جمله و فرمان صوتی فارسی است. نام‌ها و محتوایی که خودتان وارد کرده‌اید ترجمه یا بازنویسی نمی‌شوند.
 
 [اعلان‌ها، کانال‌ها و چند یادآور در یک جمله](docs/REMINDERS.md)
 

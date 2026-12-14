@@ -156,6 +156,7 @@
 - `docs/SECURITY.md`
 - `docs/TEST_PLAN.md`
 - `docs/TEST_REPORT.md`
+- `docs/artwork/PM.svg`
 - `scripts/check_native.py`
 - `scripts/check_secrets.sh`
 - `scripts/files_install.py`
@@ -167,6 +168,7 @@
 - `scripts/run_monkey.sh`
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`
+- `scripts/smoke_locale.py`
 - `scripts/smoke_preview.sh`
 - `scripts/smoke_voice.py`
 - `scripts/verify_repo_complete.sh`

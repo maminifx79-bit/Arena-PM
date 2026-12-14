@@ -28,7 +28,11 @@ internal object UiLanguage {
         preferences(context).edit().putString("language",language).apply()
         code = language
         context.createAlertChannels()
-        (context as? MainActivity)?.recreate()
+        // A Room completion can resume off the UI thread. Never recreate from it.
+        val activity = context as? MainActivity ?: return
+        activity.runOnUiThread {
+            if (!activity.isFinishing && !activity.isDestroyed) activity.recreate()
+        }
     }
 }
 
