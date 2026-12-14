@@ -29,7 +29,7 @@ private fun Context.action(row: Reminder, verb: String, minutes: Int = 0): Pendi
     return PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE)
 }
 
-fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10, sampleProfile: AlertProfile? = null): Boolean {
+internal fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10, sampleProfile: AlertProfile? = null): Boolean {
     if (!notificationsAllowed()) return false
     val notifications = getSystemService(NotificationManager::class.java)
     val urgent = task?.priority == "urgent"

@@ -21,7 +21,7 @@ def locked():
 
 def test():
     pkg = os.environ['PM_TEST_PACKAGE']
-    assert pkg in ('ir.projectmanager.preview7','ir.projectmanager.preview8') and shell('getprop','ro.kernel.qemu') == '1'
+    assert pkg in ('ir.projectmanager.preview7','ir.projectmanager.preview8','ir.projectmanager.preview9') and shell('getprop','ro.kernel.qemu') == '1'
     assert shell('settings','get','global','airplane_mode_on') == '1'
     api = int(shell('getprop','ro.build.version.sdk'))
     if api >= 33:
@@ -80,6 +80,16 @@ def test():
                 if not locked() or not due <= stamp <= due+10:
                     raise RuntimeError(f'Unexpected delivery delta {stamp-due}s or keyguard not showing')
                 print(f'::notice::API {api}: {len(titles)} cold reminder(s) visible to NotificationManager under lock in Doze, observed {stamp-due}s after due')
+                if pkg.endswith('preview9'):
+                    for title in titles:
+                        if not any(title in n and 'reminders.bell.1' in n and 'pm_bell' in n for n in notices):
+                            raise RuntimeError('Missing bundled bell channel or sound URI on ' + title)
+                    time.sleep(1.5)
+                    events = shell('logcat','-b','events','-d','-s','notification_alert:I')
+                    beeps = [line for line in events.splitlines() if pkg in line and re.search(r',[01],1,[01]\]',line)]
+                    if api == 33 and not beeps:
+                        raise RuntimeError('No Android 13 beep event: ' + str([line for line in events.splitlines() if pkg in line])[:220])
+                    print(f'::notice::API {api} posted bell URI on each alert; Android beep events: {len(beeps)}')
                 return
             time.sleep(.65)
         raise RuntimeError('No matching posted notification')

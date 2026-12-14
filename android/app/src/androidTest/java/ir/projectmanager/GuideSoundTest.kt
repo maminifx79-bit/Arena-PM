@@ -15,8 +15,10 @@ class GuideSoundTest {
         rule.onNodeWithContentDescription("More options").performClick()
         rule.onNodeWithText("Persian voice guide").performClick()
         rule.onNodeWithTag("guideSearch").performTextInput("برو سطر بعدی")
+        rule.onNodeWithTag("guideResults").performScrollToNode(hasText("یادداشت • رفتن به سطر بعد"))
         rule.onNodeWithText("یادداشت • رفتن به سطر بعد").assertExists()
         rule.onNodeWithTag("guideSearch").performTextReplacement("سر موعد")
+        rule.onNodeWithTag("guideResults").performScrollToNode(hasText("کار • یادآوری و هشدار"))
         rule.onNodeWithText("کار • یادآوری و هشدار").assertExists()
     }
     @Test fun defaultSoundAndMuteRestore() {

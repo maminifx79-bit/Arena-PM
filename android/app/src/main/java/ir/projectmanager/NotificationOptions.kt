@@ -163,31 +163,37 @@ internal fun XiaomiReminderGuide() {
 private fun SoundCheck(profile: AlertProfile) {
     val ctx = LocalContext.current
     val resume = reminderResumeRevision()
-    val warnings by produceState<List<String>>(emptyList(),profile,resume) {
+    val warnings by produceState<List<Pair<String,String?>>>(emptyList(),profile,resume) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val audio = ctx.getSystemService(android.media.AudioManager::class.java)
             val manager = ctx.getSystemService(android.app.NotificationManager::class.java)
             buildList {
-                if (!ctx.notificationsAllowed()) add(tr("Notifications are blocked.","اجازهٔ اعلان داده نشده است."))
+                if (!ctx.notificationsAllowed()) add(tr("Notifications are blocked.","اجازهٔ اعلان داده نشده است.") to null)
                 if (!profile.audible) return@buildList
                 if (audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL ||
                     audio.getStreamVolume(android.media.AudioManager.STREAM_NOTIFICATION) == 0)
-                    add(tr("Turn on the ringer and raise notification volume, not media volume.","گوشی را از حالت سکوت یا لرزش خارج کنید و صدای اعلان را زیاد کنید، نه صدای رسانه را."))
+                    add(tr("Turn on the ringer and raise notification volume, not media volume.","گوشی را از حالت سکوت یا لرزش خارج کنید و صدای اعلان را زیاد کنید، نه صدای رسانه را.") to null)
                 if (manager.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
-                    add(tr("Do Not Disturb may silence alerts.","مزاحم نشوید ممکن است اعلان را بی‌صدا کند."))
+                    add(tr("Do Not Disturb may silence alerts.","مزاحم نشوید ممکن است اعلان را بی‌صدا کند.") to null)
                 for ((kind,label) in alertKinds) {
                     val channel = manager.getNotificationChannel(profile.channel(kind))
                     if (profile.effective(kind) == "silent") continue
                     if (channel != null && (channel.sound == null || channel.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT))
-                        add(label + tr(": phone channel muted or blocked.","؛ کانال گوشی بی‌صدا یا بسته است."))
+                        add(label + tr(": phone channel muted or blocked.","؛ کانال گوشی بی‌صدا یا بسته است.") to channel.id)
                     else if (profile.effective(kind) == "system" && runCatching {
                         RingtoneManager.getActualDefaultRingtoneUri(ctx,RingtoneManager.TYPE_NOTIFICATION)
-                    }.getOrNull() == null) add(label + tr(": choose a built-in tone.","؛ به جای صدای گوشی، زنگ داخلی انتخاب کنید."))
+                    }.getOrNull() == null) add(label + tr(": choose a built-in tone.","؛ به جای صدای گوشی، زنگ داخلی انتخاب کنید.") to null)
                 }
             }
         }
     }
-    warnings.forEach { Text(it,color = MaterialTheme.colorScheme.error) }
+    warnings.forEach { (message,id) ->
+        Text(message,color = MaterialTheme.colorScheme.error)
+        if (id != null) TextButton({
+            ctx.openAccessSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,id))
+        }) { Text(tr("Check this channel", "بررسی صدای این کانال")) }
+    }
     Text(tr("Test notification uses the current task sound. Save to apply to future alerts.",
         "اعلان آزمایشی با صدای فعلی کارها ارسال می‌شود. برای اعمال روی یادآورهای آینده، ذخیره را بزنید."))
 }

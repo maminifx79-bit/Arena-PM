@@ -54,6 +54,16 @@ class DayPartReminderTest {
             val notification = manager.activeNotifications.first { it.tag == "sample" }.notification
             assertEquals(profile.channel("reminders"),notification.channelId)
             assertNotNull(notification.publicVersion)
+            val muted = profile.copy(audible=false)
+            // A test notification previews the unsaved switch, without changing real reminders.
+            assertTrue(ctx.postReminder(sampleProfile=muted))
+            runBlocking {
+                kotlinx.coroutines.withTimeout(5000) {
+                    while (manager.activeNotifications.none { it.tag == "sample" && it.notification.channelId == muted.channel("reminders") }) kotlinx.coroutines.delay(100)
+                }
+            }
+            assertNull(manager.getNotificationChannel(muted.channel("reminders")).sound)
+            assertEquals("rain",ctx.alertProfile().effective("reminders"))
         } finally { manager.cancel("sample",1); before.save(ctx) }
     }
 }

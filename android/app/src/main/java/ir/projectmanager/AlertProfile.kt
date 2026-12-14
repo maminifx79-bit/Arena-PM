@@ -22,7 +22,7 @@ internal fun Context.toneUri(tone: String): Uri? = when(tone) {
     // A name survives resource ID changes after an update.
     else -> Uri.parse("android.resource://$packageName/raw/pm_$tone")
 }
-data class AlertProfile(val sounds: Map<String,String>,val vibrate: Boolean, val publicText: Boolean, val audible: Boolean = true) {
+internal data class AlertProfile(val sounds: Map<String,String>,val vibrate: Boolean, val publicText: Boolean, val audible: Boolean = true) {
     fun tone(kind: String) = sounds[kind]?.takeIf { it in tones } ?: "bell"
     fun effective(kind: String) = if (audible) tone(kind) else "silent"
     fun channel(kind: String): String = if (effective(kind) == "system" && vibrate) kind else "$kind.${effective(kind)}.${if (vibrate) 1 else 0}"

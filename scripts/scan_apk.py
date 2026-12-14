@@ -41,7 +41,7 @@ raw = Path(__file__).resolve().parents[1] / 'android/app/src/main/res/raw'
 expected_tones = {hashlib.sha256(p.read_bytes()).hexdigest() for p in raw.glob('pm_*.wav')}
 with ZipFile(sys.argv[1]) as archive:
     actual_tones = {hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist()
-                    if name.endswith('.wav')}
+                    if name.endswith('.wav') and archive.getinfo(name).compress_type == 0}
 if len(expected_tones) != 16 or not expected_tones <= actual_tones:
     raise SystemExit('Packaged notification tones missing or modified')
 print('::notice::All 16 packaged notification tones verified by SHA-256')
