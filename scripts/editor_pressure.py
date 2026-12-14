@@ -43,9 +43,11 @@ def run():
     for i in range(50):
         adb('shell','input','keyevent',*burst)
         if i % 10 == 9:
+            print(f'::notice::Checking after {(i+1)*200} events',flush=True)
             check_editor(package,marker)
             adb('shell','input','keyevent','KEYCODE_HOME')
             adb(*launch)
+            print('::notice::Verifying resumed editor',flush=True)
             check_editor(package,marker)
             if adb('shell','pidof',package) != pid:
                 raise RuntimeError('Process restarted during editing')

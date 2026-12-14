@@ -19,6 +19,7 @@ import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
 public class Probe extends android.app.Instrumentation {
     private boolean exact;
+    private String seen = "No editor in the active window";
     public void onCreate(Bundle args) {
         super.onCreate(args);
         exact = "yes".equals(args.getString("exact"));
@@ -26,6 +27,10 @@ public class Probe extends android.app.Instrumentation {
     }
     private boolean found(AccessibilityNodeInfo n) {
         if (n == null) return false;
+        if (n.isEditable() && "ir.projectmanager.preview6".equals(n.getPackageName())) {
+            String text = String.valueOf(n.getText());
+            seen = "focused=" + n.isFocused() + " length=" + text.length() + " match=" + "pm6789".equals(text);
+        }
         if ("ir.projectmanager.preview6".contentEquals(String.valueOf(n.getPackageName()))
                 && n.isEditable() && n.isFocused() && (!exact || "pm6789".equals(String.valueOf(n.getText())))) return true;
         for (int i=0; i<n.getChildCount(); i++) if (found(n.getChild(i))) return true;
@@ -37,7 +42,7 @@ public class Probe extends android.app.Instrumentation {
             if (found(ui.getRootInActiveWindow())) { finish(-1,new Bundle()); return; }
             android.os.SystemClock.sleep(150);
         }
-        finish(0,new Bundle());
+        Bundle b = new Bundle(); b.putString("reason",seen); finish(0,b);
     }
 }
 JAVA

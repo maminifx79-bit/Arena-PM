@@ -2,7 +2,7 @@ name: Verify 10000 key events and five editor resumes on signed Preview 6
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/editor-pressure.yml']
+    paths: ['.github/workflows/editor-pressure.yml', 'scripts/editor_probe.sh', 'scripts/editor_pressure.py']
 permissions:
   actions: read
   contents: read
