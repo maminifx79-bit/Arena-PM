@@ -21,14 +21,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: 6c2f9ad5f8105d644369bc176ad3b85524c2ef44
+          ref: 8f71fc7a25283019d2eee9f385cce5aae23ef698
       - uses: actions/download-artifact@v5
         with:
           name: Project-Manager
           path: delivery
-          run-id: 49289029195
+          run-id: 49290566309
           github-token: ${{ github.token }}
-      - run: echo '82ac25f94d5774c0996a6ba9852d9bb552fc9ff5181561b716b3a952736eb686  delivery/Project-Manager.apk' | sha256sum -c -
+      - run: echo 'f11c948bf178072846e649b4f5824ef4110bb833a39b259bf8792b9bbae6a374  delivery/Project-Manager.apk' | sha256sum -c -
       - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and previous releases for compatibility tests
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,14 +109,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: 6c2f9ad5f8105d644369bc176ad3b85524c2ef44
+          ref: 8f71fc7a25283019d2eee9f385cce5aae23ef698
       - uses: actions/download-artifact@v5
         with:
           name: Project-Manager
           path: delivery
-          run-id: 49289029195
+          run-id: 49290566309
           github-token: ${{ github.token }}
-      - run: echo '82ac25f94d5774c0996a6ba9852d9bb552fc9ff5181561b716b3a952736eb686  delivery/Project-Manager.apk' | sha256sum -c -
+      - run: echo 'f11c948bf178072846e649b4f5824ef4110bb833a39b259bf8792b9bbae6a374  delivery/Project-Manager.apk' | sha256sum -c -
       - name: Verify signed artifact and enable acceleration
         run: |
           (cd delivery && sha256sum -c SHA256SUMS.txt)
