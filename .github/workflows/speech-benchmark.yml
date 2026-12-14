@@ -38,6 +38,12 @@ jobs:
           unzip -q fa.zip
           pip install piper-phonemize==1.1.0 sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
           python -u "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" 2>&1 | tee voice.log || { tail -10 voice.log | sed 's/^/::error::/'; exit 1; }
+      - name: Accuracy per condition
+        run: grep SCORES "$RUNNER_TEMP/voice.log" | sed 's/^/::notice::/'
+      - name: Inspect task outputs
+        run: grep '|' "$RUNNER_TEMP/voice.log" | head -10 | sed 's/^/::notice::/'
+      - name: Inspect note outputs
+        run: grep '|' "$RUNNER_TEMP/voice.log" | tail -10 | sed 's/^/::notice::/'
       - uses: actions/upload-artifact@v6
         if: always()
         with:

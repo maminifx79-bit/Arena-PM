@@ -51,7 +51,12 @@ def norm(s):
 
 
 vosk.SetLogLevel(-1)
-base = vosk.Model(str(next(Path().glob('vosk-model*'))))
+folder = next(Path().glob('vosk-model*'))
+base = vosk.Model(str(folder))
+config_file = folder/'conf/model.conf'
+print('::notice::' + config_file.read_text().replace('\n',' '))
+config_file.write_text(config_file.read_text() + '\n--beam=13.0\n--lattice-beam=6.0\n--max-active=6000\n')
+wide = vosk.Model(str(folder))
 models = {}
 for d in sorted(Path().glob('sherpa-*/')):
     model = next(d.glob('*.onnx'))
@@ -62,8 +67,10 @@ for d in sorted(Path().glob('sherpa-*/')):
 
 
 def decode(name, samples):
-    if name == 'v3':
-        r = vosk.KaldiRecognizer(base,16000)
+    if name != 'v3':
+        samples = np.pad(samples,(3200,9600))
+    if name in ('v3','pad','wide'):
+        r = vosk.KaldiRecognizer(wide if name == 'wide' else base,16000)
         r.SetWords(True)
         chunks = []
         for pos in range(0,len(samples),1600):
@@ -84,7 +91,7 @@ for speaker in sorted(Path().glob('vits-*/')):
         model=str(next(speaker.glob('*.onnx'))), tokens=str(speaker/'tokens.txt'),data_dir=str(speaker/'espeak-ng-data')),num_threads=2)))
     for kind, texts in sentences.items():
         for noisy in (False,True):
-            results = {n:[0,0,0.] for n in ['v3',*models]}
+            results = {n:[0,0,0.] for n in ['v3','pad','wide',*models]}
             for idx, text in enumerate(texts):
                 config = so.GenerationConfig()
                 config.speed = 1.12 if noisy else 1.
@@ -105,4 +112,4 @@ for speaker in sorted(Path().glob('vits-*/')):
                     stats[1] += len(norm(text))
                     row.append(out)
                 print('::notice::' if idx == 0 else '', ' | '.join(row))
-            print('::notice::',speaker.name,kind,'noise' if noisy else 'clean',results)
+            print('SCORES',speaker.name,kind,'noise' if noisy else 'clean',results)
