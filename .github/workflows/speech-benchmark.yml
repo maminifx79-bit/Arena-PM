@@ -1,0 +1,45 @@
+name: Compare offline Persian recognition on paired synthetic speech
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/speech-benchmark.yml','scripts/speech_benchmark.py']
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compare exactly the same 16 kHz frames
+        run: |
+          set -eo pipefail
+          cd "$RUNNER_TEMP"
+          trap 'echo "::error::benchmark failed at line $LINENO"' ERR
+          get() {
+            curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$1/$2" -o "$2"
+            echo "$3  $2" | sha256sum -c -
+            if [[ $2 == *.bz2 ]]; then tar -xjf "$2"; fi
+          }
+          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-rizeh-v1.0-non-streaming-int8-2026-06-26.tar.bz2 649184fb68e12cfba7146d3ce98d14225771bcbaa54c25df20b23f22c93b3391
+          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
+          get v2.0.4 sherpa-onnx-static-link-onnxruntime-2.0.4.aar 0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087
+          unzip -l *.aar | grep -E '\.so$|classes.jar' | sed 's/^/::notice::/'
+          for d in sherpa-*/; do sha256sum "$d"*onnx "$d"tokens.txt | sed 's/^/::notice::/'; head -c 900 "$d"README* | sed 's/^/::notice::/' || true; done
+          get tts-models vits-piper-fa_IR-ganji-medium-int8.tar.bz2 2ae4658c3a69ef4f92e09d0014f4af31ca6c95e9ae417de3c34544b5e3a98120
+          get tts-models vits-piper-fa_IR-reza_ibrahim-medium-int8.tar.bz2 82d19a4011d6ca75a755057adff6480eb2e8bacf0c5edb7dad788cd3168234ca
+          curl -fLsS --retry 3 https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-3/Project-Manager.apk -o pm3.apk
+          echo 'd63a7db8194c0607e5c0f42fd439726ba69930a20b769e19342c8500088611cf  pm3.apk' | sha256sum -c -
+          unzip -p pm3.apk assets/fa.zip > fa.zip
+          unzip -q fa.zip
+          pip install sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
+          python -u "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" 2>&1 | tee voice.log || { tail -10 voice.log | sed 's/^/::error::/'; exit 1; }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: synthetic-audio-metrics
+          path: ${{ runner.temp }}/voice.log

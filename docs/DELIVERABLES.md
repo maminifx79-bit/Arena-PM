@@ -12,6 +12,7 @@
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/recheck3.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/speech-benchmark.yml`
 - `.github/workflows/targeted.yml`
 - `.gitignore`
 - `CHANGELOG.md`
@@ -194,6 +195,7 @@
 - `scripts/smoke_preview.sh`
 - `scripts/smoke_reminders.py`
 - `scripts/smoke_voice.py`
+- `scripts/speech_benchmark.py`
 - `scripts/verify_release.sh`
 - `scripts/verify_repo_complete.sh`
 - `test-data/date-cases.json`
