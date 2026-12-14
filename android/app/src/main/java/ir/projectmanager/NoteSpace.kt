@@ -1,0 +1,337 @@
+package ir.projectmanager
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.time.*
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+internal fun noteTime(stamp: Long,zone: ZoneId): String {
+    val date = Instant.ofEpochMilli(stamp).atZone(zone)
+    return shortDate(date.toLocalDate(),LocalDate.now(zone)) + tr(", ", "، ") + date.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits()
+}
+
+@Composable
+fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,consumed: () -> Unit) {
+    val dao = db.notes()
+    val books by remember(dao) { dao.books() }.collectAsState(emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchTerm by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) delay(200)
+        searchTerm = query
+    }
+    val rows by remember(dao,searchTerm) { dao.list(searchTerm) }.collectAsState(emptyList())
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var reminders by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var startMic by remember { mutableStateOf(false) }
+    var folder by remember { mutableStateOf<Notebook?>(null) }
+    var settings by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val current = books.find { it.id == selected }
+    val bookNames = remember(books) { books.associate { it.id to it.name } }
+    val visible = rows.filter { (current == null || it.book == selected) && (!reminders || it.remind != null) }
+        .let { if (reminders) it.sortedBy { row -> row.remind } else it }
+    LaunchedEffect(link,editing) {
+        if (link != null && editing == null) { editing = link; startMic = false; consumed() }
+    }
+    var creating by remember { mutableStateOf(false) }
+    fun create(voice: Boolean) {
+        if (creating || editing != null) return
+        creating = true
+        val note = Note(book = current?.id)
+        scope.launch {
+            try { dao.save(note); startMic = voice; editing = note.id }
+            finally { creating = false }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(start = 20.dp,end = 6.dp,top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
+                IconButton({ search = !search; query = "" }) { Icon(Icons.Rounded.Search,tr("Search notes", "جست‌وجوی یادداشت")) }
+                IconButton({ reminders = !reminders }) { Icon(if (reminders) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,tr("Note reminders", "یادآورهای یادداشت"),tint = if (reminders) colors.primary else colors.onSurface) }
+                IconButton({ settings = true }) { Icon(Icons.Rounded.Tune,tr("Note settings", "تنظیمات یادداشت")) }
+            }
+            if (search) OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 18.dp),singleLine = true,placeholder = { Text(tr("Search titles and text", "جست‌وجو در عنوان و متن")) })
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp,vertical = 8.dp),horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(current == null,{ selected = null },label = { Text(tr("All", "همه")) }) }
+                item { AssistChip({ folder = Notebook(name = "") },label = { Text(tr("New project", "پروژهٔ جدید")) },leadingIcon = { Icon(Icons.Rounded.Add,null) },modifier = Modifier.testTag("newBook")) }
+                items(books,key = { it.id }) { book -> FilterChip(selected == book.id,{ selected = book.id },label = { Text(book.name) }) }
+            }
+            Row(Modifier.padding(horizontal = 18.dp).heightIn(min = 44.dp),verticalAlignment = Alignment.CenterVertically) {
+                Text(if (reminders) tr("Reminders", "یادآورها") else current?.name ?: tr("All notes", "همهٔ یادداشت‌ها"),Modifier.weight(1f),fontWeight = FontWeight.Bold,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                Text(visible.size.toString().faDigits(),color = colors.onSurfaceVariant)
+                if (current != null) IconButton({ folder = current }) { Icon(Icons.Rounded.MoreHoriz,tr("Manage note project", "مدیریت پروژهٔ یادداشت")) }
+            }
+            if (visible.isEmpty()) Column(Modifier.fillMaxWidth().padding(top = 50.dp),horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(shape = CircleShape,color = colors.primaryContainer) { Icon(Icons.Rounded.EditNote,null,Modifier.padding(22.dp).size(48.dp),tint = colors.primary) }
+                Text(if (reminders) tr("No reminders in this list", "یادآوری در این فهرست نیست") else if (query.isNotEmpty()) tr("No matches", "چیزی پیدا نشد") else tr("Type or dictate a note", "بنویسید یا بلند بگویید"),Modifier.padding(top = 18.dp),fontWeight = FontWeight.Bold,fontSize = 19.sp)
+                if (query.isEmpty() && !reminders) Text(tr("Long dictation with autosave", "دیکتهٔ بلند با ذخیرهٔ خودکار"),color = colors.onSurfaceVariant)
+            }
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp,end = 16.dp,bottom = 106.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(visible,key = { it.id }) { row ->
+                    Surface(onClick = { startMic = false; editing = row.id },shape = RoundedCornerShape(16.dp),border = BorderStroke(1.dp,colors.outlineVariant),color = colors.surface) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (row.pinned) Icon(Icons.Rounded.PushPin,tr("Pinned", "سنجاق‌شده"),Modifier.size(18.dp),tint = colors.primary)
+                                Text(row.label(),Modifier.weight(1f),maxLines = 1,overflow = TextOverflow.Ellipsis,fontWeight = FontWeight.Bold,fontSize = 17.sp)
+                            }
+                            if (row.body.isNotBlank() && row.body != row.label()) Text(row.body,Modifier.padding(top = 6.dp),maxLines = 3,overflow = TextOverflow.Ellipsis,color = colors.onSurfaceVariant)
+                            Text(listOfNotNull(bookNames[row.book],row.remind?.let { tr("Reminder: ${noteTime(it,zone)}", "یادآور: ${noteTime(it,zone)}") } ?: noteTime(row.updated_at,zone)).joinToString("   ·   "),Modifier.padding(top = 10.dp),style = MaterialTheme.typography.bodySmall,color = if (row.remind != null) colors.primary else colors.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.BottomEnd).padding(18.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FloatingActionButton({ create(true) },shape = CircleShape,containerColor = colors.primaryContainer,contentColor = colors.primary) { Icon(Icons.Rounded.GraphicEq,tr("Dictate a note", "دیکتهٔ یادداشت")) }
+            FloatingActionButton({ create(false) },Modifier.testTag("newNote"),shape = CircleShape,containerColor = colors.primary,contentColor = colors.onPrimary) { Icon(Icons.Rounded.Add,tr("New note", "یادداشت جدید")) }
+        }
+    }
+    folder?.let { book ->
+        var name by remember { mutableStateOf(book.name) }
+        var confirm by remember { mutableStateOf(false) }
+        val valid = Persian.key(name).isNotBlank() && books.none { it.id != book.id && Persian.key(name) == Persian.key(it.name) }
+        AlertDialog(onDismissRequest = { folder = null },title = { Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
+            Column {
+                Field(tr("Project name", "نام پروژه"),name) { name = it.take(70) }
+                if (book.name.isNotBlank()) TextButton({
+                    if (!confirm) confirm = true else scope.launch { dao.removeBook(book.id); selected = null; folder = null }
+                }) { Text(if (confirm) tr("Confirm deletion and keep notes", "تأیید حذف پروژه و حفظ یادداشت‌ها") else tr("Delete project", "حذف پروژه")) }
+            }
+        },confirmButton = { Button({ scope.launch {
+            dao.saveBook(book.copy(name = name.trim(),updated_at = System.currentTimeMillis())); selected = book.id; folder = null
+        } },enabled = valid) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton({ folder = null }) { Text(tr("Cancel", "انصراف")) } })
+    }
+    if (settings) NoteOptions(db.records(),prefs) { settings = false }
+    editing?.let { id -> key(id) {
+        val note by produceState<Note?>(null,id) { value = dao.get(id); if (value == null) editing = null }
+        note?.let { NoteEditor(it,books,dao,prefs,zone,startMic) { next -> editing = next; startMic = false } }
+    } }
+}
+
+@Composable
+private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Map<String,String>,zone: ZoneId,startMic: Boolean,close: (String?) -> Unit) {
+    var row by remember { mutableStateOf(original) }
+    var body by remember { mutableStateOf(TextFieldValue(original.body,TextRange(original.body.length))) }
+    var alarm by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var conflict by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf(original) }
+    val lock = remember { kotlinx.coroutines.sync.Mutex() }
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    suspend fun persist(exit: Boolean = false,remove: Boolean = false) {
+        lock.lock()
+        try {
+            if (!exit && (busy || row == last)) return
+            if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.removeDraft(last)
+            else if (row != last) {
+                val snapshot = row
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { dao.saveDraft(last,snapshot) }
+                last = saved
+                if (row.remind == snapshot.remind) row = row.copy(remind = saved.remind,updated_at = saved.updated_at)
+            }
+            if (exit) close(null)
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: StaleNote) { delete = false; conflict = true; busy = false }
+        catch (e: Exception) { error = tr("Could not save. Try again.", "ذخیره نشد؛ دوباره تلاش کنید."); busy = false }
+        finally { lock.unlock() }
+    }
+    fun leave(remove: Boolean = false) {
+        if (busy) return
+        busy = true
+        scope.launch { persist(true,remove) }
+    }
+    val speech = rememberDictation(true,notes = true,maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
+        val text = NoteText.append(row.body,words,prefs["note.clean"] != "false",prefs["note.commands"] != "false",prefs["note.paragraph"] == "true")
+        if (text.length <= NoteText.LIMIT) {
+            body = TextFieldValue(text,TextRange(text.length)); row = row.copy(body = text)
+            scope.launch { persist() }
+        } else if (!busy) {
+            // Keep the whole final phrase together, without splitting Unicode or overwriting the original.
+            busy = true
+            scope.launch {
+                lock.lock()
+                try {
+                    val next = dao.continueDraft(last,row,text.substring(row.body.length).trimStart())
+                    android.widget.Toast.makeText(ctx,tr("Dictation continued in a new note", "ادامهٔ دیکته در یادداشت تازه ذخیره شد"),android.widget.Toast.LENGTH_LONG).show()
+                    close(next.id)
+                } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { error = tr("Could not save the continuation. Last segment: $words", "ذخیرهٔ ادامه ممکن نشد. قطعهٔ پایانی: $words"); busy = false }
+                finally { lock.unlock() }
+            }
+        }
+    }
+    LaunchedEffect(error,conflict) { if ((conflict || error.isNotEmpty()) && speech.listening) speech.finish() }
+    LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
+    DisposableEffect(Unit) {
+        val activity = ctx as? androidx.activity.ComponentActivity
+        val observer = androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && !busy && row != last) {
+                // Finish this one Room write even when rotation disposes the editor.
+                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { persist() }
+                }
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) scope.launch {
+            val text = row.title + "\n\n" + row.body
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                requireNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(text) }
+            } }.onFailure { error = tr("Could not save file.", "فایل ذخیره نشد.") }
+        }
+    }
+    Dialog(onDismissRequest = { if (speech.listening) speech.finish() else leave() },properties = DialogProperties(usePlatformDefaultWidth = false,dismissOnClickOutside = false)) {
+        val view = LocalView.current
+        DisposableEffect(view,speech.listening) {
+            val old = view.keepScreenOn
+            view.keepScreenOn = speech.listening
+            onDispose { view.keepScreenOn = old }
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ leave() },enabled = !busy && !speech.listening,modifier = Modifier.testTag("saveNote")) { Icon(Icons.Rounded.Check,tr("Save and close", "ذخیره و بستن"),tint = colors.primary) }
+                    TextButton({ picking = true },Modifier.weight(1f),enabled = !speech.listening) {
+                        Text(books.find { it.id == row.book }?.name ?: tr("No project", "بدون پروژه"),maxLines = 1,overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.ExpandMore,null)
+                    }
+                    IconButton({ row = row.copy(pinned = !row.pinned) }) { Icon(Icons.Rounded.PushPin,tr("Pin", "سنجاق"),tint = if (row.pinned) colors.primary else colors.outline) }
+                    IconButton({ alarm = true },enabled = !speech.listening) { Icon(Icons.Rounded.NotificationsNone,tr("Note reminder", "یادآور یادداشت"),tint = if (row.remind != null) colors.primary else colors.onSurface) }
+                    Box {
+                        IconButton({ menu = true },enabled = !speech.listening) { Icon(Icons.Rounded.MoreHoriz,tr("Note options", "گزینه‌های یادداشت")) }
+                        DropdownMenu(menu,{ menu = false }) {
+                            DropdownMenuItem(text = { Text(tr("Export text", "خروجی متن")) },onClick = { menu = false; export.launch("Project-Manager-${LocalDate.now(zone)}.txt") })
+                            DropdownMenuItem(text = { Text(tr("Delete note", "حذف یادداشت"),color = colors.error) },onClick = { menu = false; delete = true })
+                        }
+                    }
+                }
+                row.remind?.let { time -> Text(tr("Reminder • ${noteTime(time,zone)}", "یادآور • ${noteTime(time,zone)}"),Modifier.clickable(enabled = !speech.listening) { alarm = true },color = colors.primary) }
+                BasicTextField(row.title,{ row = row.copy(title = it.take(200)) },Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("noteTitle"),singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
+                        Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
+                    })
+                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
+                    Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
+                    cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
+                        if (body.text.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)
+                        field()
+                    } })
+                if (speech.preparing) Text(tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),color = colors.primary)
+                if (speech.partial.isNotBlank()) Text(speech.partial.takeLast(180),color = colors.primary,maxLines = 4)
+                if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
+                if (error.isNotBlank()) Text(error,color = colors.error)
+                if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else speech.start() },enabled = !busy) {
+                        Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
+                        Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (body.text.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("${body.text.length} ${tr("characters", "نویسه")}  ·  ${if (row == last) tr("Saved", "ذخیره شد") else tr("Saving", "در حال ذخیره")}".faDigits(),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        LaunchedEffect(Unit) { if (startMic) speech.start() }
+        if (alarm) NoteReminder(row.remind,zone,{ alarm = false }) { row = row.copy(remind = it); alarm = false }
+        if (picking) AlertDialog(onDismissRequest = { picking = false },title = { Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TextButton({ row = row.copy(book = null); picking = false }) { Text(tr("No project", "بدون پروژه")) }
+                books.forEach { b -> TextButton({ row = row.copy(book = b.id); picking = false }) { Text(b.name) } }
+            }
+        },confirmButton = { TextButton({ picking = false }) { Text(tr("Close", "بستن")) } })
+        if (conflict) AlertDialog(onDismissRequest = {},title = { Text(tr("This note changed", "یادداشت تغییر کرده است")) },
+            text = { Text(tr("Keep the latest version and save your edits separately without a project or reminder?", "نسخهٔ تازه دست‌نخورده می‌ماند. متن شما در یادداشتی جدا، بدون پروژه و یادآور ذخیره شود؟")) },
+            confirmButton = { TextButton({
+                busy = true
+                scope.launch {
+                    runCatching { dao.recoverCopy(row) }.onSuccess { close(it.id) }
+                        .onFailure { busy = false; conflict = false; error = tr("Could not save a copy.", "ذخیرهٔ کپی ممکن نشد.") }
+                }
+            },enabled = !busy && !speech.listening) { Text(tr("Save a copy", "ذخیرهٔ کپی")) } },
+            dismissButton = { TextButton({ close(null) },enabled = !busy) { Text(tr("Discard my changes", "صرف‌نظر از تغییرات من")) } })
+        if (delete) AlertDialog(onDismissRequest = { delete = false },title = { Text(tr("Delete this note and its reminder?", "یادداشت و یادآور آن حذف شوند؟")) },
+            confirmButton = { TextButton({ leave(true) }) { Text(tr("Delete permanently", "حذف دائمی")) } },dismissButton = { TextButton({ delete = false }) { Text(tr("Cancel", "لغو")) } })
+    }
+}
+
+@Composable
+private fun NoteReminder(value: Long?,zone: ZoneId,close: () -> Unit,set: (Long?) -> Unit) {
+    val first = remember { value?.let { Instant.ofEpochMilli(it).atZone(zone) } ?: ZonedDateTime.now(zone).plusHours(1) }
+    var day by remember { mutableStateOf(SolarDate.from(first.toLocalDate()).numeric().faDigits()) }
+    var time by remember { mutableStateOf(first.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits()) }
+    val at = runCatching { SolarDate.parse(day)?.atTime(LocalTime.parse(Persian.normalize(time)))?.atZone(zone)?.toInstant()?.toEpochMilli() }.getOrNull()
+    AlertDialog(onDismissRequest = close,title = { Text(tr("Note reminder", "یادآور یادداشت")) },text = {
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row { for (minutes in listOf(15,60,1440)) TextButton({ set(ZonedDateTime.now(zone).let { if (minutes == 1440) it.plusDays(1) else it.plusMinutes(minutes.toLong()) }.toInstant().toEpochMilli()) }) {
+                Text(when (minutes) { 15 -> tr("15 minutes", "۱۵ دقیقه"); 60 -> tr("1 hour", "یک ساعت"); else -> tr("Tomorrow", "فردا") })
+            } }
+            Field(tr("Solar Hijri date", "تاریخ شمسی"),day) { day = it }
+            Field(tr("24-hour time", "ساعت ۲۴ ساعته"),time) { time = it }
+            if (at == null || at <= System.currentTimeMillis()) Text(tr("Choose a future time.", "یک زمان آینده انتخاب کنید."))
+            if (value != null) TextButton({ set(null) }) { Text(tr("Remove reminder", "حذف یادآور")) }
+            ReminderAccess()
+        }
+    },confirmButton = { Button({ set(at) },enabled = at != null && at > System.currentTimeMillis()) { Text(tr("Set", "تنظیم")) } },dismissButton = { TextButton(close) { Text(tr("Close", "بستن")) } })
+}
+
+@Composable
+private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var values by remember { mutableStateOf(prefs.filterKeys { it.startsWith("note.") }) }
+    AlertDialog(onDismissRequest = close,title = { Text(tr("Note settings", "تنظیمات یادداشت")) },text = {
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((key,label) in mapOf("note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label,Modifier.weight(1f))
+                    Switch(values[key]?.toBoolean() ?: (key in listOf("note.clean","note.commands")),{ values = values + (key to it.toString()) })
+                }
+            }
+            Text(tr("Say “ویرگول” (comma), “علامت سوال” (question mark), “خط جدید” (new line), “پاراگراف جدید” (new paragraph) or “پایان جمله” (period). Keep the editor open for continuous Persian dictation.", "مثلاً بگویید «ویرگول»، «علامت سوال»، «خط جدید»، «پاراگراف جدید» یا «پایان جمله». برای دیکتهٔ ممتد، ویرایشگر را باز نگه دارید."),style = MaterialTheme.typography.bodySmall)
+            Choice(tr("Dictation limit", "سقف دیکته"),values["note.minutes"] ?: "60",listOf(15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.minutes" to it) }
+            Choice(tr("Text size", "اندازهٔ متن"),values["note.font"] ?: "17",listOf(15,17,20,23).associate { it.toString() to it.toString().faDigits() }) { values = values + ("note.font" to it) }
+            Choice(tr("Snooze reminder", "تعویق یادآور"),values["note.delay"] ?: "15",listOf(5,15,30,60).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.delay" to it) }
+            ReminderAccess()
+        }
+    },confirmButton = { Button({ scope.launch { dao.storeSettings(values.map { Setting(it.key,it.value) }); close() } }) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton(close) { Text(tr("Cancel", "انصراف")) } })
+}

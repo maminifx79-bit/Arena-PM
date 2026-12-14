@@ -1,0 +1,34 @@
+package ir.projectmanager
+
+/** Only match categories already created by the user, never invent project IDs. */
+object ProjectVocabulary {
+    private val domains = listOf(
+        listOf("خانه","خونه","منزل","خانواده","امور منزل") to listOf("قبض برق","قبض آب","قبض گاز","شارژ ساختمان","صاحبخانه","نظافت","اجاره خانه","ظرفشویی"),
+        listOf("کار","کاری","شرکت","دفتر","اداری") to listOf("جلسه","ارسال گزارش","گزارش کاری","مشتری","قرارداد","همکار","فاکتور","مدیرعامل","پیش فاکتور"),
+        listOf("خرید","خریدها","لیست خرید") to listOf("بخرم","خریداری","سوپرمارکت","فروشگاه","بخر"),
+        listOf("درس","دانشگاه","مدرسه","تحصیل") to listOf("امتحان","استاد","پایان نامه","تکلیف","جزوه","میان ترم"),
+        listOf("سلامت","پزشکی","درمان") to listOf("دکتر","آزمایشگاه","داروخانه","دندانپزشکی","پزشک","نسخه پزشک"),
+        listOf("ورزش","باشگاه","تناسب اندام") to listOf("دویدن","پیاده روی","شنا","بدنسازی","تمرین","ورزش"),
+        listOf("شخصی","کارهای شخصی") to listOf("دکتر","داروخانه","پاسپورت","شناسنامه","کارت ملی","گواهینامه")
+    )
+    private val generic = setOf("برای","تمام","امروز","فردا","گزارش","شروع","پروژه","انجام","بفرستم","بگیرم","بررسی","تماس","طراحی","بخرم","کنم","داشته","بزنم","پیگیری","مهم","ساعت","خرید","کارهای")
+    fun build(projects: List<Project>, aliases: List<Alias>, tasks: List<Task>): List<Vocabulary> {
+        val byId = aliases.groupBy { it.project_id }
+        val history = tasks.filter { it.project_id != null && it.deleted_at == null }.groupBy { it.project_id }
+        val active = projects.filterNot { it.is_archived }
+        val spokenNames = mapOf("خانه" to listOf("خونه","منزل"), "کاری" to listOf("شرکت","کاریم"),
+            "شخصی" to listOf("شخصیم"), "خرید" to listOf("خریدها"))
+        val taken = (active.map { it.name } + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
+        return active.map { p ->
+            val terms = byId[p.id].orEmpty()
+            val names = listOf(p.name) + terms.filter { it.kind == "alias" }.map { it.alias }
+            val spoken = spokenNames[Persian.key(p.name)].orEmpty().filterNot { Persian.key(it) in taken }
+            val known = names.map(Persian::key)
+            val category = domains.filter { (labels,_) -> labels.any { Persian.key(it) in known } }.flatMap { it.second }
+            val learned = history[p.id].orEmpty().take(150).flatMap { task ->
+                Persian.normalize(task.title).split(' ').distinct().filter { word -> word.length >= 4 && word !in generic && word.all(Char::isLetter) }
+            }.groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
+            Vocabulary(p.id,names + spoken,terms.filter { it.kind == "keyword" }.map { it.alias },(category + learned).distinct())
+        }
+    }
+}

@@ -114,7 +114,7 @@ def audio_duration(audio):
 
 def create_app(env=None, provider=None):
     env = os.environ if env is None else env
-    app = FastAPI(title="Avaye Kar", version="1.0.0-dev", openapi_url=None)
+    app = FastAPI(title="Project Manager", version="1.0.0-dev", openapi_url=None)
     stt, llm = env.get("STT_MODEL", ""), env.get("LLM_MODEL", "")
     token = env.get("APP_TOKEN", "")
     size = min(25, int(env.get("MAX_AUDIO_MB", 25))) * 1024**2

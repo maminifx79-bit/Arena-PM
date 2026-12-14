@@ -1,9 +1,9 @@
-# PRD v2.0 — آوای کار (Avaye Kar)
+# PRD v2.0 — Project Manager (Project Manager)
 ## سند اجرایی کامل برای ایجنت توسعه‌دهنده (Autonomous Build & Release)
 
 | فیلد | مقدار |
 |---|---|
-| نام محصول | آوای کار (Avaye Kar) |
+| نام محصول | Project Manager (Project Manager) |
 | نسخه سند | 2.0 (جایگزین PRD نسخه 1.0 برای مرحله ساخت) |
 | تاریخ سند | 2026-12-13 (Asia/Tehran) |
 | پلتفرم | Android 9+ (minSdk 28) |
@@ -38,7 +38,7 @@
 
 ## 1. خلاصه اجرایی
 
-آوای کار یک اپلیکیشن Android برای مدیریت وظایف و پروژه‌ها است که کاربر می‌تواند با گفتار طبیعی فارسی چندین وظیفه مستقل را در یک بار ثبت کند. اپ باید:
+Project Manager یک اپلیکیشن Android برای مدیریت وظایف و پروژه‌ها است که کاربر می‌تواند با گفتار طبیعی فارسی چندین وظیفه مستقل را در یک بار ثبت کند. اپ باید:
 
 1. گفتار فارسی محاوره‌ای را به متن تبدیل کند.
 2. از متن، چند وظیفه مستقل استخراج کند.
@@ -101,7 +101,7 @@
   - `GRADLE_USER_HOME=/tmp/gradle-home`
   - `PIP_CACHE_DIR=/tmp/pip-cache`
   - `npm_config_cache=/tmp/npm-cache`
-- پروژه Git در `/home/user/avaye-kar` قرار می‌گیرد.
+- پروژه Git در `/home/user/project-manager` قرار می‌گیرد.
 - فایل مرجع وضعیت پیشرفت: `docs/PROGRESS.md` (در repo و commit شده).
 - bash: پیش‌فرض timeout 30 ثانیه است. دستورهای طولانی (clone، pip install، pytest کامل) را با `timeout` بالاتر اجرا کن و کارهای طولانی‌تر را با `start_process` یا در CI انجام بده.
 - برای پایش اجرای GitHub Actions، از polling داخل یک دستور bash با حداکثر 25 دقیقه استفاده کن. Polling بیشتر از 2 ثانیه در هر بار با فاصله‌های معقول باشد و از rate limit GitHub عبور نکند.
@@ -113,7 +113,7 @@
 |---|---|---|
 | GitHub PAT (`GH_TOKEN`) | بله | بدون آن ایجنت وارد اجرای بدون توقف نمی‌شود |
 | نام کاربری GitHub (owner) | بله | مالک مخزن |
-| نام مخزن | خیر | پیش‌فرض: `avaye-kar`. اگر وجود داشت، `avaye-kar-2` ساخته شود و در گزارش ثبت شود |
+| نام مخزن | خیر | پیش‌فرض: `project-manager`. اگر وجود داشت، `project-manager-2` ساخته شود و در گزارش ثبت شود |
 | حالت مخزن | خیر | پیش‌فرض: `private`. اگر کاربر `public` بخواهد، APK بدون لاگین دانلود می‌شود |
 | کلید Provider هوش مصنوعی | خیر | بدون آن Backend با Mock Provider در تست‌ها کار می‌کند؛ تست زنده با کلید انجام نمی‌شود و در گزارش ثبت می‌شود |
 
@@ -148,7 +148,7 @@
 | ساعت پیش‌فرض بازه‌های روز (صبح/عصر/شب) | تنظیم‌نشده. اگر کاربر تنظیم نکرده باشد، ساعت خودکار نمی‌گذارد |
 | ثبت وظیفه از صوت | همیشه با صفحه بررسی. ذخیره خودکار بدون بررسی وجود ندارد |
 | اعلان‌ها | فعال، با کانال جدا برای یادآور و کانال جدا برای وظایف عقب‌افتاده |
-| پشتیبان‌گیری | دستی. فایل `.avayekar` |
+| پشتیبان‌گیری | دستی. فایل `.pmbackup` |
 | سقف هزینه API | پیش‌فرض 2 دلار ماهانه (قابل تغییر در Backend). اگر کاربر تغییر ندهد، همین اعمال می‌شود |
 | حداکثر طول یک درخواست صوتی | 15 دقیقه |
 | اندازه قطعه صوتی | 5 دقیقه (حدود 9.6 MB WAV) |
@@ -800,7 +800,7 @@ RECORDING ──stop──► RECORDED ──(enqueue)──► WAITING_NETWORK
 ## 20. پشتیبان‌گیری، بازیابی و خروجی
 
 ### 20.1 فرمت بکاپ
-- فایل ZIP با پسوند `.avayekar`:
+- فایل ZIP با پسوند `.pmbackup`:
   - `manifest.json`: `format_version` (مثلاً `1`)، `app_version`، `created_at`، `timezone`، `counts` (projects، tasks، reminders، …)، `checksums` (sha256 هر فایل داخلی).
   - `data.json`: همه جداول اصلی (projects، project_aliases، tasks، subtasks، reminders، tags، task_tags، voice_requests بدون صوت، extraction_results بدون متن خام، task_history، app_settings (کلیدهای غیرحساس)).
 - صوت و توکن‌ها هرگز در بکاپ نیستند.
@@ -810,7 +810,7 @@ RECORDING ──stop──► RECORDED ──(enqueue)──► WAITING_NETWORK
 2. اعتبارسنجی: پسوند، ZIP سالم، `manifest`، checksum، `format_version` پشتیبانی‌شده، سقف اندازه (50 MB).
 3. نمایش خلاصه (تعداد وظایف و پروژه‌ها) و دو حالت:
    - **ادغام (Merge):** بر اساس `id`؛ اگر `updated_at` فایل جدیدتر است، جایگزین شود؛ در غیر این صورت نگه داشته شود. هیچ حذفی انجام نمی‌شود.
-   - **جایگزینی کامل (Replace):** نیاز به تأیید دوگانه و **بکاپ خودکار قبل از بازیابی** (فایل در `filesDir/backups/auto_*.avayekar`).
+   - **جایگزینی کامل (Replace):** نیاز به تأیید دوگانه و **بکاپ خودکار قبل از بازیابی** (فایل در `filesDir/backups/auto_*.pmbackup`).
 4. اجرای بازیابی در یک تراکنش. اگر خطا شد، rollback و پیام فارسی.
 5. بعد از بازیابی: بازسازی یادآورها.
 
@@ -1028,7 +1028,7 @@ RECORDING ──stop──► RECORDED ──(enqueue)──► WAITING_NETWORK
 **`.github/workflows/android-emulator.yml`** — روی `workflow_dispatch`، `schedule` (هفتگی) و `push` tag:
 - Emulator API 34 (x86_64) با `reactivecircus/android-emulator-runner`
 - `./gradlew connectedDebugAndroidTest`
-- اسکریپت monkey: `adb shell monkey -p ir.avayekar -v 5000` (بدون crash/ANR)
+- اسکریپت monkey: `adb shell monkey -p ir.projectmanager -v 5000` (بدون crash/ANR)
 - آپلود نتایج
 
 **`.github/workflows/release.yml`** — روی `push` tag با الگوی `v*.*.*`:
@@ -1036,7 +1036,7 @@ RECORDING ──stop──► RECORDED ──(enqueue)──► WAITING_NETWORK
 2. دیکود keystore از Secret (`ANDROID_KEYSTORE_B64`) در `$RUNNER_TEMP` و حذف بعد از build
 3. `./gradlew :app:assembleRelease` با `signingConfigs` از متغیرهای env
 4. `apksigner verify --print-certs`
-5. تولید `avaye-kar-<version>.apk` و `SHA256SUMS.txt`
+5. تولید `project-manager-<version>.apk` و `SHA256SUMS.txt`
 6. استخراج یادداشت انتشار از `CHANGELOG.md` همان نسخه
 7. `gh release create` (یا REST API) با asset ها، `--latest`
 8. اگر Release از قبل وجود داشت: خطا؛ نسخه جدید بگیر. هرگز force نکن.
@@ -1090,7 +1090,7 @@ RECORDING ──stop──► RECORDED ──(enqueue)──► WAITING_NETWORK
 ## 26. ساختار مخزن
 
 ```
-avaye-kar/
+project-manager/
 ├── README.md
 ├── LICENSE                       # پیشنهاد: MIT یا All Rights Reserved (کاربر انتخاب کند؛ پیش‌فرض: MIT)
 ├── CHANGELOG.md
@@ -1117,7 +1117,7 @@ avaye-kar/
 │   │       │   ├── AndroidManifest.xml
 │   │       │   ├── assets/fonts/Vazirmatn-*.ttf
 │   │       │   ├── res/ (values-fa, values, xml/network_security_config, xml/data_extraction_rules)
-│   │       │   └── java/ir/avayekar/...
+│   │       │   └── java/ir/projectmanager/...
 │   │       ├── test/           # JVM unit tests
 │   │       └── androidTest/    # instrumented tests
 │   └── schemas/                # Room exported schemas
@@ -1317,15 +1317,15 @@ avaye-kar/
 
 ## 31. پرامپت شروع سشن جدید (برای کپی)
 
-> این متن را در سشن جدید به ایجنت بده. قبل از آن، توکن GitHub را به‌صورت متغیر `GH_TOKEN` در همان سشن قرار بده و فایل PRD را در `docs/PRD.md` مخزن یا `/home/user/PRD_Avaye_Kar_v2.md` در workspace قرار بده.
+> این متن را در سشن جدید به ایجنت بده. قبل از آن، توکن GitHub را به‌صورت متغیر `GH_TOKEN` در همان سشن قرار بده و فایل PRD را در `docs/PRD.md` مخزن یا `/home/user/PRD_Project-Manager_Kar_v2.md` در workspace قرار بده.
 
 ```
-هدف: ساخت کامل و منتشر کردن اپ «آوای کار» طبق PRD نسخه 2.0 (فایل: /home/user/PRD_Avaye_Kar_v2.md).
+هدف: ساخت کامل و منتشر کردن اپ «Project Manager» طبق PRD نسخه 2.0 (فایل: /home/user/PRD_Project-Manager_Kar_v2.md).
 
 قوانین:
 1. این PRD مرجع اصلی است. قبل از هر کار، کل آن را بخوان و بخش‌های 0، 2، 3، 27، 28 را دقیقاً رعایت کن.
 2. GH_TOKEN را از محیط بخوان. هرگز آن را در فایل، لاگ، commit یا URL remote ننویس. با credential helper موقت در /tmp کار کن.
-3. مخزن `avaye-kar` را در GitHub بساز (خصوصی، مگر اینکه کاربر عمومی خواسته باشد). اگر وجود داشت، `avaye-kar-2` بساز و ثبت کن.
+3. مخزن `project-manager` را در GitHub بساز (خصوصی، مگر اینکه کاربر عمومی خواسته باشد). اگر وجود داشت، `project-manager-2` بساز و ثبت کن.
 4. بدون توقف پیش برو. فقط در سه حالت بخش 3.1 توقف کن و سؤال بپرس.
 5. تصمیم‌های غیرقطعی را طبق بخش 3.2 بگیر و در docs/DECISIONS.md ثبت کن.
 6. اجرای سنگین Android را در GitHub Actions انجام بده؛ محلی فقط تست‌های سبک و Backend.
@@ -1357,7 +1357,7 @@ avaye-kar/
 | D13 | نرمال‌سازی فارسی طبق بخش 11 |
 | D14 | Idempotency با request_id و dedupe_key |
 | D15 | Soft delete با سطل 30 روزه |
-| D16 | بکاپ `.avayekar` (ZIP + manifest + checksum) |
+| D16 | بکاپ `.pmbackup` (ZIP + manifest + checksum) |
 | D17 | Release با APK امضاشده در GitHub Releases؛ APK هرگز در repo نیست |
 | D18 | ترتیب tag: `v1.0.0` بعد از M9 |
 | D19 | مخزن خصوصی پیش‌فرض |

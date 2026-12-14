@@ -1,6 +1,6 @@
-# آوای کار — Arena-PM
+# Project Manager — Arena-PM
 
-[دانلود آوای کار برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/voice-batch/Avaye-Kar.apk) · [همان فایل در ZIP](https://github.com/maminifx79-bit/Arena-PM/releases/download/voice-batch/Avaye-Kar.zip) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
+[دانلود Project Manager برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.apk) · [همان فایل در ZIP](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.zip) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
 
 مدیریت پروژه و کار با رابط فارسی و ورودی گفتار برای Android 9 به بالا. **نسخهٔ توسعه، نه انتشار ۱٫۰٫۰.** انتشار تا تکمیل دروازه‌های کیفیت و دسترسی به Secrets متوقف است.
 
@@ -34,7 +34,7 @@ python scripts/gen_json_schema.py
 cd backend
 ruff check .
 python -m pytest -q
-docker build -t avaye-kar-api .
+docker build -t project-manager-api .
 ```
 
 CI با ارائه‌دهندهٔ واقعی تماس نمی‌گیرد. دادهٔ مصنوعی تنها در تست است. گزارش موفقیت CI شاخه به معنای تأیید نسخهٔ انتشار نیست.

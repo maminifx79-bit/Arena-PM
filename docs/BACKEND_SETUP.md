@@ -3,17 +3,17 @@
 در میزبان Docker از ریشهٔ مخزن:
 
 ```sh
-docker build -t avaye-kar-api backend
+docker build -t project-manager-api backend
 umask 077
-cp -n backend/config.example.env "$HOME/avaye.env"
-chmod 600 "$HOME/avaye.env"
+cp -n backend/config.example.env "$HOME/projectmanager.env"
+chmod 600 "$HOME/projectmanager.env"
 ```
 
 فایل محیط را خارج از مخزن در ویرایشگر امن طبق [راهنمای کلید](API_SETUP.md) تنظیم کنید. برای نگهداری مصرف یک volume پایدار لازم است:
 
 ```sh
-docker run -d --name avaye --restart unless-stopped --env-file "$HOME/avaye.env" \
-  -v avaye-meter:/home/api/data -p 127.0.0.1:8000:8000 avaye-kar-api
+docker run -d --name projectmanager --restart unless-stopped --env-file "$HOME/projectmanager.env" \
+  -v projectmanager-meter:/home/api/data -p 127.0.0.1:8000:8000 project-manager-api
 curl -f http://127.0.0.1:8000/v1/health
 ```
 

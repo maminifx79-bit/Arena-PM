@@ -1,8 +1,6 @@
-name: Publish verified Avaye Kar voice batches
+name: Publish verified Project Manager voice batches
 on:
-  push:
-    branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/publish-preview.yml']
+  workflow_dispatch:
 permissions:
   actions: read
   contents: write
@@ -24,7 +22,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           run-id: 49206228342
-          name: Avaye-Kar
+          name: Project-Manager
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
       - name: Check the exact tested binary, publish, then download and verify
@@ -34,8 +32,8 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::Failed at line $LINENO"' ERR
           cd "$RUNNER_TEMP/preview"
-          apk=Avaye-Kar.apk
-          bundle=Avaye-Kar.zip
+          apk=Project-Manager.apk
+          bundle=Project-Manager.zip
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           verify() {
             printf '%s  %s\n' "$APK_SHA" "$apk" | sha256sum -c -

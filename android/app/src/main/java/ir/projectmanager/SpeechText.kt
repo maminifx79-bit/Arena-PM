@@ -1,0 +1,105 @@
+package ir.projectmanager
+
+/** Post-recognition only. Text normalization has no access to microphone buffers. */
+object SpeechText {
+    private val marker = Regex("(?i)[\\[(<](?:noise|music|silence|inaudible|laughter|نویز|صدای محیط|موسیقی|سکوت|نامفهوم|خنده|سرفه)[\\])>]")
+    private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")
+    private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|هفته آینده|ماه آینده|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
+    private val correction = Regex("(?<!\\p{L})$date[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=$date(?!\\p{L}))")
+    private val repeat = Regex("(?<!\\p{L})([\\p{L}‌]{2,30})(?:[،, ]+\\1)+(?!\\p{L})")
+    private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
+    fun clean(raw: String, task: Boolean): String {
+        var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
+        if (task) text = text.replace(fragments) { m ->
+            if (m.groupValues[1] in setOf("با","به","از","تا","در","رو","که","تو","من","یک","هر","نه","بر","این","اون","برای","هم","یا")) m.value else ""
+        }.replace(repeat) { m ->
+            if (m.groupValues[1] == "نه" && text.substring(0,m.range.first).trimEnd().endsWith("ساعت")) m.value else m.groupValues[1]
+        }
+            .replace(correction,"")
+            .replace(Regex("پروژه [^،,؛\\n]{1,35}?[،, ]+نه[،, ]+(?:ببخشید |منظورم )?(?=پروژه )"),"")
+            .replace(Regex("(?:^| )((?:با|به|برای|ساعت|پروژه) [^ ،,]+) \\1(?= |$)")," $1")
+        return text.trim(' ','،',',','؛').takeIf { it.any(Char::isLetterOrDigit) }.orEmpty()
+    }
+    // The offline decoder sometimes emits a standalone «ما» at an endpoint.
+    // Never delete the pronoun from real text, typed tasks or note dictation.
+    private val ghost = Regex("(?:و )?ما(?: ما)*")
+    fun ghostTask(raw: String) = ghost.matches(Persian.normalize(raw).trim(' ','.',',','!',';','?'))
+    fun taskSegment(raw: String): String = clean(raw,true).takeUnless(::ghostTask).orEmpty()
+
+    private val speechIntro = Regex("^(?:خب |لطفا )?(?:من )?(?:می[ ‌]?خوام |می[ ‌]?خواهم )?(?=(?:برای |توی |در )?پروژه )")
+    private val listIntro = Regex("(?<!\\S)(?:و )?(?:(?:یه|یک) کار دیگه(?: هم)?|(?:دو|سه|چهار|پنج|چند|[۲-۹2-9]) تا کار) دارم(?=\\s|$)")
+    private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
+    fun taskBatch(input: String): String {
+        val text = input.lineSequence().filterNot(::ghostTask).joinToString("\n") { it.trim().replace(speechIntro,"") }
+            .replace(listIntro,"؛ ")
+        // Bare ordinals are list markers only with evidence of an ordered list.
+        return if (ordinal.findAll(text).take(2).map { it.groupValues[1] }.toList() == listOf("اول","دوم"))
+            text.replace(ordinal) { if (it.range.first >= 4 && text.regionMatches(it.range.first-4,"کار ",0,4)) it.value else "کار ${it.groupValues[1]} " }
+        else text
+    }
+
+    data class Pick(val text: String,val uncertain: Boolean)
+    // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
+    private fun destinations(text: String,names: Set<String>): List<String?> =
+        Persian.normalize(Communication(text).protect(text)).replace("پروژهٔ ","پروژه ").split("پروژه ").drop(1).map { phrase ->
+            val words = phrase.trim().split(' ').take(10)
+            words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
+        }
+
+    fun pick(options: List<String>,scores: FloatArray?,task: Boolean,names: Set<String> = emptySet()): Pick {
+        var index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
+        var conflict = false
+        if (task && options.size > 1) {
+            val first = scores?.getOrNull(index) ?: -1f
+            val close = options.indices.filter { i ->
+                val score = scores?.getOrNull(i) ?: -1f
+                first < 0 || score < 0 || first - score <= 0.12f
+            }
+            val primaryText = clean(options[index],true)
+            // Never swap speakers, numbers or instructions to get a better project match.
+            // A richer alternative may repair a cut-off call only when the original is
+            // an exact prefix, all the added words are its purpose and review is required.
+            if (Communication.isContact(primaryText)) {
+                val variants = close.associateWith { clean(options[it],true) }
+                conflict = variants.values.any { Persian.key(it) != Persian.key(primaryText) }
+                if (conflict && first in 0f..0.7f) {
+                    val extensions = variants.filterValues { candidate ->
+                        candidate.startsWith("$primaryText ") && Communication(candidate).isExtensionOf(candidate,primaryText)
+                    }
+                    if (extensions.values.distinct().size == 1) index = extensions.keys.first()
+                }
+            } else if (names.isNotEmpty() && close.any { options[it].contains("پروژه") }) {
+                val choices = close.map { i -> i to destinations(options[i],names) }
+                val primary = destinations(options[index],names)
+                conflict = choices.any { it.second != primary }
+                if (primary.size == 1 && primary.single() == null && first in 0f..0.7f) {
+                    val known = choices.filter { it.second.singleOrNull() != null && !Communication.isContact(options[it.first]) }
+                    if (known.map { it.second }.distinct().size == 1) index = known.first().first
+                }
+            }
+        }
+        val raw = options[index]
+        val score = scores?.getOrNull(index) ?: -1f
+        return Pick(if (task) clean(raw,true) else raw,conflict || index != 0 || score in 0f..0.55f || marker.containsMatchIn(raw) ||
+            raw.contains("نه ببخشید") || raw.contains("نه منظورم"))
+    }
+}
+
+object NoteText {
+    const val LIMIT = 250000
+    private val commands = linkedMapOf("پاراگراف جدید" to "\n\n","خط جدید" to "\n","برو خط بعد" to "\n",
+        "علامت سوال" to "؟","علامت سؤال" to "؟","علامت تعجب" to "!","ویرگول" to "،","نقطه سر خط" to ".\n","پایان جمله" to ".")
+    private val pattern = Regex("(?<!\\S)(?:${commands.keys.joinToString("|")})(?!\\S)")
+    fun append(previous: String,raw: String,clean: Boolean,dictate: Boolean,paragraph: Boolean): String {
+        val text = if (clean) SpeechText.clean(raw,false) else raw.trim()
+        if (text.isBlank()) return previous
+        val chunk = if (dictate) text.replace(pattern) { commands.getValue(it.value) }
+            .replace(Regex(" +([،؟!.])"),"$1").replace(Regex(" *\\n *"),"\n") else text
+        val join = when {
+            previous.isEmpty() || previous.last().isWhitespace() || chunk.first() in "،؟!.\n" -> ""
+            paragraph -> "\n\n"
+            else -> " "
+        }
+        return previous + join + chunk
+    }
+}

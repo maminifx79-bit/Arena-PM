@@ -33,7 +33,7 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
       - run: python ../scripts/gen_json_schema.py && git diff --exit-code -- schema.json
-      - run: docker build -t avaye-kar-api .
+      - run: docker build -t project-manager-api .
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -76,7 +76,7 @@ jobs:
       - name: Check exported Room schema
         if: always()
         run: |
-          schema=android/schemas/ir.avayekar.Store/3.json
+          schema=android/schemas/ir.projectmanager.Store/3.json
           test -s "$schema"
           git show "HEAD:$schema" > "$RUNNER_TEMP/expected.json"
           diff <(jq -S . "$RUNNER_TEMP/expected.json") <(jq -S . "$schema")

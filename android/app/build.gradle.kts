@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.hilt)
 }
 android {
-    namespace = "ir.avayekar"
+    namespace = "ir.projectmanager"
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
     compileSdk = 36
     // Ship a standalone APK. Let PackageInstaller extract only the device ABI.
@@ -19,7 +19,7 @@ android {
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/persian"))
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        applicationId = "ir.avayekar"
+        applicationId = "ir.projectmanager"
         minSdk = 28
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         targetSdk = 36
@@ -27,7 +27,7 @@ android {
         versionCode = 10000
         versionName = "1.0.0"
     }
-    val signingFile = System.getenv("AVAYE_SIGNING_FILE")
+    val signingFile = System.getenv("PM_SIGNING_FILE")
     if (signingFile != null) {
         signingConfigs.create("production") {
             storeFile = file(signingFile)
@@ -36,11 +36,11 @@ android {
             keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
         }
     }
-    val previewStore = System.getenv("AVAYE_PREVIEW_STORE")
+    val previewStore = System.getenv("PM_PREVIEW_STORE")
     if (previewStore != null) {
         signingConfigs.create("trial") {
             storeFile = file(previewStore)
-            storePassword = System.getenv("AVAYE_PREVIEW_PASSWORD")
+            storePassword = System.getenv("PM_PREVIEW_PASSWORD")
             keyAlias = "trial"
             enableV2Signing = true
             enableV3Signing = true
@@ -56,8 +56,8 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".rc8"
-            versionNameSuffix = "-rc.7"
+            applicationIdSuffix = ".preview1"
+            versionNameSuffix = "-preview.1"
             isDebuggable = false
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.findByName("trial")
@@ -98,7 +98,7 @@ ksp { arg("room.schemaLocation", rootProject.file("schemas").absolutePath) }
 // Build-time dependency only. The phone never contacts a model server, even on first use.
 val bundlePersian by tasks.registering {
     val archive = layout.buildDirectory.file("generated/persian/fa.zip").get().asFile
-    val local = providers.environmentVariable("AVAYE_FA_ZIP").orNull
+    val local = providers.environmentVariable("PM_FA_ZIP").orNull
     val offline = gradle.startParameter.isOffline
     val expected = "977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46"
     inputs.property("sha256", expected)
@@ -109,7 +109,7 @@ val bundlePersian by tasks.registering {
         try {
             if (local != null) File(local).copyTo(tmp, overwrite = true)
             else {
-                check(!offline) { "Set AVAYE_FA_ZIP for a clean offline build" }
+                check(!offline) { "Set PM_FA_ZIP for a clean offline build" }
                 val name = "vosk-" + "model-small-fa-0.42.zip"
                 val url = URI("https://alphacephei.com/vosk/models/$name").toURL()
                 for (attempt in 1..3) try {

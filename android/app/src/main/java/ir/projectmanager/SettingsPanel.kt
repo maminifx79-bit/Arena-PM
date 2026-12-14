@@ -1,0 +1,90 @@
+package ir.projectmanager
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var about by remember { mutableStateOf(false) }
+    var language by remember { mutableStateOf(UiLanguage.code) }
+    var name by remember { mutableStateOf(prefs["name"].orEmpty()) }
+    var theme by remember { mutableStateOf(prefs["theme"] ?: "system") }
+    var zone by remember { mutableStateOf(prefs["timezone"] ?: "Asia/Tehran") }
+    var digest by remember { mutableStateOf(prefs["digest"] != "false") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var automatic by remember { mutableStateOf(prefs["automatic"] ?: "0") }
+    var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
+    var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
+    var autoFile by remember { mutableStateOf(prefs["autoFile"] != "false") }
+    var compact by remember { mutableStateOf(prefs["compact"] != "false") }
+    var continuous by remember { mutableStateOf(prefs["continuous"] != "false") }
+    var backup by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Settings", "تنظیمات"),Modifier.weight(1f),style = MaterialTheme.typography.titleLarge)
+                    TextButton(close, enabled = !busy) { Text(tr("Cancel", "انصراف")) }
+                    Button({
+                        busy = true
+                        scope.launch {
+                            runCatching { dao.configure(theme,zone,digest,name.trim())
+                                dao.storeSettings(listOf(Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
+                                    close()
+                                    if (language != UiLanguage.code) UiLanguage.apply(ctx,language)
+                                }
+                                .onFailure { busy = false; message = tr("Could not save.", "ذخیره ممکن نشد.") }
+                        }
+                    }, modifier = Modifier.testTag("saveSettings"), enabled = !busy) { Text(tr("Save", "ذخیره")) }
+                }
+                if (message.isNotBlank()) Text(message,color = MaterialTheme.colorScheme.error)
+                Text(tr("Language", "زبان"),style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((code,label) in listOf("en" to "English", "fa" to "فارسی")) {
+                        FilterChip(language == code, { language = code }, label = { Text(label) },
+                            modifier = Modifier.testTag("language-$code"), enabled = !busy)
+                    }
+                }
+                OutlinedButton({ about = true },Modifier.fillMaxWidth().testTag("about")) {
+                    Text(tr("About Project Manager", "دربارهٔ Project Manager"))
+                }
+                Field(tr("Display name", "نام نمایشی"),name) { name = it.take(50) }
+                Choice(tr("Theme", "ظاهر"),theme,mapOf("system" to tr("System", "سیستم"), "light" to tr("Light", "روشن"), "dark" to tr("Dark", "تاریک"))) { theme = it }
+                Choice(tr("Time zone", "منطقهٔ زمانی"),zone,mapOf("Asia/Tehran" to tr("Tehran", "تهران"), "Europe/Istanbul" to tr("Istanbul", "استانبول"), "Asia/Dubai" to tr("Dubai", "دبی"), "Europe/London" to tr("London", "لندن"), "UTC" to "UTC")) { zone = it }
+                Text(tr("Changing the time zone keeps local dates and times for open tasks and recalculates their reminders.", "با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود."))
+                HorizontalDivider()
+                Text(tr("Persian speech & quick add", "گفتار و ثبت سریع"),style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("File tasks automatically after dictation", "ثبت و دسته‌بندی خودکار پس از پایان گفتار"),Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Keep listening through pauses for up to 90 seconds", "ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه"),Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Shorten task titles", "خلاصه‌سازی عنوان‌ها"),Modifier.weight(1f)); Switch(compact,{ compact = it }) }
+                HorizontalDivider()
+                Text(tr("Notifications", "اعلان‌ها"),style = MaterialTheme.typography.titleMedium)
+                Choice(tr("Default reminder for timed tasks", "یادآور خودکار برای کار زمان‌دار"),automatic,mapOf("off" to tr("Off", "خاموش"),"0" to tr("At due time", "سر موعد"),"-10" to tr("10 minutes before", "۱۰ دقیقه قبل"),"-30" to tr("30 minutes before", "نیم ساعت قبل"),"-60" to tr("1 hour before", "یک ساعت قبل"),"-1440" to tr("1 day before", "یک روز قبل"))) { automatic = it }
+                Choice(tr("Snooze", "تعویق"),snooze,listOf(5,10,15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { snooze = it }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Overdue summary", "خلاصهٔ عقب‌افتاده‌ها"),Modifier.weight(1f)); Switch(digest,{ digest = it }) }
+                if (digest) Choice(tr("Starting at", "از ساعت"),digestHour,(0..23).associate { it.toString() to "$it:00".faDigits() }) { digestHour = it }
+                TextButton({ android.widget.Toast.makeText(ctx,if (ctx.postReminder()) tr("Test notification sent", "اعلان آزمایشی ارسال شد") else tr("Check notification permission and reminder channels", "اجازهٔ اعلان و کانال یادآورها را بررسی کنید"),android.widget.Toast.LENGTH_LONG).show() }) { Text(tr("Send test notification", "ارسال اعلان آزمایشی")) }
+                TextButton({ runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)) } }) { Text(tr("Notification sounds and channels", "صدا و کانال‌های اعلان گوشی")) }
+                ReminderAccess(showChannels = true)
+                HorizontalDivider()
+                OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text(tr("Backup, restore & CSV", "پشتیبان‌گیری، بازیابی و CSV")) }
+                HorizontalDivider()
+            }
+        }
+        if (about) AboutPanel { about = false }
+        if (backup) BackupPanel { backup = false }
+    }
+}

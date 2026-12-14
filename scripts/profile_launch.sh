@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=${1:-ir.avayekar}
+pkg=${1:-ir.projectmanager}
 report="$RUNNER_TEMP/startup.txt"
 : > "$report"
 for trial in 1 2 3 4 5; do
-    adb shell am start -S -W -n "$pkg/ir.avayekar.MainActivity" > "$RUNNER_TEMP/launch-trial.txt"
+    adb shell am start -S -W -n "$pkg/ir.projectmanager.MainActivity" > "$RUNNER_TEMP/launch-trial.txt"
     grep -q 'Status: ok' "$RUNNER_TEMP/launch-trial.txt"
     grep 'TotalTime:' "$RUNNER_TEMP/launch-trial.txt" >> "$report"
 done

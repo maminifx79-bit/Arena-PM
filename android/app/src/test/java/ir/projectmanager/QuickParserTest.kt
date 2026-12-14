@@ -1,0 +1,108 @@
+package ir.projectmanager
+
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class QuickParserTest {
+    private val today = LocalDate.of(2026,12,13)
+    private val projects = listOf(Vocabulary("sun",listOf("SUNFALL","سان‌فال"),listOf("کاراکتر")), Vocabulary("home",listOf("شخصی"),listOf("قبض برق")))
+    private fun parse(text: String) = QuickParser.parse(text,today,projects)
+
+    @Test fun splitsUnpunctuatedSpeech() {
+        val tasks = parse("فردا قبض برق رو پرداخت کنم و شنبه خرید خونه رو انجام بدم و دوشنبه با علی تماس بگیرم")
+        assertEquals(listOf(today.plusDays(1),today.plusDays(6),today.plusDays(1)),tasks.map { it.date })
+        assertEquals("home",tasks.first().project)
+        assertNull(tasks.last().project)
+    }
+    @Test fun projectsAndClock() {
+        val rows = parse("برای پروژه سان فال فردا ساعت نه صبح طراحی رو شروع کنم و نیم ساعت قبل یادم بنداز بعدش برای شخصی شنبه خرید کنم فوری")
+        assertEquals(2,rows.size)
+        assertEquals(listOf("sun","home"), rows.map { it.project })
+        assertEquals(LocalTime.of(9,0),rows.first().time)
+        assertEquals(-30,rows.first().reminder)
+        assertEquals("urgent",rows.last().priority)
+        assertFalse(rows.first().title.contains("پروژه"))
+    }
+    @Test fun aliasesAndContext() {
+        assertEquals("sun",parse("بررسی کاراکتر").single().project)
+        assertEquals("sun",parse("جلسه #Sunfall p1").single().project)
+        assertEquals("sun",parse("برای سانفال طراحی کنم").single().project)
+        assertNull(parse("برای پروژه نامعلوم جلسه بذارم").single().project)
+        assertNull(QuickParser.parse("بررسی کاراکتر",today,projects + Vocabulary("two",listOf("دوم"),listOf("کاراکتر"))).single().project)
+        assertNull(QuickParser.parse("کارخانه",today,listOf(Vocabulary("x",listOf("کار")))).single().project)
+    }
+    @Test fun datesAndNumbers() {
+        assertEquals(today.plusDays(9),parse("اول ماه بعد خرید").single().date)
+        assertEquals(today.plusDays(9),parse("۱ دی خرید").single().date)
+        assertEquals(today.plusDays(2),parse("پس‌فردا جلسه").single().date)
+        assertEquals(LocalTime.of(21,30),parse("تماس ساعت نه و نیم شب").single().time)
+        assertEquals(9,parse("جلسه ساعت نه").single().ambiguousHour)
+        assertEquals("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",parse("هر دو هفته سه‌شنبه گزارش بفرستم").single().repeat)
+        assertEquals(1,parse("نان و پنیر بخرم").size)
+    }
+    private val sections = listOf(Section("art","sun","طراحی"), Section("pay","home","مالی"), Section("bill","sun","مالی"))
+    private fun talk(text: String) = QuickParser.parse(text,today,projects,sections = sections)
+
+    @Test fun minuteAcrossProjectsAndSections() {
+        val rows = talk("خب برای پروژه سان فال توی سکشن طراحی، من می خوام فردا ساعت نه صبح پوستر رو آماده کنم و با سارا تماس بگیرم بعدش لوگو رو بررسی کنم پروژه شخصی بخش مالی شنبه قبض برق رو پرداخت کنم و با مدیر تماس بگیرم بعدش پروژه سان فال سکشن مالی هزینه چاپ رو بررسی کنم و فاکتور رو بفرستم")
+        assertEquals(listOf("sun","sun","sun","home","home","sun","sun"),rows.map { it.project })
+        assertEquals(listOf("art","art","art","pay","pay","bill","bill"),rows.map { it.section })
+        assertEquals("آماده‌سازی پوستر", rows.first().title)
+        assertEquals("تماس با سارا",rows[1].title)
+        assertTrue(rows[1].detail.contains("سارا"))
+        assertEquals(LocalTime.of(9,0),rows.first().time)
+        assertEquals(today.plusDays(6),rows[3].date)
+        assertTrue(rows.none { it.needsReview })
+    }
+    @Test fun contextIsScopedAndUnknownSectionsRequireReview() {
+        assertTrue(talk("سکشن مالی چک را بررسی کنم").single().needsReview)
+        assertTrue(talk("پروژه شخصی سکشن طراحی خرید کنم").single().needsReview)
+        assertNull(talk("پروژه سان فال سکشن طراحی پوستر بفرستم پروژه شخصی نان بخرم").last().section)
+        assertEquals("art",talk("#sunfall /طراحی پوستر بفرستم").single().section)
+        assertNull(talk("پروژه سان فال سکشن طراحی پوستر بفرستم، بدون سکشن حساب کنم").last().section)
+        assertTrue(talk("پروژه ناشناس تماس بگیرم").single().needsReview)
+        assertNull(talk("با سارا تماس بگیرم").single().project)
+    }
+    @Test fun longSeriesDoesNotLeakAcrossProjectChanges() {
+        val rows = talk((1..20).joinToString(" ") { if (it%2==0) "پروژه شخصی سکشن مالی قبض $it رو بررسی کنم" else "پروژه سان فال سکشن طراحی پوستر $it بفرستم" })
+        assertEquals(20,rows.size)
+        rows.forEachIndexed { i,row -> assertEquals(if (i%2==0) "art" else "pay",row.section) }
+    }
+    @Test fun destinationAfterTitleAndPauseWithinHeader() {
+        val suffix = talk("پوستر رو بذار توی پروژه سان فال سکشن طراحی").single()
+        assertEquals("art",suffix.section)
+        assertEquals("پوستر",suffix.title)
+        val pause = talk("پروژه\nسان فال\nسکشن\nطراحی\nپوستر بفرستم").single()
+        assertEquals("art",pause.section)
+        assertEquals("ارسال پوستر",pause.title)
+        assertEquals("art",talk("پروژه: سان فال، سکشن: طراحی، مرور طرح").single().section)
+    }
+    @Test fun repeatedTitlesAndDatesAcrossManyProjects() {
+        val owners = (1..10).map { Vocabulary("p$it",listOf("تیم $it")) }
+        val groups = owners.map { Section("s${it.id}",it.id,"تحویل") }
+        for (separator in listOf("، "," بعدش ","\n"," و ")) {
+            val input = owners.joinToString(separator) { "پروژه ${it.names.first()} سکشن تحویل فردا ساعت ۱۴:۳۰ گزارش بفرستم" }
+            val rows = QuickParser.parse(input,today,owners,sections = groups)
+            assertEquals(groups.map { it.id },rows.map { it.section })
+            assertTrue(rows.all { it.date == today.plusDays(1) && it.time == LocalTime.of(14,30) })
+        }
+    }
+    @Test fun newAndExistingMixed() {
+        val rows = talk("پروژه آسمان آبی فردا گزارش بفرستم و با سارا تماس بگیرم بعدش پروژه سان فال پوستر رو بررسی کنم")
+        assertEquals(listOf("آسمان آبی","آسمان آبی",null),rows.map { it.newProject })
+        assertEquals("sun",rows.last().project)
+        assertTrue(canAutoFile(rows,emptyList()))
+        assertFalse(canAutoFile(rows, listOf(Task(project_id = "sun",title = rows.last().title))))
+        assertFalse(canAutoFile(talk("پروژه سان فال ساعت نه با سارا تماس بگیرم"),emptyList()))
+        assertFalse(canAutoFile(talk("نان بخرم"),emptyList()))
+        assertEquals("باران",talk("گزارش بفرستم برای پروژه باران").single().newProject)
+        assertEquals("کویر سبز",talk("پروژه کویر سبز، خرید میز").single().newProject)
+        assertTrue(talk("پروژه کویر سبز").isEmpty())
+        val latin = talk("برای پروژه Atlas یه تسک به اسم ارسال فاکتور").single()
+        assertEquals("Atlas",latin.newProject)
+        assertEquals("ارسال فاکتور",latin.title)
+        assertTrue(canAutoFile(listOf(latin),emptyList()))
+    }
+}

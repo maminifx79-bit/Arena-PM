@@ -1,0 +1,83 @@
+package ir.projectmanager
+
+import android.Manifest
+import android.app.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.*
+import androidx.room.withTransaction
+
+fun Context.exactAllowed() = Build.VERSION.SDK_INT < 31 || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+fun Context.notificationsAllowed() = (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+    getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+fun Context.openReminder(id: String? = null): PendingIntent {
+    val intent = Intent(this,MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        data = Uri.parse("projectmanager://open/${id ?: "today"}")
+        putExtra("openTask",id)
+    }
+    return PendingIntent.getActivity(this,0,intent,PendingIntent.FLAG_IMMUTABLE)
+}
+
+private fun Context.action(row: Reminder, verb: String, minutes: Int = 0): PendingIntent {
+    val intent = Intent(this,AlarmReceiver::class.java).setAction(verb)
+        .setData(Uri.Builder().scheme("projectmanager").authority("action").appendPath(row.reminder_at_utc.toString()).appendPath(minutes.toString()).appendPath(row.id).build())
+    return PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE)
+}
+
+fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10): Boolean {
+    if (!notificationsAllowed()) return false
+    val notifications = getSystemService(NotificationManager::class.java)
+    val urgent = task?.priority == "urgent"
+    val channel = if (urgent) "urgent" else "reminders"
+    if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val content = if (task == null) tr("Project Manager test notification", "اعلان آزمایشی Project Manager") else listOf(location,task.due_time?.faDigits().orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
+    val builder = NotificationCompat.Builder(this,channel).setOnlyAlertOnce(true).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setContentTitle(task?.title ?: tr("Reminders are on", "یادآورها فعال‌اند")).setContentText(content)
+        .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(if (task == null) tr("Reminders are on", "یادآورها فعال‌اند") else content.ifBlank { tr("Task reminder", "یادآور کار") }).bigText(task?.title ?: content)).setContentIntent(openReminder(task?.id)).setAutoCancel(true)
+    if (row != null) builder.addAction(0,tr("Done", "انجام شد"),action(row,"complete"))
+        .addAction(0,tr("Snooze $snooze min", "$snooze دقیقه بعد").faDigits(),action(row,"snooze",snooze))
+    return try { notifications.notify(row?.id ?: "sample",1,builder.build()); true } catch (_: SecurityException) { false }
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (intent.data?.host == "action") {
+                    val parts = intent.data?.pathSegments ?: return@launch
+                    val at = parts.firstOrNull()?.toLongOrNull() ?: return@launch
+                    val minutes = parts.getOrNull(1)?.toIntOrNull() ?: return@launch
+                    val id = parts.getOrNull(2) ?: return@launch
+                    val db = context.db()
+                    // Re-read in the same transaction as the mutation. Old buttons must not
+                    // complete an edited, deleted, rescheduled or already snoozed task.
+                    db.withTransaction<Unit> {
+                        val dao = db.records()
+                        val row = dao.activeReminders().find { it.id == id && it.reminder_at_utc == at } ?: return@withTransaction
+                        when (intent.action) {
+                            "complete" -> dao.setCompleted(row.task_id,true)
+                            "snooze" -> if (minutes in 1..1440) dao.snooze(id,at,System.currentTimeMillis()+minutes*60000L)
+                            else -> Unit
+                        }
+                    }
+                }
+                context.refreshAlerts()
+            } finally { pending.finish() }
+        }
+    }
+}
+
+internal fun Context.createAlertChannels() {
+    val high = NotificationManager.IMPORTANCE_HIGH
+    getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
+        NotificationChannel("reminders",tr("Reminders", "یادآورها"),high), NotificationChannel("urgent",tr("Urgent tasks", "کارهای فوری"),high),
+        NotificationChannel("notes",tr("Notes", "یادداشت‌ها"),high),NotificationChannel("late",tr("Overdue tasks", "وظایف عقب‌افتاده"),NotificationManager.IMPORTANCE_DEFAULT)
+    ))
+}

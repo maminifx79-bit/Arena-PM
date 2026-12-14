@@ -1,4 +1,4 @@
-name: Android regression with offline voice batches
+name: Android regression with bilingual Project Manager
 on:
   workflow_dispatch:
   workflow_call:

@@ -19,7 +19,7 @@ def find(label, timeout=40):
         tree = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/voice.xml'))
         for node in tree.iter('node'):
             text = node.get('text', '')
-            if 'آماده نشد' in text or 'دیکته متوقف' in text:
+            if 'Could not prepare' in text or 'Dictation stopped' in text:
                 raise RuntimeError(text)
             if label in text or label == node.get('content-desc'):
                 x, y, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
@@ -28,13 +28,13 @@ def find(label, timeout=40):
 
 
 if __name__ == '__main__':
-    package = 'ir.avayekar.rc8'
+    package = 'ir.projectmanager.preview1'
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'
     adb('shell', 'pm', 'grant', package, 'android.permission.RECORD_AUDIO')
-    adb('shell', 'am', 'start', '-W', '-n', package + '/ir.avayekar.MainActivity')
-    adb('shell', 'input', 'tap', *find('ثبت با صدا'))
-    find('گوش می‌دهم')
-    adb('shell', 'input', 'tap', *find('پایان گفتار'))
-    find('گفتار فارسی')
+    adb('shell', 'am', 'start', '-W', '-n', package + '/ir.projectmanager.MainActivity')
+    adb('shell', 'input', 'tap', *find('Voice capture'))
+    find('Listening')
+    adb('shell', 'input', 'tap', *find('Finish dictation'))
+    find('Persian voice')
     print('::notice::Signed APK: first offline model load, microphone start and stop passed')

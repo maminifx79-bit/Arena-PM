@@ -84,7 +84,7 @@ def main():
                 "-alias",
                 alias,
                 "-dname",
-                "CN=Avaye Kar",
+                "CN=Project Manager",
                 "-keyalg",
                 "RSA",
                 "-keysize",

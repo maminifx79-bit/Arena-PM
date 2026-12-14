@@ -15,11 +15,12 @@ def adb(*args):
 def profile(candidate, package):
     if adb('shell', 'getprop', 'ro.kernel.qemu') != '1':
         raise RuntimeError('Disposable emulator required')
-    reference = pathlib.Path('reference/Avaye-Kar.apk')
+    reference = pathlib.Path('reference.apk')
     if hashlib.sha256(reference.read_bytes()).hexdigest() != 'a777ac9351af07a297fc6aac178b6381c74e5ebd55dfae46f2ec07cb497e6fdf':
         raise ValueError('RC1 checksum mismatch')
-    packages = ['ir.avayekar.rc1', package]
-    if package not in ('ir.avayekar.rc1', 'ir.avayekar.rc2', 'ir.avayekar.rc3', 'ir.avayekar.rc4', 'ir.avayekar.rc5', 'ir.avayekar.rc6', 'ir.avayekar.rc7', 'ir.avayekar.rc8'):
+    badging = subprocess.check_output(['aapt','dump','badging',reference], text=True)
+    packages = [badging.split("package: name='")[1].split("'")[0], package]
+    if package != 'ir.projectmanager.preview1':
         raise ValueError(package)
     paths = ['/data/local/tmp/control.apk', '/data/local/tmp/candidate.apk']
     for file, path in zip([reference, candidate], paths):

@@ -23,8 +23,8 @@ def click(node):
 if __name__ == '__main__':
     assert adb('shell', 'getprop', 'ro.kernel.qemu') == '1'
     assert adb('shell', 'settings', 'get', 'global', 'airplane_mode_on') == '1'
-    apk = 'Avaye-Kar.apk'
-    target = 'ir.avayekar.rc8'
+    apk = 'Project-Manager.apk'
+    target = 'ir.projectmanager.preview1'
     assert not adb('shell', 'pm', 'list', 'packages', target)
     adb('push', 'delivery/' + apk, '/sdcard/Download/' + apk)
     adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-t', 'vnd.android.document/directory', '-d', 'content://com.android.externalstorage.documents/document/primary%3ADownload')
@@ -39,7 +39,7 @@ if __name__ == '__main__':
         package = current[0].get('package') if current else ''
         print('::notice::', package, str(list(screen))[:350])
         if package == 'com.android.documentsui':
-            match = next((node for name,node in screen.items() if name and 'AVAYE-KAR' in name),None)
+            match = next((node for name,node in screen.items() if name and 'PROJECT-MANAGER' in name),None)
             if match is not None:
                 click(match)
         elif package == 'com.android.packageinstaller':
