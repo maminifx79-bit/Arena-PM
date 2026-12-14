@@ -1,0 +1,36 @@
+name: Inspect Monkey failure classification
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/trace-reader.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  evidence:
+    strategy:
+      matrix:
+        source: [49216377851]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: ${{ matrix.source }}
+          pattern: stress-*
+          github-token: ${{ github.token }}
+          path: reports
+      - run: |
+          python - <<'PY'
+          import pathlib
+          for f in pathlib.Path('reports').rglob('monkey.txt'):
+              lines=f.read_text(errors='replace').splitlines()
+              summary=[l for l in lines if any(v in l for v in ('ANR in ', 'CRASH:', 'Reason: ', 'NOT RESPONDING:', 'Events injected:', 'appears to have crashed', 'Short Msg:', 'Long Msg:'))]
+              perf=f.with_name('perf.txt').read_text(errors='replace').splitlines()
+              stats=' '.join(l for l in perf if l.startswith(('Total frames','Janky frames','99th percentile','Number Missed','Number High input','Number Slow UI')))
+              print('::notice::'+str(f)+' '+' '.join(summary)[:1100]+' '+stats[:450])
+              if any('NOT RESPONDING' in l for l in summary):
+                  life=[l for l in perf if 'ir.projectmanager.preview2' in l and ('wm_on_' in l or 'InputDispatcher' in l or 'am_anr' in l)]
+                  print('::notice::'+str(f)+' '+' '.join(life)[-2100:])
+                  i=next(i for i,l in enumerate(lines) if 'NOT RESPONDING' in l)
+                  print('::notice::'+str(f)+' '+' '.join(lines[max(0,i-14):i])[-1150:])
+          PY
