@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Only disposable test devices. Do not send random events to personal data.
+[[ "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
+pkg=${1:-ir.projectmanager}
+seed=${2:-2403}
+count=${3:-5000}
+[[ "$pkg" == ir.projectmanager || "$pkg" =~ ^ir\.projectmanager\.preview[0-9]+$ ]]
+[[ "$seed" =~ ^[0-9]+$ && "$count" =~ ^[1-9][0-9]*$ ]]
 logs=${RUNNER_TEMP:-/tmp}/monkey.txt
 adb logcat -c
-adb shell monkey -p ir.projectmanager -s 2403 --throttle 15 -v 5000 > "$logs" 2>&1
-grep -q 'Events injected: 5000' "$logs"
-if grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
-    echo '::error::Monkey detected a crash or ANR'
+result=0
+adb shell monkey -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
+if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
+    echo "::error::Monkey failed (status $result, seed $seed)"
+    grep -E 'ANR in |CRASH: |NOT RESPONDING: |Monkey aborted|Events injected:|Exception|// Reason:' "$logs" | tail -12 | cut -c1-300 | sed 's/^/::notice::/' || true
     exit 1
 fi
-adb shell dumpsys meminfo ir.projectmanager > "${RUNNER_TEMP:-/tmp}/memory.txt"
+adb shell dumpsys meminfo "$pkg" > "${RUNNER_TEMP:-/tmp}/memory.txt"
+echo "::notice::Monkey injected $count events into $pkg (seed $seed)"
