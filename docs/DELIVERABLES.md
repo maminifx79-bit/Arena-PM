@@ -8,6 +8,7 @@
 - `.github/workflows/ci.yml`
 - `.github/workflows/control.yml`
 - `.github/workflows/endurance.yml`
+- `.github/workflows/intent-android.yml`
 - `.github/workflows/paired-android.yml`
 - `.github/workflows/pause-comparison.yml`
 - `.github/workflows/preview.yml`
@@ -188,7 +189,9 @@
 - `docs/TEST_REPORT.md`
 - `docs/artwork/PM.svg`
 - `qa/ComparePauses.kt`
+- `qa/IntentReplay.kt`
 - `qa/PairedSpeech.kt`
+- `qa/persian-intent.tsv`
 - `scripts/android_control.sh`
 - `scripts/assemble_release.sh`
 - `scripts/check_native.py`

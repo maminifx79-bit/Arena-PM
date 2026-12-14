@@ -72,7 +72,12 @@ def voices():
 
 
 import sys
-if len(sys.argv) == 2:
+if len(sys.argv) in (2,3):
+    if len(sys.argv) == 3:
+        sentences = {}
+        for case in Path(sys.argv[2]).read_text().splitlines():
+            kind,spoken,expected = case.split('\t')
+            sentences.setdefault(kind,[]).append(spoken)
     dest = Path(sys.argv[1])
     dest.mkdir(parents=True,exist_ok=True)
     rng = np.random.default_rng(52)
