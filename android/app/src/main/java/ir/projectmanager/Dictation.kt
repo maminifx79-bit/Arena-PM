@@ -22,6 +22,7 @@ import kotlin.math.abs
 class Dictation {
     var start: () -> Unit = {}
     var finish: () -> Unit = {}
+    var alternatives by mutableStateOf<List<String>>(emptyList())
     var uncertain by mutableStateOf(false)
     var completed by mutableStateOf(false)
     var listening by mutableStateOf(false)
@@ -32,12 +33,12 @@ class Dictation {
     var level by mutableFloatStateOf(0f)
 }
 
-// Drain the microphone independently of decoding. Bound queued PCM to 5 seconds;
+// Drain the microphone independently of decoding. Bound queued PCM to 10 seconds;
 // on overload fail visibly instead of silently dropping words and filing a task.
 @SuppressLint("MissingPermission") // permission checked immediately before starting a session
 private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
                             decode: suspend (ShortArray) -> Unit) = coroutineScope {
-    val chunks = Channel<ShortArray>(50)
+    val chunks = Channel<ShortArray>(100)
     val reader = launch(Dispatchers.IO) {
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -65,11 +66,14 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 
 @Composable
 fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
+                      dictionary: String = "", projectKeys: Set<String> = emptySet(),
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
     val scope = rememberCoroutineScope()
     val stop = remember { AtomicBoolean(false) }
+    val glossary by rememberUpdatedState(remember(dictionary) { SpeechDictionary(dictionary) })
+    val names by rememberUpdatedState(projectKeys)
     val receive by rememberUpdatedState(onWords)
     val keepGoing by rememberUpdatedState(continuous)
     var background by remember { mutableStateOf(false) }
@@ -81,6 +85,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         background = false
         voice.completed = false
         voice.uncertain = false
+        voice.alternatives = emptyList()
         voice.elapsed = 0
         voice.error = ""
         voice.partial = ""
@@ -89,11 +94,17 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         scope.launch {
             var received = false
             fun deliver(segment: Transcript) {
-                val words = if (notes) segment.words else SpeechText.taskSegment(segment.words)
+                val candidate = if (!notes && segment.uncertain)
+                    SpeechContext.choose(segment.words,segment.alternatives,names) else segment.words
+                val corrected = glossary.apply(candidate)
+                val words = if (notes) corrected else SpeechText.taskSegment(corrected)
                 voice.partial = ""
                 if (words.isBlank()) return
                 received = true
-                if (segment.uncertain || (!notes && segment.confusableClock())) voice.uncertain = true
+                if (segment.uncertain || corrected != segment.words || (!notes && segment.confusableClock())) voice.uncertain = true
+                voice.alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
+                else (listOf(segment.words) + segment.alternatives).map { if (notes) it else SpeechText.taskSegment(it) }
+                    .filter { it.isNotBlank() && it != words }.distinct().take(3)
                 receive(words)
             }
             try {

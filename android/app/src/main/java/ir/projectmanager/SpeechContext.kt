@@ -1,0 +1,56 @@
+package ir.projectmanager
+
+/** User-provided phrase pairs. Literal, longest-first, whole words, one pass.
+ * Never run on typed text, stored tasks or a previously dictated paragraph. */
+internal class SpeechDictionary(source: String) {
+    private val entries = linkedMapOf<String,String>()
+    val valid: Boolean
+    private val pattern: Regex?
+    init {
+        var ok = source.length <= 4000
+        for (line in source.lineSequence().filter(String::isNotBlank)) {
+            val parts = line.split('=').map(String::trim)
+            if (parts.size != 2 || parts.any { it.length !in 1..80 || it.none(Char::isLetterOrDigit) } ||
+                entries.size >= 80 || entries.put(parts[0],parts[1]) != null) {
+                ok = false
+                break
+            }
+        }
+        valid = ok
+        pattern = if (!valid || entries.isEmpty()) null else {
+            val keys = entries.keys.sortedByDescending(String::length).joinToString("|") { Regex.escape(it) }
+            Regex("(?<![\\p{L}\\p{N}‌])(?:$keys)(?![\\p{L}\\p{N}‌])")
+        }
+    }
+    fun apply(words: String) = pattern?.replace(words) { entries.getValue(it.value) } ?: words
+}
+
+/** An acoustic alternative may fix a destination only if everything outside
+ * that explicit name is identical. Never guess between two known projects. */
+internal object SpeechContext {
+    private val project = Regex("(?:^| )پروژه(?: ی)? ")
+    fun choose(primary: String, alternatives: List<String>, names: Set<String>): String {
+        if (names.isEmpty() || alternatives.isEmpty() || "پروژه" !in primary) return primary
+        val text = Persian.normalize(primary)
+        val where = project.findAll(text).take(2).toList().singleOrNull() ?: return primary
+        val before = text.take(where.range.last+1)
+        val after = text.drop(before.length).split(' ')
+        fun known(words: List<String>) = (minOf(10,words.size) downTo 1).firstOrNull {
+            words.take(it).joinToString("") in names
+        }
+        if (known(after) != null || Communication(primary).let { it.protect(primary); it.hasContent }) return primary
+        val matches = alternatives.filter { option ->
+            val candidate = Persian.normalize(option)
+            if (!candidate.startsWith(before)) return@filter false
+            val tail = candidate.drop(before.length).split(' ')
+            val size = known(tail) ?: return@filter false
+            val count = after.size - (tail.size-size)
+            count in 1..10 && after.drop(count) == tail.drop(size) &&
+                after.take(count).none { word -> word.any(Char::isDigit) || word in protected } &&
+                tail.take(size).none { word -> word.any(Char::isDigit) || word in protected }
+        }.distinctBy(Persian::key)
+        return matches.singleOrNull() ?: primary
+    }
+    private val protected = setOf("امروز","فردا","ساعت","پسفردا","امشب","صبح","ظهر","شب","عصر","هر","پروژه","حذف","نه","فوری","مهم") +
+        "صفر یک دو سه چهار پنج شش هفت هشت ده یازده دوازده شنبه یکشنبه دوشنبه چهارشنبه پنجشنبه جمعه".split(' ')
+}

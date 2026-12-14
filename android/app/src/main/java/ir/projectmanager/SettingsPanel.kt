@@ -27,6 +27,8 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
     var autoFile by remember { mutableStateOf(prefs["autoFile"] != "false") }
+    var glossary by remember { mutableStateOf(prefs["speech.dictionary"].orEmpty()) }
+    val validGlossary = remember(glossary) { SpeechDictionary(glossary).valid }
     var compact by remember { mutableStateOf(prefs["compact"] != "false") }
     var continuous by remember { mutableStateOf(prefs["continuous"] != "false") }
     var backup by remember { mutableStateOf(false) }
@@ -42,13 +44,13 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
+                                dao.storeSettings(listOf(Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()))) }.onSuccess {
                                     close()
                                     if (language != UiLanguage.code) UiLanguage.apply(ctx,language)
                                 }
                                 .onFailure { busy = false; message = tr("Could not save.", "ذخیره ممکن نشد.") }
                         }
-                    }, modifier = Modifier.testTag("saveSettings"), enabled = !busy) { Text(tr("Save", "ذخیره")) }
+                    }, modifier = Modifier.testTag("saveSettings"), enabled = !busy && validGlossary) { Text(tr("Save", "ذخیره")) }
                 }
                 if (message.isNotBlank()) Text(message,color = MaterialTheme.colorScheme.error)
                 Text(tr("Language", "زبان"),style = MaterialTheme.typography.titleMedium)
@@ -71,6 +73,14 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Keep listening through pauses for up to 90 seconds", "ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه"),Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Shorten task titles", "خلاصه‌سازی عنوان‌ها"),Modifier.weight(1f)); Switch(compact,{ compact = it }) }
                 HorizontalDivider()
+                OutlinedTextField(glossary,{ if (it.length <= 4000) glossary = it },
+                    Modifier.fillMaxWidth().testTag("speechDictionary"),minLines = 2,maxLines = 5,
+                    isError = !validGlossary, label = { Text(tr("Personal speech dictionary", "واژه‌نامهٔ شخصی گفتار")) },
+                    placeholder = { Text("آوا ی کار = آوای کار") },
+                    supportingText = { Text(if (validGlossary)
+                        tr("Tasks and notes • One per line: heard = intended. Up to 80 phrases. Corrected tasks require review.",
+                            "کار و یادداشت • هر خط: آنچه شنیده شد = عبارت درست. تا ۸۰ مورد. کار اصلاح‌شده نیاز به بازبینی دارد.")
+                        else tr("Use unique pairs, up to 80 characters per side.", "هر دو طرف را بنویسید؛ بدون تکرار، حداکثر ۸۰ نویسه در هر طرف.")) })
                 Text(tr("Notifications", "اعلان‌ها"),style = MaterialTheme.typography.titleMedium)
                 Choice(tr("Default reminder for timed tasks", "یادآور خودکار برای کار زمان‌دار"),automatic,mapOf("off" to tr("Off", "خاموش"),"0" to tr("At due time", "سر موعد"),"-10" to tr("10 minutes before", "۱۰ دقیقه قبل"),"-30" to tr("30 minutes before", "نیم ساعت قبل"),"-60" to tr("1 hour before", "یک ساعت قبل"),"-1440" to tr("1 day before", "یک روز قبل"))) { automatic = it }
                 Choice(tr("Snooze", "تعویق"),snooze,listOf(5,10,15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { snooze = it }

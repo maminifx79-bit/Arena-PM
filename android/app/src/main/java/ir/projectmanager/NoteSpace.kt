@@ -181,9 +181,17 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         busy = true
         scope.launch { persist(true,remove) }
     }
-    val speech = rememberDictation(true,notes = true,maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
-        val text = NoteText.append(row.body,words,prefs["note.clean"] != "false",prefs["note.commands"] != "false",prefs["note.paragraph"] == "true")
+    var sessionStart by remember { mutableIntStateOf(row.body.length) }
+    var beforeSpeech by remember { mutableStateOf<String?>(null) }
+    fun rendered(base: String, words: String): String {
+        val commands = prefs["note.commands"] != "false"
+        val (prefix,phrase) = if (commands) NoteText.bridge(base,words,sessionStart) else base to words
+        return NoteText.append(prefix,phrase,prefs["note.clean"] != "false",commands,prefs["note.paragraph"] == "true")
+    }
+    val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
+        val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
+            beforeSpeech = row.body
             body = TextFieldValue(text,TextRange(text.length)); row = row.copy(body = text)
             scope.launch { persist() }
         } else if (!busy) {
@@ -192,7 +200,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             scope.launch {
                 lock.lock()
                 try {
-                    val next = dao.continueDraft(last,row,text.substring(row.body.length).trimStart())
+                    val next = dao.continueDraft(last,row,rendered("",words))
                     android.widget.Toast.makeText(ctx,tr("Dictation continued in a new note", "ادامهٔ دیکته در یادداشت تازه ذخیره شد"),android.widget.Toast.LENGTH_LONG).show()
                     close(next.id)
                 } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
@@ -254,13 +262,24 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                         Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
                     })
-                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
+                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) beforeSpeech = null; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
                     Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
                     cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
                         if (body.text.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)
                         field()
                     } })
+                if (!busy && !speech.listening && !conflict) beforeSpeech?.let { base ->
+                    Alternatives(speech.alternatives) { phrase ->
+                        val text = rendered(base,phrase)
+                        if (text.length <= NoteText.LIMIT) {
+                            beforeSpeech = null
+                            body = TextFieldValue(text,TextRange(text.length))
+                            row = row.copy(body=text)
+                            scope.launch { persist() }
+                        }
+                    }
+                }
                 if (speech.preparing) Text(tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),color = colors.primary)
                 if (speech.partial.isNotBlank()) Text(speech.partial.takeLast(180),color = colors.primary,maxLines = 4)
                 if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
@@ -268,7 +287,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else speech.start() },enabled = !busy) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; beforeSpeech = null; speech.start() } },enabled = !busy) {
                         Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
                         Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (body.text.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
                     }

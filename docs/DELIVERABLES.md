@@ -82,6 +82,7 @@
 - `android/app/src/main/java/ir/projectmanager/SectionUi.kt`
 - `android/app/src/main/java/ir/projectmanager/Sections.kt`
 - `android/app/src/main/java/ir/projectmanager/SettingsPanel.kt`
+- `android/app/src/main/java/ir/projectmanager/SpeechContext.kt`
 - `android/app/src/main/java/ir/projectmanager/SpeechText.kt`
 - `android/app/src/main/java/ir/projectmanager/SpokenAlert.kt`
 - `android/app/src/main/java/ir/projectmanager/SpokenClock.kt`
@@ -106,6 +107,7 @@
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ReadinessStressTest.kt`
 - `android/app/src/test/java/ir/projectmanager/RecurrenceTest.kt`
+- `android/app/src/test/java/ir/projectmanager/SpeechContextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpeechTextTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenBatchTest.kt`
 - `android/app/src/test/java/ir/projectmanager/SpokenClockTest.kt`

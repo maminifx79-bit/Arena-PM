@@ -210,7 +210,7 @@ object QuickParser {
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val transcript = (if (voice) SpeechText.taskBatch(input) else input).replace(dashed,"$1/$2/$3")
+        val transcript = (if (voice) SpeechText.taskBatch(input,discourse.destinationKeys) else input).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")

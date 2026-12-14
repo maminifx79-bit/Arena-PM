@@ -13,7 +13,7 @@ object SpeechText {
     fun clean(raw: String, task: Boolean): String {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
         if (task) text = text.replace(fragments) { m ->
-            if (m.groupValues[1] in setOf("با","به","از","تا","در","رو","که","تو","من","یک","هر","نه","بر","این","اون","برای","هم","یا")) m.value else ""
+            if (m.groupValues[1] in setOf("با","به","از","تا","در","رو","که","تو","من","یک","هر","نه","بر","این","اون","برای","هم","یا","کار","نام","روز","شب","راه","پول","ثبت","عدد","قرار","ماه","آب","سال","حق","وقت","هفت","ده","پنج","سه","دو")) m.value else ""
         }.replace(repeat) { m ->
             if (m.groupValues[1] == "نه" && text.substring(0,m.range.first).trimEnd().endsWith("ساعت")) m.value else m.groupValues[1]
         }
@@ -31,8 +31,37 @@ object SpeechText {
     private val speechIntro = Regex("^(?:خب |لطفا )?(?:من )?(?:می[ ‌]?خوام |می[ ‌]?خواهم )?(?=(?:برای |توی |در )?پروژه )")
     private val listIntro = Regex("(?<!\\S)(?:و )?(?:(?:یه|یک) کار دیگه(?: هم)?|(?:دو|سه|چهار|پنج|چند|[۲-۹2-9]) تا کار) دارم(?=\\s|$)")
     private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
-    fun taskBatch(input: String): String {
-        val text = input.lineSequence().filterNot(::ghostTask).joinToString("\n") { it.trim().replace(speechIntro,"") }
+    // End-of-speech boundaries are not list separators. Only stitch where
+    // either side supplies an unfinished grammatical unit, not two commands.
+    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|با|به|از|راجع به|در مورد|تماس|زنگ|رو|را|و|که|باید|لطفا|می خوام|قرار شد)$")
+    private val continuation = Regex("^(?:بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|نه ببخشید|نه منظورم)(?: |$)")
+    private val separate = Regex("^(?:(?:برای|توی|در|از) )?(?:پروژه|سکشن|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
+    private val completed = Regex("(?:کنم|بدم|بزنم|بگیرم|بخرم|بفرستم|برم|دارم|بنویسم|بپردازم|بنداز)$")
+    private val pauseDate = Regex("(?:^| )$date$")
+    private val taskHead = Regex("^(?:پروژه(?: ی)? |توی پروژه |برای پروژه |در پروژه )")
+    private fun stitched(lines: List<String>, names: Set<String>): String = buildString {
+        var prior = ""
+        for (line in lines) {
+            if (line.isBlank()) continue
+            if (isNotEmpty()) {
+                val start = Persian.normalize(line.take(140))
+                val end = Persian.normalize(prior.takeLast(140))
+                val splitName = if (names.isEmpty() || !taskHead.containsMatchIn(end)) false else {
+                    val name = end.replace(taskHead,"")
+                    val words = start.split(' ').take(9)
+                    words.indices.any { Persian.key(name+" "+words.take(it+1).joinToString(" ")) in names }
+                }
+                val join = !separate.containsMatchIn(start) && (splitName || dangling.containsMatchIn(end) ||
+                    !completed.containsMatchIn(end) && (continuation.containsMatchIn(start) || pauseDate.containsMatchIn(end)))
+                append(if (join) ' ' else '\n')
+            }
+            append(line)
+            prior = line
+        }
+    }
+    fun taskBatch(input: String, names: Set<String> = emptySet()): String {
+        val lines = input.lineSequence().filterNot(::ghostTask).map { it.trim().replace(speechIntro,"") }.toList()
+        val text = stitched(lines,names)
             .replace(listIntro,"؛ ")
         // Bare ordinals are list markers only with evidence of an ordered list.
         return if (ordinal.findAll(text).take(2).map { it.groupValues[1] }.toList() == listOf("اول","دوم"))
@@ -89,16 +118,41 @@ object SpeechText {
 
 object NoteText {
     const val LIMIT = 250000
-    private val commands = linkedMapOf("پاراگراف جدید" to "\n\n","خط جدید" to "\n","برو خط بعد" to "\n",
-        "علامت سوال" to "؟","علامت سؤال" to "؟","علامت تعجب" to "!","ویرگول" to "،","نقطه سر خط" to ".\n","پایان جمله" to ".")
-    private val pattern = Regex("(?<!\\S)(?:${commands.keys.joinToString("|")})(?!\\S)")
+    private val commands = linkedMapOf(
+        "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "نقطه برو خط بعد" to ".\n",
+        "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n",
+        "خط جدید" to "\n", "برو خط بعد" to "\n", "برو سطر بعد" to "\n", "سطر جدید" to "\n",
+        "علامت سوال" to "؟", "علامت سؤال" to "؟", "علامت تعجب" to "!",
+        "نقطه ویرگول" to "؛", "ویرگول" to "،", "کاما" to "،", "دو نقطه" to ":",
+        "سه نقطه" to "…", "پایان جمله" to ".", "گیومه باز" to "«", "گیومه بسته" to "»",
+        "پرانتز باز" to "(", "پرانتز بسته" to ")", "مورد بعدی" to "\n• ")
+    private val pattern = Regex("(?<!\\S)(?:${commands.keys.sortedByDescending(String::length).joinToString("|")})(?!\\S)")
+    private const val closing = "،؟!.؛:…»)\n"
+    // Join commands split at a recognition endpoint, but never change typed prose
+    // or a previous session. Return the prefix to replace and the full raw phrase.
+    fun bridge(previous: String, raw: String, dictatedFrom: Int): Pair<String,String> {
+        if (dictatedFrom !in 0 until previous.length) return previous to raw
+        for (command in commands.keys) for (cut in command.indices.reversed()) {
+            if (command[cut] != ' ') continue
+            val head = command.take(cut)
+            val tail = command.drop(cut+1)
+            val pos = previous.length-head.length
+            if (pos >= dictatedFrom && (pos == 0 || previous[pos-1].isWhitespace()) && previous.endsWith(head) &&
+                (raw == tail || raw.startsWith("$tail "))) {
+                val keep = if (pos > dictatedFrom && previous[pos-1] == ' ') pos-1 else pos
+                return previous.take(keep) to "$head $raw"
+            }
+        }
+        return previous to raw
+    }
     fun append(previous: String,raw: String,clean: Boolean,dictate: Boolean,paragraph: Boolean): String {
         val text = if (clean) SpeechText.clean(raw,false) else raw.trim()
         if (text.isBlank()) return previous
         val chunk = if (dictate) text.replace(pattern) { commands.getValue(it.value) }
-            .replace(Regex(" +([،؟!.])"),"$1").replace(Regex(" *\\n *"),"\n") else text
+            .replace(Regex(" +([،؟!.؛:…»)])"),"$1").replace(Regex("([«(]) +"),"$1")
+            .replace(Regex(" *\\n *"),"\n").replace(Regex("• +"),"• ") else text
         val join = when {
-            previous.isEmpty() || previous.last().isWhitespace() || chunk.first() in "،؟!.\n" -> ""
+            previous.isEmpty() || previous.last().isWhitespace() || chunk.first() in closing || previous.last() in "«(" -> ""
             paragraph -> "\n\n"
             else -> " "
         }

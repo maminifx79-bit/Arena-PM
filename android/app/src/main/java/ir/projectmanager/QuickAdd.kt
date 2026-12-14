@@ -176,7 +176,10 @@ private class CapturePreview(
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
              dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
-                 rememberDictation(continuous,onWords = receive)
+                 val names = remember(projects,aliases) {
+                     (projects.map { it.name } + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
+                 }
+                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),projectKeys=names,onWords=receive)
              }, saved: (Receipt) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
@@ -192,7 +195,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     var manualEdit by rememberSaveable { mutableStateOf(false) }
+    var beforeSpeech by remember { mutableStateOf<String?>(null) }
     val speech = dictation(prefs["continuous"] != "false") {
+        beforeSpeech = input
         input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
         fromVoice = true
     }
@@ -341,7 +346,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { input = it; manualEdit = it.isNotBlank(); failure = "" } },
+            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { beforeSpeech = null; input = it; manualEdit = it.isNotBlank(); failure = "" } },
                 Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
                 readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
@@ -365,6 +370,14 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
+            if (!speech.listening && !busy && beforeSpeech != null && changes.isEmpty()) {
+                Alternatives(speech.alternatives) { choice ->
+                    input = listOf(beforeSpeech.orEmpty(),choice).filter(String::isNotBlank).joinToString("\n")
+                    beforeSpeech = null
+                    reviewRequired = true
+                    speech.completed = false
+                }
+            }
             if (command != null && !speech.listening) {
                 val targets = preview?.targets.orEmpty()
                 val date = command.date?.let { SolarDate.from(it).display() }
@@ -486,7 +499,15 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 FilledTonalIconButton(onClick = { if (speech.listening) speech.finish() else speech.start() },enabled = !busy,modifier = Modifier.size(52.dp)) {
                     Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,if (speech.listening) tr("Finish dictation", "پایان گفتار") else tr("Persian voice", "گفتار فارسی"))
                 }
-                if (command != null && !speech.listening) TextButton(close,enabled = !busy) { Text(tr("Close", "بستن")) }
+                if (!speech.listening && !busy && beforeSpeech != null && changes.isEmpty()) {
+                Alternatives(speech.alternatives) { choice ->
+                    input = listOf(beforeSpeech.orEmpty(),choice).filter(String::isNotBlank).joinToString("\n")
+                    beforeSpeech = null
+                    reviewRequired = true
+                    speech.completed = false
+                }
+            }
+            if (command != null && !speech.listening) TextButton(close,enabled = !busy) { Text(tr("Close", "بستن")) }
                 else Button(onClick = {
                     if (busy) return@Button
                     if (speech.listening) { speech.finish(); return@Button }
@@ -544,4 +565,14 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
         }
     },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,repeat = row.repeatFor(day),ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text(tr("Confirm", "تأیید")) } },
     dismissButton = { TextButton(close) { Text(tr("Cancel", "لغو")) } })
+}
+
+@Composable
+internal fun Alternatives(phrases: List<String>, choose: (String) -> Unit) {
+    if (phrases.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Text(tr("Last phrase:","عبارت آخر:"),style=MaterialTheme.typography.labelMedium)
+        for (phrase in phrases) AssistChip(onClick={ choose(phrase) },label={ Text(phrase) })
+    }
 }

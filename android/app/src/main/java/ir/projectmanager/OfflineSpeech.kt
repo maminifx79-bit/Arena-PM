@@ -60,7 +60,9 @@ internal object PersianModel {
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
-                    block(PersianDecoder(recognizer))
+                    // Allow a mid-sentence hesitation before committing the phrase.
+                    recognizer.setEndpointerDelays(10f,0.85f,15f)
+                    block(PersianDecoder(recognizer,model))
                 }
             } finally {
                 idle = cleanup.launch {
@@ -76,7 +78,7 @@ internal object PersianModel {
     }
 }
 
-internal data class Transcript(val words: String, val uncertain: Boolean) {
+internal data class Transcript(val words: String, val uncertain: Boolean, val alternatives: List<String> = emptyList()) {
     // Even high-posterior synthetic «ده» can sound like «نه». Require manual review.
     fun confusableClock() = Regex("(?:^| )(?:ساعت )?(?:نه|ده)(?: |$)").containsMatchIn(words)
 
@@ -94,9 +96,44 @@ internal data class Transcript(val words: String, val uncertain: Boolean) {
     }
 }
 
-internal class PersianDecoder(private val engine: Recognizer) {
-    fun feed(samples: ShortArray): Transcript? = if (engine.acceptWaveForm(samples,samples.size))
-        Transcript.parse(engine.result) else null
+/** A second search only for uncertain, short utterances. Replay the same PCM
+ * in memory against the shared model. Lattice likelihoods are not posteriors:
+ * retain the primary word confidence, never auto-file a speculative repair. */
+internal class PersianDecoder(private val engine: Recognizer,private val model: Model) {
+    private val buffer = ShortArray(16000*15)
+    private var length = 0
+    private var overflow = false
+    fun feed(samples: ShortArray): Transcript? {
+        if (samples.size > buffer.size-length) overflow = true
+        if (!overflow) {
+            samples.copyInto(buffer,length)
+            length += samples.size
+        }
+        return if (engine.acceptWaveForm(samples,samples.size)) resolve(engine.result) else null
+    }
     fun partial(): String = JSONObject(engine.partialResult).optString("partial")
-    fun finish(): Transcript = Transcript.parse(engine.finalResult)
+    fun finish(): Transcript = resolve(engine.finalResult)
+
+    private fun resolve(json: String): Transcript {
+        val primary = Transcript.parse(json)
+        try {
+            if (overflow || length < 3200 || primary.words.isEmpty() ||
+                (!primary.uncertain && !primary.confusableClock() && "پروژه" !in primary.words)) return primary
+            val other = Recognizer(model,16000f).use { second ->
+                second.setMaxAlternatives(5)
+                second.acceptWaveForm(buffer,length)
+                val list = JSONObject(second.finalResult).optJSONArray("alternatives") ?: return primary
+                (0 until list.length()).map { i ->
+                    list.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')
+                }.filter { it.isNotBlank() && Persian.key(it) != Persian.key(primary.words) }.distinctBy(Persian::key)
+            }
+            return primary.copy(alternatives=other)
+        } catch (_: RuntimeException) {
+            return primary.copy(uncertain=true)
+        } finally {
+            buffer.fill(0,0,length)
+            length = 0
+            overflow = false
+        }
+    }
 }
