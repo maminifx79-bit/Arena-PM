@@ -10,7 +10,7 @@ jobs:
   evidence:
     strategy:
       matrix:
-        source: [49216377851]
+        source: [49216499232]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
@@ -33,4 +33,31 @@ jobs:
                   print('::notice::'+str(f)+' '+' '.join(life)[-2100:])
                   i=next(i for i,l in enumerate(lines) if 'NOT RESPONDING' in l)
                   print('::notice::'+str(f)+' '+' '.join(lines[max(0,i-14):i])[-1150:])
+          PY
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49216603962
+          pattern: emulator-reports-*
+          github-token: ${{ github.token }}
+          path: ui
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49216499232
+          name: preview-r8-mapping
+          github-token: ${{ github.token }}
+          path: r8
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for f in Path('ui').rglob('TEST-*.xml'):
+              for tc in ET.parse(f).iter('testcase'):
+                  for failure in tc.iter('failure'):
+                      lines=failure.text.splitlines()
+                      print('::notice::'+tc.get('classname')+'.'+tc.get('name')+' '+' '.join(lines[:2]+[l for l in lines if 'projectmanager' in l]+lines[-35:])[:3500])
+          names='a2.u3 d0.n T.k0 m.b m.a h2.a A2.H F0.a0 F0.Z'.split()
+          print('::notice::'+'; '.join(l for l in Path('r8/mapping.txt').read_text().splitlines() if not l.startswith((' ','#')) and l.split()[-1].rstrip(':') in names))
           PY

@@ -54,16 +54,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
     }
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R) {
-            // Android 11: keep relative motion out of the vsync batch when a
-            // window regains focus. Do not intercept events or change touch dispatch.
-            val source = android.view.InputDevice.SOURCE_CLASS_TRACKBALL
-            currentFocus?.requestUnbufferedDispatch(source)
-            window.decorView.requestUnbufferedDispatch(source)
-        }
-    }
     override fun onResume() {
         super.onResume()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { applicationContext.refreshAlerts() }
