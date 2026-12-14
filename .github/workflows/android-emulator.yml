@@ -1,4 +1,4 @@
-name: Android regression with extracted offline libraries
+name: Android regression with offline voice batches
 on:
   workflow_dispatch:
   workflow_call:
