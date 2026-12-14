@@ -27,6 +27,7 @@ class DraftTest {
         rule.waitUntil(8000) { rule.onAllNodesWithTag("resumeDraft").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("resumeDraft").performClick()
         rule.onNodeWithTag("quickInput").assertTextContains(text)
+        rule.awaitCapturePreview()
         rule.onNodeWithTag("confirmQuick").performClick()
         rule.waitUntil(8000) { runBlocking { dao.draftText().first() == null } }
     }

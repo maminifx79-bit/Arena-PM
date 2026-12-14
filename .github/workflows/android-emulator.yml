@@ -1,4 +1,4 @@
-name: Verify calendar, backup and note fixes under load
+name: Verify capture freshness, offline speech and data integrity under load
 on:
   workflow_dispatch:
   workflow_call:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 34]
+        api: [28, 30, 34]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:

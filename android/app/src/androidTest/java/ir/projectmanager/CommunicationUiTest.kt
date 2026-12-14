@@ -21,6 +21,7 @@ class CommunicationUiTest {
         val input = "با بهزاد تماس بگیرم و در مورد پروژه کوهستان و قیمت قرارداد صحبت کنم"
         rule.onNodeWithTag("newTask").performClick()
         rule.onNodeWithTag("quickInput").performTextInput(input)
+        rule.awaitCapturePreview()
         rule.onNodeWithTag("confirmQuick").assertTextContains("Add task").performClick()
         rule.waitUntil(8000) { runBlocking { dao.tasksIncludingTrash().first().any { it.title == input } } }
         assertEquals(before+1,runBlocking { dao.tasksIncludingTrash().first().size })
@@ -30,6 +31,7 @@ class CommunicationUiTest {
     @Test fun manualJoinCanBeUndoneBeforeConfirming() {
         rule.onNodeWithTag("newTask").performClick()
         rule.onNodeWithTag("quickInput").performTextInput("با الهام تماس بگیرم و گزارش بنویسم")
+        rule.awaitCapturePreview()
         rule.onNodeWithTag("joinSuggestions").performClick()
         rule.onNodeWithTag("confirmQuick").assertTextContains("Add task")
         rule.onNodeWithTag("undoJoin").performClick()

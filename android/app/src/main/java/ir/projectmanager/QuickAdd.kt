@@ -33,6 +33,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 
 /** Match Room's instant-based offset, including midnight and daylight-saving transitions. */
@@ -153,6 +155,13 @@ internal suspend fun Store.undoCapture(receipt: Receipt) = withTransaction {
     }
 }
 
+private class CapturePreview(
+    val command: LocalCommand? = null,
+    val targets: List<Task> = emptyList(),
+    val suggestions: List<Suggestion> = emptyList(),
+    val automatic: Boolean = false
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
@@ -162,7 +171,13 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
              }, saved: (Receipt) -> Unit) {
     val db = LocalContext.current.db()
     val scope = rememberCoroutineScope()
-    val vocabulary = remember(projects,aliases,tasks) { ProjectVocabulary.build(projects,aliases,tasks) }
+    val vocabulary = remember(projects,aliases,tasks) {
+        lazy { ProjectVocabulary.build(projects,aliases,tasks) }
+    }
+    val openKeys = remember(tasks) {
+        lazy { tasks.filterNot { it.is_completed || it.deleted_at != null }
+            .mapTo(hashSetOf()) { Triple(it.project_id,it.due_date,Persian.key(it.title)) } }
+    }
     val colors = MaterialTheme.colorScheme
     val batch = rememberSaveable { newId() }
     var input by rememberSaveable { mutableStateOf("") }
@@ -178,15 +193,31 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val typed = listOf(input,speech.partial).filter { it.isNotBlank() }.joinToString("\n")
     val focus = remember { FocusRequester() }
     var started by rememberSaveable { mutableStateOf(false) }
-    val command = remember(typed,today) { LocalCommand.parse(typed,today) }
     val voiceInput = (fromVoice || speech.listening) && !manualEdit
-    val parsed = remember(typed,vocabulary,defaultDay,current,sections,prefs,initial,today,voiceInput) {
-        if (command != null) return@remember emptyList<Suggestion>()
-        QuickParser.parse(typed,today,vocabulary,current,defaultDay,sections,initial,prefs["compact"] != "false",voice = voiceInput).map { row ->
-            val auto = (prefs["automatic"] ?: "0").toIntOrNull()
-            if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
+    val compact = prefs["compact"] != "false"
+    val auto = (prefs["automatic"] ?: "0").toIntOrNull()
+    // Each request owns its result slot. A cancelled worker can never populate
+    // a newer slot, even when the user changes A -> B -> A while it runs.
+    val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,auto,initial,today,voiceInput) {
+        mutableStateOf(if (typed.isBlank()) CapturePreview() else null)
+    }
+    LaunchedEffect(slot) {
+        if (typed.isBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(75)
+        slot.value = withContext(Dispatchers.Default) {
+            val action = LocalCommand.parse(typed,today)
+            if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
+            val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput).map { row ->
+                if (row.date != null && row.time != null && row.reminder == null) row.copy(reminder = auto) else row
+            }
+            openKeys.value // Warm the duplicate index off the UI thread before showing cards.
+            CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
         }
     }
+    val preview = slot.value
+    val command = preview?.command
+    val parsed = preview?.suggestions.orEmpty()
+    val sourceText = input
     var changes by remember(typed) { mutableStateOf<Map<Int,Suggestion?>>(emptyMap()) }
     var beforeJoin by remember(typed) { mutableStateOf<Map<Int,Suggestion?>?>(null) }
     val rows = parsed.mapIndexedNotNull { i,row -> (if (changes.containsKey(i)) changes[i] else row)?.let { i to it } }
@@ -215,7 +246,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         }
     }
     fun submit(automatic: Boolean = false) {
-        if (busy || !ready) return
+        if (busy || !ready || input != sourceText || speech.listening) return
         val entries = rows.map { it.second }
         busy = true
         scope.launch {
@@ -229,10 +260,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         if (input.isBlank()) reviewRequired = false
         else if (speech.uncertain) reviewRequired = true
     }
-    LaunchedEffect(speech.completed) {
-        if (speech.completed && !speech.listening) {
+    LaunchedEffect(speech.completed,speech.listening,preview) {
+        if (speech.completed && !speech.listening && preview != null) {
             speech.completed = false
-            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && canAutoFile(parsed,tasks)) submit(automatic = true)
+            if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && preview.automatic) submit(automatic = true)
         }
     }
     ModalBottomSheet(onDismissRequest = { dismissCapture() },sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -273,7 +304,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (command != null && !speech.listening) {
-                val targets = command.matches(tasks)
+                val targets = preview?.targets.orEmpty()
                 val date = command.date?.let { SolarDate.from(it).display() }
                 val label = when (command.intent) {
                     "query_tasks" -> tr("Tasks for $date", "کارهای $date")
@@ -290,7 +321,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 task.due_date?.let { SolarDate.from(LocalDate.parse(it)).display() },task.due_time?.faDigits()).joinToString(" · "))
                         },trailingContent = {
                             if (command.intent != "query_tasks") TextButton({
-                                if (!busy) {
+                                if (!busy && input == sourceText && !speech.listening) {
                                     busy = true
                                     scope.launch {
                                         runCatching { db.withTransaction { db.confirmCommand(command,task); dao.forgetDraft() } }.onSuccess { close() }
@@ -304,7 +335,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            if (command == null && rows.isEmpty() && !speech.listening) {
+            if (preview == null && !speech.listening) {
+                Text(tr("Checking text…", "در حال بررسی متن…"),Modifier.testTag("checkingText"))
+            } else if (command == null && rows.isEmpty() && !speech.listening) {
                 Text(if (initial != null) tr("Section: ${sections.find { it.id == initial }?.name.orEmpty()}", "سکشن: ${sections.find { it.id == initial }?.name.orEmpty()}") else tr("Persian voice example: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم", "مثلاً: پروژه کاری فردا گزارش بفرستم و با علی تماس بگیرم"),color = colors.onSurfaceVariant,style = MaterialTheme.typography.bodyMedium)
                 if (current != null) Text("# " + projects.find { it.id == current }?.displayName.orEmpty(),color = colors.primary)
             }
@@ -344,7 +377,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                         OutlinedButton({ changes = changes + (i to row.copy(time = t,ambiguousHour = null)) }) { Text(t.toString().faDigits()) }
                                     }
                                 }
-                                if (tasks.any { !it.is_completed && it.project_id == row.project && it.due_date == row.date?.toString() && Persian.key(it.title) == Persian.key(row.title) }) {
+                                if (Triple(row.project,row.date?.toString(),Persian.key(row.title)) in openKeys.value) {
                                     Text(tr("A similar task exists. Saving will create another copy.", "کار مشابهی دارید؛ ثبت، نسخهٔ دیگری می‌سازد."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 }
                             }

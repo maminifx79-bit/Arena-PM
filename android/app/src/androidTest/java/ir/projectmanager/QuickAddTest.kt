@@ -12,6 +12,10 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
+internal fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitCapturePreview() {
+    waitUntil(8000) { onAllNodesWithTag("checkingText").fetchSemanticsNodes().isEmpty() }
+}
+
 class QuickAddTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
@@ -37,8 +41,10 @@ class QuickAddTest {
         rule.onNodeWithTag("newTask").performClick()
         val input = rule.onNodeWithTag("quickInput")
         input.performTextInput("فردا ساعت ۲۵:۶۰ گزارش جلسه بنویسم")
+        rule.awaitCapturePreview()
         rule.onNodeWithTag("confirmQuick").assertIsNotEnabled()
         input.performTextReplacement("فردا ساعت ۰۰:۱۰ گزارش جلسه بنویسم و نیم ساعت قبل بهم یادآوری کن")
+        rule.awaitCapturePreview()
         rule.onNodeWithText("Reminder previous day, 23:40",substring=true,useUnmergedTree=true).assertExists()
         rule.onNodeWithTag("confirmQuick").assertIsEnabled().performClick()
         rule.waitUntil(8000) { runBlocking { dao.tasksIncludingTrash().first().any { it.title == "گزارش جلسه بنویسم" } } }
@@ -47,11 +53,29 @@ class QuickAddTest {
         assertEquals(task.due_at_utc!! - 1800000L,alarm.reminder_at_utc)
     }
 
+    @Test fun replacingLargeBatchCannotSaveSupersededRows() {
+        val dao = rule.activity.store.records()
+        val before = runBlocking { dao.tasksIncludingTrash().first().map { it.id }.toSet() }
+        rule.onNodeWithTag("newTask").performClick()
+        val input = rule.onNodeWithTag("quickInput")
+        input.performTextInput("فردا نان بخرم و شنبه با سارا تماس بگیرم")
+        rule.awaitCapturePreview()
+        rule.onNodeWithTag("confirmQuick").assertTextContains("Add 2 tasks")
+        input.performTextReplacement((1..30).joinToString("\n") { "فردا گزارش شماره $it بنویسم" })
+        input.performTextReplacement("فردا گزارش نهایی بنویسم")
+        rule.awaitCapturePreview()
+        rule.onNodeWithTag("confirmQuick").assertTextContains("Add task").assertIsEnabled().performClick()
+        rule.waitUntil(8000) { runBlocking { dao.tasksIncludingTrash().first().any { it.id !in before } } }
+        val added = runBlocking { dao.tasksIncludingTrash().first().filter { it.id !in before } }
+        assertEquals("گزارش نهایی بنویسم",added.single().title)
+    }
+
     @Test fun quickInputRequiresConfirmation() {
         val dao = rule.activity.store.records()
         val initial = runBlocking { dao.tasksIncludingTrash().first().size }
         rule.onNodeWithTag("newTask").performClick()
         rule.onNodeWithTag("quickInput").performTextInput("فردا نان بخرم و شنبه با سارا تماس بگیرم")
+        rule.awaitCapturePreview()
         rule.onNodeWithText("Add 2 tasks",useUnmergedTree = true).assertExists()
         assertEquals(initial,runBlocking { dao.tasksIncludingTrash().first().size })
         rule.onNodeWithTag("confirmQuick").performClick()
@@ -87,6 +111,7 @@ class QuickAddTest {
         val count = runBlocking { dao.tasksIncludingTrash().first().size }
         rule.onNodeWithTag("newTask").performClick()
         rule.onNodeWithTag("quickInput").performTextInput("کار نمودار فروش رو انجام شده بزن")
+        rule.awaitCapturePreview()
         rule.onNodeWithTag("confirmQuick").assertDoesNotExist()
         rule.waitUntil(6000) { rule.onAllNodesWithTag("confirmCommand").fetchSemanticsNodes().size == 1 }
         assertFalse(runBlocking { dao.task(item.id)!!.is_completed })

@@ -22,6 +22,7 @@ class SectionUiTest {
         rule.waitUntil(6000) { rule.onAllNodesWithContentDescription("Add to تحویل").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Add to تحویل").performClick()
         rule.onNodeWithTag("quickInput").performTextInput("فردا گزارش بفرستم")
+        rule.awaitCapturePreview()
         rule.onNodeWithText("/ تحویل",substring = true,useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("confirmQuick").performClick()
         val id = runBlocking { dao.sectionsOf(project.id).single().id }
