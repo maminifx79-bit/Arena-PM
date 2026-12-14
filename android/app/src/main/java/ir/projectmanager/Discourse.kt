@@ -57,6 +57,7 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                 if (words.size > 5 || words.drop(1).any { taskStart.matches(it) || it == "و" }) m.value
                 else "پروژه ${m.groupValues[1]}؛"
             }
+            .replace(Regex("(?<!\\S)(?:و )?(?:(?:برای|توی|تو|در|داخل|واسه) )?(?:همون|همان|همین|این) پروژه(?: هم)?(?= |$)"),"؛همین‌پروژه ")
         val suffix = Regex("^(.+?) (?:رو |را )?(?:بذار |بگذار )?((?:(?:برای|توی|تو|در|داخل|واسه) )?(?:پروژه |سکشن |بخش |#|/).+?)(?: بذار| بگذار| ثبت کن| اضافه کن)?$")
         return normalized.split(Regex("[؛;،,\\n.!؟]+")).joinToString(" ؛ ") { chunk ->
             val text = chunk.trim()
@@ -75,6 +76,12 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
 
     fun route(input: String): Route {
         var text = input.trim().replace(filler,"")
+        if (text == "همین پروژه" || text.startsWith("همین پروژه ")) {
+            // A reference can never create a destination called «همین».
+            locked = true
+            if (owner == null && proposed == null) problem = "پروژه را انتخاب کنید"
+            text = text.removePrefix("همین پروژه").trimStart().replace(filler,"")
+        }
         while (text.isNotBlank()) {
             val h = header.find(text)
             val plain = Regex("^(?:برای|واسه|توی|تو|در) ").find(text)

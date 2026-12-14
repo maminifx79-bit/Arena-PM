@@ -44,4 +44,22 @@ class SpeechContextTest {
         assertEquals("سطر جدید",NoteText.append("","سطر جدید",true,false,false))
         assertEquals("کار کارگاه",SpeechText.taskSegment("کار کارگاه"))
     }
+
+    @Test fun projectReferenceUsesTheLastOwnerAndNeverCreatesOne() {
+        val day = LocalDate.of(2026,12,13)
+        val projects = listOf(Vocabulary("blue",listOf("باران آبی")))
+        for (header in listOf("توی همون پروژه", "برای همین پروژه", "این پروژه")) {
+            val rows = QuickParser.parse("پروژه باران آبی گزارش بفرستم و $header فردا فاکتور بفرستم",day,projects,voice=true)
+            assertEquals(listOf("blue","blue"),rows.map { it.project },rows.toString())
+            assertEquals(day.plusDays(1),rows.last().date)
+            val missing = QuickParser.parse("$header فاکتور بفرستم",day,projects,voice=true).single()
+            assertNull(missing.newProject)
+            assertTrue(missing.needsReview)
+        }
+    }
+    @Test fun choicesRemainReversible() {
+        val phrase = SpeechPhrase("کارت",listOf("کار","بار"))
+        assertEquals(phrase,phrase.select("کار").select("کارت"))
+        assertThrows(IllegalArgumentException::class.java) { phrase.select("متن دلخواه") }
+    }
 }

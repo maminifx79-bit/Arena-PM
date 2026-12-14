@@ -20,7 +20,7 @@ def profile(candidate, package):
         raise ValueError('RC1 checksum mismatch')
     badging = subprocess.check_output(['aapt','dump','badging',reference], text=True)
     packages = [badging.split("package: name='")[1].split("'")[0], package]
-    if package not in ('ir.projectmanager.preview2', 'ir.projectmanager.preview3'):
+    if package not in ('ir.projectmanager.preview2', 'ir.projectmanager.preview3', 'ir.projectmanager.preview4'):
         raise ValueError(package)
     paths = ['/data/local/tmp/control.apk', '/data/local/tmp/candidate.apk']
     for file, path in zip([reference, candidate], paths):

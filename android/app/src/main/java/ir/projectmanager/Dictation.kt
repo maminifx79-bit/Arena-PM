@@ -22,7 +22,7 @@ import kotlin.math.abs
 class Dictation {
     var start: () -> Unit = {}
     var finish: () -> Unit = {}
-    var alternatives by mutableStateOf<List<String>>(emptyList())
+    internal val phrases = mutableStateListOf<SpeechPhrase>()
     var uncertain by mutableStateOf(false)
     var completed by mutableStateOf(false)
     var listening by mutableStateOf(false)
@@ -85,7 +85,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         background = false
         voice.completed = false
         voice.uncertain = false
-        voice.alternatives = emptyList()
+        voice.phrases.clear()
         voice.elapsed = 0
         voice.error = ""
         voice.partial = ""
@@ -102,9 +102,10 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 if (words.isBlank()) return
                 received = true
                 if (segment.uncertain || corrected != segment.words || (!notes && segment.confusableClock())) voice.uncertain = true
-                voice.alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
+                val alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
                 else (listOf(segment.words) + segment.alternatives).map { if (notes) it else SpeechText.taskSegment(it) }
                     .filter { it.isNotBlank() && it != words }.distinct().take(3)
+                voice.phrases.add(SpeechPhrase(words,alternatives))
                 receive(words)
             }
             try {

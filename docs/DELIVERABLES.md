@@ -197,6 +197,7 @@
 - `scripts/scan_apk.py`
 - `scripts/set_github_secrets.py`
 - `scripts/smoke_locale.py`
+- `scripts/smoke_note_voice.py`
 - `scripts/smoke_preview.sh`
 - `scripts/smoke_reminders.py`
 - `scripts/smoke_voice.py`

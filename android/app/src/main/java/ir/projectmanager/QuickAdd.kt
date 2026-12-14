@@ -195,9 +195,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var failure by remember { mutableStateOf("") }
     var editing by remember { mutableIntStateOf(-1) }
     var manualEdit by rememberSaveable { mutableStateOf(false) }
-    var beforeSpeech by remember { mutableStateOf<String?>(null) }
+    var reviewable by remember { mutableStateOf(false) }
     val speech = dictation(prefs["continuous"] != "false") {
-        beforeSpeech = input
+        reviewable = true
         input = listOf(input,it).filter { part -> part.isNotBlank() }.joinToString("\n")
         fromVoice = true
     }
@@ -346,7 +346,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { beforeSpeech = null; input = it; manualEdit = it.isNotBlank(); failure = "" } },
+            BasicTextField(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
                 Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
                 readOnly = speech.listening || busy, maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
@@ -370,12 +370,21 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
-            if (!speech.listening && !busy && beforeSpeech != null && changes.isEmpty()) {
-                Alternatives(speech.alternatives) { choice ->
-                    input = listOf(beforeSpeech.orEmpty(),choice).filter(String::isNotBlank).joinToString("\n")
-                    beforeSpeech = null
-                    reviewRequired = true
-                    speech.completed = false
+            if (!speech.listening && !busy && reviewable && changes.isEmpty()) {
+                Alternatives(speech.phrases) { index,choice ->
+                    val suffix = speech.phrases.joinToString("\n") { it.text }
+                    if (input.endsWith(suffix)) {
+                        val replaced = speech.phrases[index].select(choice)
+                        val proposed = input.dropLast(suffix.length) + speech.phrases.mapIndexed { i,item ->
+                            if (i == index) replaced.text else item.text
+                        }.joinToString("\n")
+                        if (proposed.length <= 9000) {
+                            speech.phrases[index] = replaced
+                            input = proposed
+                            reviewRequired = true
+                            speech.completed = false
+                        }
+                    }
                 }
             }
             if (command != null && !speech.listening) {
@@ -568,11 +577,21 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
 }
 
 @Composable
-internal fun Alternatives(phrases: List<String>, choose: (String) -> Unit) {
-    if (phrases.isEmpty()) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        Text(tr("Last phrase:","عبارت آخر:"),style=MaterialTheme.typography.labelMedium)
-        for (phrase in phrases) AssistChip(onClick={ choose(phrase) },label={ Text(phrase) })
+internal fun Alternatives(phrases: List<SpeechPhrase>, choose: (Int,String) -> Unit) {
+    val positions = phrases.indices.filter { phrases[it].others.isNotEmpty() }
+    if (positions.isEmpty()) return
+    var current by remember(positions) { mutableIntStateOf(0) }
+    val index = positions[current]
+    val item = phrases[index]
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        TextButton({ current = (current+1) % positions.size },enabled=positions.size > 1) {
+            Text(tr("Review", "مرور") + " ${(current+1).toString().faDigits()}/${positions.size.toString().faDigits()}")
+        }
+        key(index,item) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected=true,onClick={},enabled=false,label={ Text(item.text) })
+                for (phrase in item.others) AssistChip(onClick={ choose(index,phrase) },label={ Text(phrase) })
+            }
+        }
     }
 }

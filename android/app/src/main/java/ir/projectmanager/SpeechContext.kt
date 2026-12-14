@@ -54,3 +54,12 @@ internal object SpeechContext {
     private val protected = setOf("امروز","فردا","ساعت","پسفردا","امشب","صبح","ظهر","شب","عصر","هر","پروژه","حذف","نه","فوری","مهم") +
         "صفر یک دو سه چهار پنج شش هفت هشت ده یازده دوازده شنبه یکشنبه دوشنبه چهارشنبه پنجشنبه جمعه".split(' ')
 }
+
+/** Holds text only for the current microphone session; the initial reading
+ * always remains selectable. No edits are made to earlier typed content. */
+internal data class SpeechPhrase(val text: String,val others: List<String>) {
+    fun select(value: String): SpeechPhrase {
+        require(value in others)
+        return SpeechPhrase(value,listOf(text) + others.filterNot { it == value })
+    }
+}

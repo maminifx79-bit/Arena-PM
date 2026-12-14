@@ -182,7 +182,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         scope.launch { persist(true,remove) }
     }
     var sessionStart by remember { mutableIntStateOf(row.body.length) }
-    var beforeSpeech by remember { mutableStateOf<String?>(null) }
+    var reviewable by remember { mutableStateOf(false) }
     fun rendered(base: String, words: String): String {
         val commands = prefs["note.commands"] != "false"
         val (prefix,phrase) = if (commands) NoteText.bridge(base,words,sessionStart) else base to words
@@ -191,7 +191,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     val speech = rememberDictation(true,notes = true,dictionary=prefs["speech.dictionary"].orEmpty(),maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
         val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
-            beforeSpeech = row.body
+            reviewable = true
             body = TextFieldValue(text,TextRange(text.length)); row = row.copy(body = text)
             scope.launch { persist() }
         } else if (!busy) {
@@ -262,22 +262,24 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
                         Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
                     })
-                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) beforeSpeech = null; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
+                BasicTextField(body,{ if (it.text.length <= NoteText.LIMIT) { if (body.text != it.text) reviewable = false; body = it; row = row.copy(body = it.text) } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
                     Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
                     cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
                         if (body.text.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)
                         field()
                     } })
-                if (!busy && !speech.listening && !conflict) beforeSpeech?.let { base ->
-                    Alternatives(speech.alternatives) { phrase ->
-                        val text = rendered(base,phrase)
+                if (!busy && !speech.listening && !conflict && reviewable) {
+                    Alternatives(speech.phrases) { index,phrase ->
+                        val selected = speech.phrases[index].select(phrase)
+                        var text = row.body.take(sessionStart)
+                        speech.phrases.forEachIndexed { i,part -> text = rendered(text,if (i == index) selected.text else part.text) }
                         if (text.length <= NoteText.LIMIT) {
-                            beforeSpeech = null
+                            speech.phrases[index] = selected
                             body = TextFieldValue(text,TextRange(text.length))
                             row = row.copy(body=text)
                             scope.launch { persist() }
-                        }
+                        } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت")
                     }
                 }
                 if (speech.preparing) Text(tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),color = colors.primary)
@@ -287,7 +289,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; beforeSpeech = null; speech.start() } },enabled = !busy) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; speech.start() } },enabled = !busy) {
                         Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
                         Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (body.text.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
                     }
@@ -351,7 +353,7 @@ private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit
                     Switch(values[key]?.toBoolean() ?: (key in listOf("note.clean","note.commands")),{ values = values + (key to it.toString()) })
                 }
             }
-            Text(tr("Say “ویرگول” (comma), “علامت سوال” (question mark), “خط جدید” (new line), “پاراگراف جدید” (new paragraph) or “پایان جمله” (period). Keep the editor open for continuous Persian dictation.", "مثلاً بگویید «ویرگول»، «علامت سوال»، «خط جدید»، «پاراگراف جدید» یا «پایان جمله». برای دیکتهٔ ممتد، ویرایشگر را باز نگه دارید."),style = MaterialTheme.typography.bodySmall)
+            Text(tr("Say “ویرگول” (comma), “علامت سوال” (question mark), “خط جدید” (new line), “پاراگراف جدید” (new paragraph) or “پایان جمله” (period). Keep the editor open for continuous Persian dictation.", "مثلاً بگویید «ویرگول»، «علامت سوال»، «خط جدید»، «پاراگراف جدید»، «دو نقطه»، «مورد بعدی»، «گیومه باز»، «گیومه بسته» یا «پایان جمله». برای دیکتهٔ ممتد، ویرایشگر را باز نگه دارید."),style = MaterialTheme.typography.bodySmall)
             Choice(tr("Dictation limit", "سقف دیکته"),values["note.minutes"] ?: "60",listOf(15,30,60,120).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.minutes" to it) }
             Choice(tr("Text size", "اندازهٔ متن"),values["note.font"] ?: "17",listOf(15,17,20,23).associate { it.toString() to it.toString().faDigits() }) { values = values + ("note.font" to it) }
             Choice(tr("Snooze reminder", "تعویق یادآور"),values["note.delay"] ?: "15",listOf(5,15,30,60).associate { it.toString() to tr("$it min", "$it دقیقه").faDigits() }) { values = values + ("note.delay" to it) }

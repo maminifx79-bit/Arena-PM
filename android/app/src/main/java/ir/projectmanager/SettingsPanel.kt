@@ -73,6 +73,8 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Keep listening through pauses for up to 90 seconds", "ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه"),Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Shorten task titles", "خلاصه‌سازی عنوان‌ها"),Modifier.weight(1f)); Switch(compact,{ compact = it }) }
                 HorizontalDivider()
+                Text(tr("After dictation, scroll through the readings and tap a phrase to replace it. Use Review to move between uncertain phrases.",
+                    "بعد از دیکته، پیشنهادها را به طرفین بکشید و عبارت درست را لمس کنید. برای رفتن به عبارت نامطمئن بعدی، مرور را بزنید."),style=MaterialTheme.typography.bodySmall)
                 OutlinedTextField(glossary,{ if (it.length <= 4000) glossary = it },
                     Modifier.fillMaxWidth().testTag("speechDictionary"),minLines = 2,maxLines = 5,
                     isError = !validGlossary, label = { Text(tr("Personal speech dictionary", "واژه‌نامهٔ شخصی گفتار")) },
