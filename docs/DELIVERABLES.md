@@ -10,6 +10,7 @@
 - `.github/workflows/endurance.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
+- `.github/workflows/recheck3.yml`
 - `.github/workflows/release.yml`
 - `.github/workflows/targeted.yml`
 - `.gitignore`
