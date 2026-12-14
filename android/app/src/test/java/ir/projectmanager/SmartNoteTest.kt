@@ -54,6 +54,8 @@ class SmartNoteTest {
         assertEquals(LocalTime.of(18,25),parse("فردا ساعت شش و بیست و پنج عصر جلسه دارم").single().time)
         assertEquals(7,parse("ده دقیقه به هشت گزارش بفرستم").single().ambiguousHour)
         assertNull(parse("ده دقیقه به سارا فرصت بدم").single().time)
+        assertNull(parse("ده دقیقه به دو نفر فرصت بدم").single().time)
+        assertEquals("ده دقیقه به یک گروه فرصت دادیم",SmartNote.suggest("ده دقیقه به یک گروه فرصت دادیم"))
         val timer = parse("بیست\nو پنج\nدقیقه\nدیگه تماس بگیرم").single()
         assertEquals(day.plusDays(1),timer.date)
         assertEquals(LocalTime.of(0,15),timer.time)

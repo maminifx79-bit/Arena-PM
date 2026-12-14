@@ -22,6 +22,7 @@ internal object SpokenClock {
     // Common conversational times. Require a unit before «به» and an
     // explicit period after shorthand minutes to avoid consuming task counts.
     val beforeHour = Regex("(?<!\\S)(?:ساعت )?(?:(?:(?:یک|یه) )?ربع|($num) دقیقه) (?:مانده |مونده )?به (?:ساعت )?($num)(?: ($periods))?(?!\\S)")
+    private val recipient = Regex(" +(?:نفر|تا|عدد|گروه|تیم|پروژه|مشتری|شرکت|دانشجو|دانش|روز|ساعت|دقیقه)(?!\\S)")
     val shorthand = Regex("(?<!\\S)ساعت ($num) و ($num) ($periods)(?!\\S)")
     private val conjunction = Regex(" و ")
 
@@ -46,6 +47,8 @@ internal object SpokenClock {
     fun expandQuarter(text: String): String {
         val expanded = beforeHour.replace(text) { m ->
             val (amount,target,whenSpoken) = m.destructured
+            // «ده دقیقه به دو نفر فرصت بدم» is a duration, not 01:50.
+            if (whenSpoken.isEmpty() && recipient.matchAt(text,m.range.last+1) != null) return@replace m.value
             val minutes = if (amount.isEmpty()) 15 else number(amount) ?: return@replace m.value
             if (minutes !in 1..59) return@replace m.value
             val hour = number(target) ?: return@replace m.value

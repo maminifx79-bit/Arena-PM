@@ -34,6 +34,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/DashboardMenuTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/DraftTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/EditingRegressionTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/ForegroundLaunchTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/LanguageTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/MaintenanceTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/NoteUiTest.kt`

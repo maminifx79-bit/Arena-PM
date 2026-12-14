@@ -123,7 +123,10 @@ class MainActivity : ComponentActivity() {
     private var notificationTask by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        notificationTask = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
+        val target = intent.getStringExtra("openNote")?.let { "note:$it" } ?: intent.getStringExtra("openTask")
+        // A launcher tap carries no navigation request. Keep any pending
+        // notification until the active capture has finished.
+        if (target != null) notificationTask = target
     }
     override fun onResume() {
         super.onResume()
