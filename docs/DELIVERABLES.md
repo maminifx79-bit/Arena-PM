@@ -208,6 +208,7 @@
 - `docs/PREVIEW_4.md`
 - `docs/PREVIEW_5.md`
 - `docs/PREVIEW_6.md`
+- `docs/PREVIEW_7.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
