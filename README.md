@@ -1,5 +1,7 @@
 # Project Manager — Arena-PM
 
+**وضعیت انتشار:** عدم پاسخ‌گویی تحت فشار در Android 11 در دست بررسی است. [گزارش آمادگی انتشار و نتایج](docs/RELEASE_READINESS.md)
+
 [دانلود Project Manager برای اندروید](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.apk) · [همان فایل در ZIP](https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-1/Project-Manager.zip) — نامزد انتشار، [راهنمای انتقال](docs/INSTALL.md)، نصب مستقل، بدون تنظیم سرور.
 
 مدیریت پروژه و کار با رابط انگلیسی و فارسی و ورودی گفتار فارسی برای Android 9 به بالا. **نسخهٔ توسعه، نه انتشار ۱٫۰٫۰.** انتشار تا تکمیل دروازه‌های کیفیت و دسترسی به Secrets متوقف است.

@@ -19,18 +19,21 @@ fi
 adb shell monkey "${args[@]}" -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "$logs" 2>&1 || result=$?
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
-    # Pull only the offending main stack, on synthetic, disposable emulator data.
+    # Retain only the tested process main stack from this disposable emulator.
     adb shell dumpsys activity lastanr-traces > "$RUNNER_TEMP/lastanr.txt" || true
     adb shell "su 0 sh -c 'cat /data/anr/anr_*'" >> "$RUNNER_TEMP/lastanr.txt" 2>/dev/null || true
     python - "$RUNNER_TEMP/lastanr.txt" "$pkg" <<'PYTHON'
-import sys, re
+import sys, re, pathlib
 traces=open(sys.argv[1],errors='replace').read()
 for chunk in re.split('----- pid ',traces):
     if 'Cmd line: '+sys.argv[2] not in chunk: continue
     match=re.search(r'^"main" .*?(?=\n\n)',chunk,re.S|re.M)
     if match:
+        with pathlib.Path(sys.argv[1]).with_name('pm-main.txt').open('a') as out:
+            print(match.group(),file=out)
         print('::notice::Main stack: '+' '.join(match.group().split())[:3700])
 PYTHON
+    rm -f "$RUNNER_TEMP/lastanr.txt"
     grep -E 'ANR in |CRASH: |NOT RESPONDING: |Reason: |Events injected:|appears to have crashed' "$logs" | tail -8 | cut -c1-450 | sed 's/^/::notice::/' || true
     adb logcat -b events -d | grep -E 'am_anr|am_crash' | tail -6 | sed 's/^/::notice::/' || true
     adb logcat -d | grep -E 'ANR in |Reason: Input dispatching|FATAL EXCEPTION|am_crash|Fatal signal' | tail -8 | cut -c1-360 | sed 's/^/::notice::/' || true

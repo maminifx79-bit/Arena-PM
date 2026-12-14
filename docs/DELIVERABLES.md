@@ -6,11 +6,9 @@
 - `.github/workflows/android-emulator.yml`
 - `.github/workflows/ci.yml`
 - `.github/workflows/endurance.yml`
-- `.github/workflows/extra-check.yml`
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
-- `.github/workflows/trace-reader.yml`
 - `.gitignore`
 - `CHANGELOG.md`
 - `LICENSE`
@@ -158,6 +156,7 @@
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
+- `docs/RELEASE_READINESS.md`
 - `docs/REMINDERS.md`
 - `docs/SECURITY.md`
 - `docs/TEST_PLAN.md`

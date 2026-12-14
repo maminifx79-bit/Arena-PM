@@ -1,9 +1,6 @@
 name: Project Manager APK and Android Files and language checks
 on:
   workflow_dispatch:
-  push:
-    branches: ['arena/a8999d28-arena-pm']
-    paths: ['.github/workflows/preview.yml']
 permissions:
   contents: read
 jobs:
@@ -78,12 +75,18 @@ jobs:
           name: Project-Manager
           path: delivery/
           retention-days: 14
+      - uses: actions/upload-artifact@v6
+        with:
+          name: preview-r8-mapping
+          path: android/app/build/outputs/mapping/preview/mapping.txt
+          if-no-files-found: error
+          retention-days: 14
   signed-install:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        api: [28, 34, 35, 36]
+        api: [28, 30, 33, 34, 35, 36]
     runs-on: ubuntu-latest
     timeout-minutes: 22
     steps:
@@ -92,7 +95,7 @@ jobs:
         with:
           name: Project-Manager
           path: delivery
-      - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and previous release for compatibility tests
+      - name: Fetch hash-pinned RC1, RC5, RC6, RC7 and both previous releases for compatibility tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -129,3 +132,13 @@ jobs:
             scripts/run_monkey.sh ir.projectmanager.preview2 ${{ matrix.api }}29 10000
             adb uninstall ir.projectmanager.preview2
             python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview2
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: candidate-traces-${{ matrix.api }}
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/monkey.txt
+            ${{ runner.temp }}/startup.txt
+            ${{ runner.temp }}/memory.txt
+            ${{ runner.temp }}/pm-main.txt
