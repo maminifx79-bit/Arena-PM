@@ -31,6 +31,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/OfflineSpeechTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/QuickAddTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/ReleaseReadinessTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SpokenBatchUiTest.kt`
