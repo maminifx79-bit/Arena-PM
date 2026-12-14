@@ -49,8 +49,9 @@ jobs:
           jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "signed-install (28)", "signed-install (33)", "signed-install (34)", "signed-install (36)"])' jobs.json
           test "$(gh api "repos/$GH_REPO/actions/runs/49229965723" --jq '.head_sha + ":" + .conclusion')" = "1c35bbdb086c435ddc2efa8479d29d652070ee87:success"
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
-          gh release create "$TAG" "$apk" "$bundle" SHA256SUMS.txt --target "$BUILD_SHA" --prerelease --latest=false --title 'Project Manager · PM — 1.0.0 Preview 2' --notes-file "$GITHUB_WORKSPACE/docs/PREVIEW_2.md"
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
+          test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
+          gh release upload "$TAG" "$apk" "$bundle" SHA256SUMS.txt
           gh release download "$TAG" --dir downloaded -p "$apk" -p "$bundle" -p SHA256SUMS.txt
           cd downloaded
           verify
