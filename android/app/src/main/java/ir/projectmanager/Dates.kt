@@ -61,6 +61,14 @@ data class DateHint(
 object RelativeDates {
     val days = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
     fun resolve(phrase: String, recorded: LocalDate, weekend: DayOfWeek = DayOfWeek.FRIDAY): DateHint {
+        val outside = DateHint(question = "تاریخ را بررسی کنید")
+        if (!SolarDate.supports(recorded)) return outside
+        val hint = resolveSupported(phrase,recorded,weekend)
+        return if (hint.day?.let { !SolarDate.supports(it) } == true ||
+            hint.through?.let { !SolarDate.supports(it) } == true) outside else hint
+    }
+
+    private fun resolveSupported(phrase: String, recorded: LocalDate, weekend: DayOfWeek): DateHint {
         val key = Persian.key(phrase)
         val solar = SolarDate.from(recorded)
         val weekday = days.indexOfFirst { Persian.key(it) == key }
@@ -68,6 +76,7 @@ object RelativeDates {
             val date = recorded.with(nextOrSame(DayOfWeek.of(weekday + 1)))
             return DateHint(date, question = if (date == recorded) "منظور امروز است؟" else null)
         }
+        fun followingMonth(): SolarDate? = solar.nextMonth().takeIf { SolarDate.supports(it) }?.let { SolarDate.from(it) }
         val nextWeek = recorded.plusDays(1).with(nextOrSame(DayOfWeek.SATURDAY))
         val hour = Regex("ساعت([0-9]{1,2})(صبح|شب|عصر)?").matchEntire(key)
         if (hour != null) {
@@ -89,10 +98,12 @@ object RelativeDates {
             "امشب", "امروزشب" -> DateHint(recorded, hint = "night")
             "فرداصبح" -> DateHint(recorded.plusDays(1), hint = "morning")
             "بیستوپنجمماه", "25ماه" -> DateHint(solar.copy(day = 25).iso().takeUnless { it < recorded }
-                ?: SolarDate.from(solar.nextMonth()).copy(day = 25).iso())
+                ?: followingMonth()?.copy(day = 25)?.iso() ?: return DateHint(question = "تاریخ را بررسی کنید"))
             "اولماهبعد" -> DateHint(solar.nextMonth())
             "هفتهآینده" -> DateHint(nextWeek, nextWeek.plusDays(6), question = "کدام روز؟")
-            "ماهآینده" -> DateHint(solar.nextMonth(), SolarDate.from(solar.nextMonth()).nextMonth().minusDays(1), question = "کدام روز؟")
+            "ماهآینده" -> followingMonth()?.let {
+                DateHint(it.iso(), it.nextMonth().minusDays(1), question = "کدام روز؟")
+            } ?: DateHint(question = "تاریخ را بررسی کنید")
             "آخرهفته" -> DateHint(recorded.with(nextOrSame(weekend)), question = "این تاریخ درست است؟")
             "تاپایانهفته" -> DateHint(recorded.with(nextOrSame(DayOfWeek.FRIDAY)))
             else -> DateHint(SolarDate.parse(phrase))

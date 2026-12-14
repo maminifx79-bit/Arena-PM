@@ -527,6 +527,6 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
             }
             if (!valid) Text(tr("Check the title and date. Reminders require a date and time.", "عنوان و تاریخ را بررسی کنید. یادآور به تاریخ و ساعت نیاز دارد."))
         }
-    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text(tr("Confirm", "تأیید")) } },
+    },confirmButton = { Button({ save(row.copy(tags = labels.split('،',',').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() },date = day,time = time,repeat = row.repeatFor(day),ambiguousHour = null,note = "",projectHint = null,needsReview = false)) }, enabled = valid) { Text(tr("Confirm", "تأیید")) } },
     dismissButton = { TextButton(close) { Text(tr("Cancel", "لغو")) } })
 }

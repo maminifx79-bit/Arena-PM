@@ -58,6 +58,7 @@ internal fun localizedWarnings(text: String) = if (UiLanguage.persian) text else
         "پروژه را انتخاب کنید" -> "Choose a project"
         "سکشن را انتخاب کنید" -> "Choose a section"
         "تاریخ را بررسی کنید" -> "Check the date"
+        "تاریخ‌ها با هم سازگار نیستند؛ موعد را انتخاب کنید" -> "Conflicting dates. Choose a due date."
         "بیش از یک ساعت شنیده شد؛ موعد را بررسی کنید" -> "Multiple times detected. Check the due time."
         "ساعت را بررسی کنید" -> "Check the time"
         "برای یادآوری ساعت تعیین کنید" -> "Set a time for this reminder"

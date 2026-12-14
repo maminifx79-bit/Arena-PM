@@ -23,13 +23,14 @@ fun CalendarScreen(selected: LocalDate, tasks: List<Task>, mode: Int, changeMode
     val start = if (mode == 1) selected.with(saturday) else first.with(saturday)
     val weeks = if (mode == 1) 1 else (ChronoUnit.DAYS.between(start,next).toInt()+6)/7
     val daysWithTasks = tasks.filterNot { it.is_completed }.mapNotNull { it.due_date }.toSet()
-    fun move(delta: Long) {
+    fun target(delta: Long): LocalDate? {
         val day = when(mode) {
             0 -> selected.plusDays(delta)
             1 -> selected.plusWeeks(delta)
-            else -> if (delta > 0) next else SolarDate.from(first.minusDays(1)).copy(day=1).iso()
+            else -> if (delta > 0) next else first.minusDays(1).takeIf { SolarDate.supports(it) }
+                ?.let { SolarDate.from(it).copy(day=1).iso() }
         }
-        if (day.year in 1922..2119) choose(day)
+        return day?.takeIf { SolarDate.supports(it) }
     }
     Surface(shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(6.dp),horizontalAlignment = Alignment.CenterHorizontally) {
@@ -37,9 +38,11 @@ fun CalendarScreen(selected: LocalDate, tasks: List<Task>, mode: Int, changeMode
                 listOf(tr("Daily", "روزانه"),tr("Weekly", "هفتگی"),tr("Monthly", "ماهانه")).forEachIndexed { i, name -> FilterChip(i == mode,{ changeMode(i) },label = { Text(name) }) }
             }
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ move(-1) }) { Text(tr("Previous", "قبلی")) }
+                val previous = target(-1)
+                TextButton({ previous?.let(choose) }, enabled = previous != null) { Text(tr("Previous", "قبلی")) }
                 Text(solar.display())
-                TextButton({ move(1) }) { Text(tr("Next", "بعدی")) }
+                val following = target(1)
+                TextButton({ following?.let(choose) }, enabled = following != null) { Text(tr("Next", "بعدی")) }
             }
             if (mode != 0) {
                 Row(Modifier.fillMaxWidth()) {
@@ -49,7 +52,7 @@ fun CalendarScreen(selected: LocalDate, tasks: List<Task>, mode: Int, changeMode
                     Row(Modifier.fillMaxWidth()) {
                         repeat(7) { column ->
                             val day = start.plusDays((week*7+column).toLong())
-                            val shown = mode == 1 || (day >= first && day < next)
+                            val shown = if (mode == 1) SolarDate.supports(day) else day >= first && day < next
                             val colors = MaterialTheme.colorScheme
                             Surface(enabled = shown, onClick = { choose(day) }, modifier = Modifier.weight(1f).height(48.dp),
                                 shape = MaterialTheme.shapes.medium, color = if (day == selected) colors.primary else colors.surface) {

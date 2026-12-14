@@ -105,4 +105,62 @@ class QuickParserTest {
         assertEquals("ارسال فاکتور",latin.title)
         assertTrue(canAutoFile(listOf(latin),emptyList()))
     }
+
+    @Test fun unresolvedDatesNeverInheritTheSelectedDay() {
+        for (date in listOf("سه شنبه یا چهارشنبه", "فردا سه شنبه", "فردا ۱۴۰۴/۱۲/۳۰", "سی اسفند ۱۴۰۴",
+            "۲۵ دی و ۲۶ دی", "۲۵ دی ۱۵۰۰", "۱۵۰۰/۰۱/۰۱", "هفته آینده", "ماه آینده")) {
+            val row = QuickParser.parse("پروژه شخصی $date ساعت هشت صبح گزارش بفرستم",today,projects,
+                defaultDay = today,compact = false,voice = true).single()
+            assertTrue(row.needsReview,date)
+            assertNull(row.date,date)
+            assertEquals(LocalTime.of(8,0),row.time,date)
+            assertTrue(row.detail.isNotBlank() && row.note.isNotBlank(),date)
+            assertFalse(canAutoFile(listOf(row),emptyList()),date)
+        }
+    }
+
+    @Test fun matchingDatesAndCorrectionsKeepOneDeadline() {
+        for ((date,iso) in mapOf("فردا دوشنبه" to "2026-12-14", "فردا نه پس فردا" to "2026-12-15",
+            "فردا، نه، پس فردا" to "2026-12-15",
+            "شنبه ۲۸ آذر" to "2026-12-19", "شنبه ۱۴۰۶/۰۲/۲۵" to "2027-05-15")) {
+            val row = parse("$date جلسه دارم").single()
+            assertEquals(iso,row.date.toString(),date)
+            assertEquals("جلسه دارم",row.title,date)
+            assertFalse(row.needsReview,date)
+        }
+    }
+
+    @Test fun periodAndMidnightRespectTheDay() {
+        val night = parse("امشب ساعت دوازده و نیم جلسه دارم").single()
+        assertEquals(today.plusDays(1),night.date)
+        assertEquals(LocalTime.of(0,30),night.time)
+        assertTrue(parse("امشب ساعت نه صبح جلسه دارم").single().needsReview)
+        val afternoon = parse("فردا ساعت سه بعد از ظهر جلسه دارم").single()
+        assertEquals(LocalTime.of(15,0),afternoon.time)
+        assertTrue(afternoon.note.isBlank())
+        assertTrue(parse("فردا ساعت ۹:۵۹۹ جلسه دارم").single().needsReview)
+        assertEquals(LocalTime.of(9,5),parse("فردا ساعت ۹:۵ جلسه دارم").single().time)
+    }
+
+    @Test fun relativeDatesStopAtCalendarBoundary() {
+        val last = SolarDate(1499,12,1).nextMonth().minusDays(1)
+        for (phrase in listOf("فردا","پس فردا","اول ماه بعد","ماه آینده","بیست و پنجم ماه","هفته آینده")) {
+            val result = RelativeDates.resolve(phrase,last)
+            assertNull(result.day,phrase)
+            assertNotNull(result.question,phrase)
+        }
+        val row = QuickParser.parse("امشب ساعت دوازده جلسه دارم",last,projects).single()
+        assertNull(row.date)
+        assertTrue(row.needsReview)
+    }
+
+    @Test fun reviewedRepeatUsesTheChosenDay() {
+        val chosen = LocalDate.of(2026,12,22)
+        val monthly = parse("هر ماه هفته آینده گزارش بفرستم").single()
+        assertTrue(monthly.needsReview)
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=22",monthly.repeatFor(chosen))
+        val fortnight = parse("هر دو هفته شنبه یا سه شنبه جلسه دارم").single()
+        assertTrue(fortnight.needsReview)
+        assertEquals("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",fortnight.repeatFor(chosen))
+    }
 }
