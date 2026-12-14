@@ -16,19 +16,23 @@ def main():
         raise SystemExit('Requires offline emulator')
     activity = package + '/ir.projectmanager.MainActivity'
     adb('logcat', '-c')
-    adb('shell', 'am', 'start', '-S', '-W', '-n', activity)
+    # Use the launcher intent for both launches. Starting the first activity
+    # with a different base intent can create a new task on return from Home.
+    launcher = ('-f', '0x10200000', '-a', 'android.intent.action.MAIN',
+                '-c', 'android.intent.category.LAUNCHER', '-n', activity)
+    adb('shell', 'am', 'start', '-S', '-W', *launcher)
     find('Today')
     pid = adb('shell', 'pidof', package)
     for exit_path in ('close', 'back', 'resume', 'settings'):
-        print('Reminder navigation:', exit_path, flush=True)
+        print('::notice::Reminder navigation:', exit_path, flush=True)
         tap('Reminders')
         find('Set a reminder on a task or note.')
         if exit_path == 'resume':
             time.sleep(16)  # cross the 15-second list update
             adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
             time.sleep(1)
-            adb('shell', 'am', 'start', '-W', '-f', '0x10200000', '-a', 'android.intent.action.MAIN',
-                '-c', 'android.intent.category.LAUNCHER', '-n', activity)
+            adb('shell', 'am', 'start', '-W', *launcher)
+            print('::notice::Checking resumed reminder list', flush=True)
             find('Set a reminder on a task or note.')
         if exit_path == 'settings':
             tap('Notification settings')

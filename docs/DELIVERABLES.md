@@ -9,6 +9,7 @@
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/release.yml`
+- `.github/workflows/targeted.yml`
 - `.gitignore`
 - `CHANGELOG.md`
 - `LICENSE`

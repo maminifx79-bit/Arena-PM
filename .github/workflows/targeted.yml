@@ -1,0 +1,47 @@
+name: Verify signed Preview 2 on Android 11 and 15
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/targeted.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  offline-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49228871675
+          github-token: ${{ github.token }}
+          name: Project-Manager
+          path: delivery
+      - name: Match verified APK
+        run: echo 'ef7720f48411cc1faeb38123d00fef9bfc2d2cd14f7a49cd4c534fd16d06b413  delivery/Project-Manager.apk' | sha256sum -c -
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api == 35 && 'google_apis_ps16k' || 'default' }}
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install delivery/Project-Manager.apk
+            python scripts/smoke_locale.py
+            python scripts/smoke_reminders.py
+            python scripts/smoke_voice.py
