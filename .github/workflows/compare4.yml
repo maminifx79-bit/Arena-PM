@@ -1,0 +1,23 @@
+name: Summarize paired model results
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/compare4.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 49245028825
+          github-token: ${{ github.token }}
+          name: synthetic-audio-metrics
+      - run: |
+          grep 'vits-piper-' voice.log | sed 's/^::notice:://;s/^/::notice::/'
+      - run: |
+          grep '|' voice.log | head -10 | sed 's/^::notice:://;s/^/::notice::/'
+      - run: |
+          grep '|' voice.log | tail -10 | sed 's/^::notice:://;s/^/::notice::/'
