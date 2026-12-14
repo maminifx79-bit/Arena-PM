@@ -1,4 +1,4 @@
-name: Project Manager Preview 3 · navigation, compatibility and endurance
+name: Project Manager Preview 3 · mixed-input, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -248,7 +248,7 @@ jobs:
             echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.target == 'google_apis' && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify process failures separately from runner errors
         if: always()
         run: |
