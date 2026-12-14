@@ -157,6 +157,7 @@
 - `docs/NOTES.md`
 - `docs/OFFLINE.md`
 - `docs/PRD.md`
+- `docs/PREVIEW_2.md`
 - `docs/PRIVACY.md`
 - `docs/PROGRESS.md`
 - `docs/RELEASE_PROCESS.md`
