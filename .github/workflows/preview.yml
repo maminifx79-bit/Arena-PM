@@ -1,4 +1,4 @@
-name: Project Manager Preview 3 · signed compatibility and endurance
+name: Project Manager Preview 3 · navigation, compatibility and endurance
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -192,6 +192,7 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP"
+          if test -f input.atrace; then python "$GITHUB_WORKSPACE/scripts/input_trace.py" input.atrace | sed 's/^/::notice::/' || true; fi
           grep -E 'ANR in |CRASH:|Events injected:|Reason: Input dispatching' monkey.txt | cut -c1-400 | tail -5 | sed 's/^/::notice::/' || true
       - uses: actions/upload-artifact@v6
         if: always()
@@ -247,11 +248,12 @@ jobs:
             echo "::notice::Page size $(adb shell getconf PAGE_SIZE)"
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            PM_INPUT_TRACE=${{ matrix.target == 'google_apis' && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview3 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify process failures separately from runner errors
         if: always()
         run: |
           cd "$RUNNER_TEMP"
+          if test -f input.atrace; then python "$GITHUB_WORKSPACE/scripts/input_trace.py" input.atrace | sed 's/^/::notice::/' || true; fi
           grep -E 'ANR in |Reason: Input dispatching|am_anr:|am_crash:|NOT RESPONDING:|Events injected:|CRASH:|Janky frames:|99th percentile:' monkey.txt perf.txt | head -15 | cut -c1-400 | sed 's/^/::notice::/' || true
       - uses: actions/upload-artifact@v6
         if: always()

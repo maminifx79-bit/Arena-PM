@@ -38,6 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.LocalDate
 import java.time.ZoneId
@@ -56,12 +59,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreatePanelMenu(featureId: Int, menu: android.view.Menu): Boolean =
         featureId != android.view.Window.FEATURE_OPTIONS_PANEL && super.onCreatePanelMenu(featureId,menu)
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.keyCode == android.view.KeyEvent.KEYCODE_MENU) {
-            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) menuRequest++
-            return true
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_MENU) return super.onKeyUp(keyCode,event)
+        if (!event.isCanceled) menuRequest++
+        return true
+    }
+
+    // Android 11's trackball fallback can enqueue a burst of accelerated
+    // synthetic key events. Give each movement one local navigation step
+    // instead. Views still get first refusal, and clicks use platform handling.
+    override fun onTrackballEvent(event: MotionEvent): Boolean {
+        if (android.os.Build.VERSION.SDK_INT != android.os.Build.VERSION_CODES.R ||
+            !event.isFromSource(InputDevice.SOURCE_TRACKBALL) || event.actionMasked != MotionEvent.ACTION_MOVE) {
+            return super.onTrackballEvent(event)
         }
-        return super.dispatchKeyEvent(event)
+        val key = when {
+            kotlin.math.abs(event.x) > kotlin.math.abs(event.y) ->
+                if (event.x > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            event.y > 0 -> KeyEvent.KEYCODE_DPAD_DOWN
+            event.y < 0 -> KeyEvent.KEYCODE_DPAD_UP
+            else -> return super.onTrackballEvent(event)
+        }
+        val down = KeyEvent(event.eventTime,event.eventTime,KeyEvent.ACTION_DOWN,key,0,event.metaState,
+            event.deviceId,0,0,InputDevice.SOURCE_DPAD)
+        window.superDispatchKeyEvent(down)
+        window.superDispatchKeyEvent(KeyEvent.changeAction(down,KeyEvent.ACTION_UP))
+        return true
     }
     private var notificationTask by mutableStateOf<String?>(null)
     override fun onNewIntent(intent: android.content.Intent) {
