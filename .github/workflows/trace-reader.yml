@@ -47,9 +47,19 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
-          names=set('T.z T.C0 T.A0 F0.b0 F0.Z'.split())
+          names=set('T.z T.C0 T.A0 F0.b0 F0.Z Q.o2 a2.K a2.J1 a2.U0 T.t'.split())
           for f in Path('reports').rglob('monkey.txt'):
               s=f.read_text(errors='replace').partition('CRASH: ir.projectmanager')[2]
               names.update(re.findall(r'at ([a-zA-Z0-9]+\.[a-zA-Z0-9]+)\.',s[:4500]))
-          print('::notice::'+'; '.join(l for l in Path('r8/mapping.txt').read_text().splitlines() if not l.startswith((' ','#')) and l.split()[-1].rstrip(':') in names)[:3500])
+          methods={'Q.o2':'a','a2.K':'E','a2.J1':'a','a2.U0':'i','T.t':'L'}
+          key=None
+          mapped=[]
+          for l in Path('r8/mapping.txt').read_text().splitlines():
+              if not l or l.startswith('#'): continue
+              if not l.startswith(' '):
+                  key=l.split()[-1].rstrip(':')
+                  if key in names: mapped.append(l)
+              elif key in methods and l.endswith(' -> '+methods[key]) and '(' in l:
+                  mapped.append(l.split('(')[0][-120:])
+          print('::notice::'+'; '.join(dict.fromkeys(mapped))[:3600])
           PY
