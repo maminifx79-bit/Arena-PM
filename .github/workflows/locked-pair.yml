@@ -1,0 +1,48 @@
+name: Two simultaneous locked reminders on the signed Preview 7 APK
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/locked-pair.yml','scripts/locked_alarm.py']
+env:
+  PM_TEST_PACKAGE: ir.projectmanager.preview7
+  PM_TWO_ALERTS: '1'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  locked-reminder:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34, 35, 36]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: Project-Manager
+          path: delivery
+          run-id: 49300780469
+          github-token: ${{ github.token }}
+      - run: echo '83db9a1d4d413e29ae3626a4afa745bc2af9c7f91aea25ed12c9b5b9da00145c  delivery/Project-Manager.apk' | sha256sum -c -
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.api >= 35 && 'google_apis' || 'default' }}
+          ram-size: 4096M
+          disk-size: 6144M
+          arch: x86_64
+          enable-hw-keyboard: ${{ matrix.api == 30 || matrix.api == 35 }}
+          disable-animations: true
+          script: |
+            scripts/offline_emulator.sh
+            adb install delivery/Project-Manager.apk
+            python scripts/locked_alarm.py

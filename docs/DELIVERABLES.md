@@ -11,6 +11,7 @@
 - `.github/workflows/editor-pressure.yml`
 - `.github/workflows/endurance.yml`
 - `.github/workflows/intent-android.yml`
+- `.github/workflows/locked-pair.yml`
 - `.github/workflows/paired-android.yml`
 - `.github/workflows/pause-comparison.yml`
 - `.github/workflows/preview.yml`

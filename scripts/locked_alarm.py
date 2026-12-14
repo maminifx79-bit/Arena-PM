@@ -34,11 +34,18 @@ def test():
     find('What needs doing?')
     due = (int(shell('date','+%s'))//60 + 2) * 60
     hour = datetime.fromtimestamp(due,ZoneInfo('Asia/Tehran')).strftime('%H:%M')
-    shell('input','text',hour+'%spmalarmcheck')
-    find('Reminder at due time')
-    find(hour)
-    shell('input','tap',*find('Add task'))
-    find('New task')
+    titles = ['pmalarmcheck']
+    if os.getenv('PM_TWO_ALERTS') == '1':
+        titles.append('pmsecondalert')
+    for index, title in enumerate(titles):
+        if index:
+            shell('input','tap',*find('New task'))
+            find('What needs doing?')
+        shell('input','text',hour+'%s'+title)
+        find('Reminder at due time')
+        find(hour)
+        shell('input','tap',*find('Add task'))
+        find('New task')
     time.sleep(2)
     if 'ir.projectmanager.DUE' not in shell('dumpsys','alarm'):
         raise RuntimeError('Alarm not registered after saving')
@@ -67,10 +74,12 @@ def test():
         for _ in range(22):
             records = shell('dumpsys','notification','--noredact').split('Historical notifications')[0]
             stamp = int(shell('date','+%s'))
-            if 'pmalarmcheck' in records and re.search(r'NotificationRecord\(.*?pkg='+re.escape(pkg)+r'\s',records):
+            notices = [n for n in records.split('NotificationRecord(')[1:]
+                       if re.search(r'pkg='+re.escape(pkg)+r'\s',n.splitlines()[0])]
+            if len(notices) >= len(titles) and all(any(title in n for n in notices) for title in titles):
                 if not locked() or not due <= stamp <= due+10:
                     raise RuntimeError(f'Unexpected delivery delta {stamp-due}s or keyguard not showing')
-                print(f'::notice::API {api}: cold reminder visible to NotificationManager under lock in Doze, observed {stamp-due}s after due')
+                print(f'::notice::API {api}: {len(titles)} cold reminder(s) visible to NotificationManager under lock in Doze, observed {stamp-due}s after due')
                 return
             time.sleep(.65)
         raise RuntimeError('No matching posted notification')
