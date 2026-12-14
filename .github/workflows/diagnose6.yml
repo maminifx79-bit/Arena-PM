@@ -12,17 +12,17 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49287816661
+          run-id: 49289029195
           github-token: ${{ github.token }}
           pattern: 'candidate-traces-*'
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49287816661
+          run-id: 49289029195
           github-token: ${{ github.token }}
           pattern: 'audit-30-*'
       - uses: actions/download-artifact@v5
         with:
-          run-id: 49287816661
+          run-id: 49289029195
           github-token: ${{ github.token }}
           name: preview-r8-mapping
           path: mapping
@@ -32,3 +32,16 @@ jobs:
               grep -A 32 -m1 '// CRASH: ir.projectmanager' "$log" | cut -c1-240 | paste -sd ' ' | sed "s|^|::notice::$log |"
             fi
           done
+          python - <<'PY'
+          import re
+          active=False
+          for line in open('mapping/mapping.txt'):
+              if line.startswith('#'): continue
+              if not line.startswith(' '):
+                  active=line.rstrip().split(' -> ')[-1] in ('P0.o:', 'A.u0:', 'A.P:', 'k0.b:','k0.q:','k0.f:')
+                  if active: print('::notice::'+line.strip())
+              elif active and re.search(r' -> (w|v|x|j|k|H0|L0)$',line.rstrip()):
+                  if re.match(r'\s*(\d+):(\d+):',line):
+                      a,b=map(int,re.match(r'\s*(\d+):(\d+):',line).groups())
+                      if any(a<=n<=b for n in [42,56,35,50,92,535,48]):print('::notice::'+line.strip()[:400])
+          PY
