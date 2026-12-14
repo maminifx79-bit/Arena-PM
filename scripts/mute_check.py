@@ -64,11 +64,20 @@ def main():
         test = locate('Send test notification')
         adb('logcat','-b','events','-c')
         press(test)
-        time.sleep(2)
+        time.sleep(1)
+        log = shell('logcat','-b','events','-d')
+        lines = [line for line in log.splitlines() if 'notification_alert' in line and package in line]
+        entries = [line for line in log.splitlines() if 'notification_enqueue' in line and package in line]
+        print('::notice::System notification events: '+str((entries[-1:],lines))[:560])
+        audio = shell('dumpsys','audio')
+        print('::notice::Notification audio: '+str([line.strip() for line in audio.splitlines() if 'USAGE_NOTIFICATION ' in line or 'mRingerMode' in line][-4:])[:640])
         records = shell('dumpsys','notification','--noredact').split('Historical notifications')[0]
         channel = 'reminders.silent.1' if silent else 'reminders.bell.1'
         assert any(package in n.splitlines()[0] and 'sample' in n and channel in n for n in records.split('NotificationRecord(')[1:]), 'No test notification on '+channel
-        lines = shell('logcat','-b','events','-d','-s','notification_alert:I').splitlines()
+        samples = [n for n in records.split('NotificationRecord(')[1:] if package in n.splitlines()[0] and 'sample' in n.splitlines()[0]]
+        print('::notice::Sample: '+str([v.strip() for v in samples[0].splitlines() if any(k in v for k in ('mSound=', 'mIntercept=', 'mImportance=', 'mAudiblyAlerted=', 'mLastAudiblyAlertedMs='))][:6])[:500])
+        assert channel in samples[0].splitlines()[0], 'Incorrect active channel'
+        assert any('notification_enqueue' in line for line in entries), 'No fresh event log'
         beep = any(package in line and re.search(r',[01],1,[01]\]',line) for line in lines)
         assert beep != silent, f'{channel} unexpected beep={beep}: {lines[-2:]}'
         print(f'::notice::{channel} persisted after restart, sample delivered, system beep={beep}')
