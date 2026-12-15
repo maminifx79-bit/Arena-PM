@@ -113,9 +113,9 @@ class HybridMergerTest {
     @Test fun parsesOnlineNoteOutcomeAndStripsHallucinatedIds() {
         val json = JSONObject()
             .put("schema_version", "1.0")
-            .put("corrected_transcript", "می روم که گزارش را بنویسم")
+            .put("corrected_transcript", "می نویسم و برنامه ریزی می کنم.")
             .put("suggested_title", "گزارش هفتگی")
-            .put("formatted_body", "می روم که گزارش را بنویسم.")
+            .put("formatted_body", "می نویسم و برنامه ریزی می کنم.")
             .put("summary", "نوشتن گزارش هفتگی")
             .put("extracted_tasks", JSONArray()
                 .put(
@@ -139,8 +139,8 @@ class HybridMergerTest {
             now = now,
             zone = zone,
             mode = "smart_format",
-            transcript = "می روم که گزارش را بنویسم",
-            offlineTranscript = "می روم که گزارش را بنویسم",
+            transcript = "می نویسم و برنامه ریزی می کنم.",
+            offlineTranscript = "می نویسم و برنامه ریزی می کنم.",
             title = "",
             notebook = "",
             precedingContext = "",
@@ -152,7 +152,8 @@ class HybridMergerTest {
         val parsed = HybridNoteMerger.parse(json, req, usedAudioStt = true)
         assertTrue(parsed.usedAudioStt)
         assertEquals("گزارش هفتگی", parsed.suggestedTitle)
-        assertTrue(parsed.formattedBody.contains("می‌روم"))
+        assertTrue(parsed.formattedBody.contains("می‌نویسم"))
+        assertTrue(parsed.formattedBody.contains("برنامه‌ریزی"))
         assertEquals(2, parsed.extractedTasks.size)
 
         val validTask = parsed.extractedTasks[0]

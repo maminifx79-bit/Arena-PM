@@ -386,8 +386,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,tr("Back", "بازگشت")) }
                 Column(Modifier.weight(1f)) {
                     Text(title,fontWeight = FontWeight.Bold,fontSize = 28.sp,lineHeight = 40.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
-                    if (page == Page.TODAY) Text(tr("${weekday(day)}, ${SolarDate.from(day).display()}", "${RelativeDates.days[day.dayOfWeek.value-1]}، ${SolarDate.from(day).display()}"),fontSize = 13.sp,color = colors.onSurfaceVariant)
-                    else if (project != null) Text(tr("$count open  ·  $progress done", "$count باز  ·  $progress انجام‌شده").faDigits(),color = colors.onSurfaceVariant, fontSize = 13.sp)
+                    if (page == Page.TODAY) Text(tr("${weekday(day)}, ${SolarDate.from(day).display()}", "${RelativeDates.days[day.dayOfWeek.value-1]}، ${SolarDate.from(day).display()}"),fontSize = 13.sp,color = colors.onSurfaceVariant,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                    else if (project != null) Text(tr("$count open  ·  $progress done", "$count باز  ·  $progress انجام‌شده").faDigits(),color = colors.onSurfaceVariant, fontSize = 13.sp,maxLines = 1,overflow = TextOverflow.Ellipsis)
                 }
                 OnlineSwitchPill(
                     enabled = onlineEnabled,

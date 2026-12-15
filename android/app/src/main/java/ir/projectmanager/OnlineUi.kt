@@ -75,19 +75,19 @@ fun OnlineSwitchPill(
         ),
     ) {
         Row(
-            Modifier.padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            Modifier.padding(start = 7.dp, end = 2.dp, top = 1.dp, bottom = 1.dp).height(26.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Icon(
                 if (active) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(14.dp),
                 tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 if (active) tr("Online+", "آنلاین+") else tr("Offline", "آفلاین"),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -96,17 +96,17 @@ fun OnlineSwitchPill(
             Switch(
                 checked = active,
                 onCheckedChange = { onToggle() },
-                modifier = Modifier.scale(0.68f).height(24.dp),
+                modifier = Modifier.scale(0.58f).width(34.dp).height(20.dp),
             )
             if (configured) {
                 IconButton(
                     onClick = onConfigure,
-                    modifier = Modifier.size(26.dp).testTag("onlineConfigButton"),
+                    modifier = Modifier.size(22.dp).testTag("onlineConfigButton"),
                 ) {
                     Icon(
                         Icons.Rounded.Tune,
                         contentDescription = tr("Online AI settings", "تنظیمات هوش آنلاین"),
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
