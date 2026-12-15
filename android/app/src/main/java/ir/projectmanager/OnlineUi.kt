@@ -17,13 +17,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -133,6 +137,7 @@ fun OnlineSetupDialog(
     var useForNotes by remember { mutableStateOf(initial.useForNotes) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
+    var saveError by remember { mutableStateOf("") }
 
     val candidate = OnlineConfig(
         mode = mode,
@@ -145,22 +150,51 @@ fun OnlineSetupDialog(
         useForNotes = useForNotes,
     )
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                tr("Hybrid Online + Offline AI", "تقویت آنلاین + آفلاین"),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .padding(20.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        tr("Hybrid Online + Offline AI", "تقویت آنلاین + آفلاین"),
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(tr("Cancel", "انصراف"))
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    CloudVault.save(ctx, candidate)
+                                    dao.storeSettings(listOf(Setting("online.assist", "true")))
+                                }.onSuccess {
+                                    onSaved(true)
+                                }.onFailure {
+                                    saveError = tr("Could not save encrypted credentials.", "ذخیرهٔ امن کلید ممکن نشد.")
+                                }
+                            }
+                        },
+                        enabled = candidate.isValid(),
+                        modifier = Modifier.testTag("saveOnlineConfig"),
+                    ) {
+                        Text(tr("Save & Turn ON", "ذخیره و روشن"))
+                    }
+                }
+                HorizontalDivider()
+                if (saveError.isNotBlank()) {
+                    Text(saveError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 Text(
                     tr(
                         "When ON, online speech & LLM models boost accuracy on top of the offline engine. When OFF, the app stays 100% offline with zero network calls.",
@@ -211,7 +245,7 @@ fun OnlineSetupDialog(
 
                 EditorOutline(
                     value = baseUrl,
-                    change = { baseUrl = it; testResult = null },
+                    change = { baseUrl = it; testResult = null; saveError = "" },
                     modifier = Modifier.fillMaxWidth().testTag("onlineBaseUrl"),
                     singleLine = true,
                     limit = 500,
@@ -231,12 +265,12 @@ fun OnlineSetupDialog(
 
                 val maskTransform = remember {
                     OutputTransformation {
-                        for (i in 0 until length) replace(i, i + 1, "•")
+                        if (length > 0) replace(0, length, "•".repeat(length))
                     }
                 }
                 EditorOutline(
                     value = secret,
-                    change = { secret = it; testResult = null },
+                    change = { secret = it; testResult = null; saveError = "" },
                     modifier = Modifier.fillMaxWidth().testTag("onlineSecret"),
                     singleLine = true,
                     limit = 500,
@@ -318,9 +352,10 @@ fun OnlineSetupDialog(
                     if (currentlyEnabled) {
                         TextButton(onClick = {
                             scope.launch {
-                                CloudVault.save(ctx, candidate)
-                                dao.storeSettings(listOf(Setting("online.assist", "false")))
-                                onSaved(false)
+                                runCatching {
+                                    CloudVault.save(ctx, candidate)
+                                    dao.storeSettings(listOf(Setting("online.assist", "false")))
+                                }.onSuccess { onSaved(false) }
                             }
                         }) {
                             Text(tr("Switch to Offline", "خاموش و آفلاین"))
@@ -337,26 +372,6 @@ fun OnlineSetupDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    scope.launch {
-                        CloudVault.save(ctx, candidate)
-                        dao.storeSettings(listOf(Setting("online.assist", "true")))
-                        onSaved(true)
-                    }
-                },
-                enabled = candidate.isValid(),
-                modifier = Modifier.testTag("saveOnlineConfig"),
-            ) {
-                Text(tr("Save & Turn ON", "ذخیره و روشن کردن"))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(tr("Cancel", "انصراف"))
-            }
-        },
-    )
+        }
+    }
 }
