@@ -1,5 +1,11 @@
 # تغییرات
 
+## [1.0.0-preview.13] — ۲۰۲۶-۱۲-۱۵
+
+- افزودن کلید فوری «آنلاین+ / آفلاین» (`OnlineSwitchPill`) در بالای داشبورد کارها و یادداشت‌ها و برگهٔ راه‌اندازی درون‌پنجره‌ای (`OnlineSetupDialog`) همراه با نگهداری امن کلید API/توکن در Android Keystore AES-256-GCM (`CloudVault`) روی نخ پس‌زمینه (`Dispatchers.IO`).
+- اجرای ۱۰۰٪ آفلاین هنگام خاموش بودن کلید (بدون هیچ تماس شبکه‌ای) و ترکیب هوشمند آنلاین + آفلاین هنگام روشن بودن برای کارها و فرمان‌های صوتی (`HybridMerger`، `OnlineClient`، `QuickAdd` و ارسال اختیاری صوت ضبط‌شده در `Dictation`) و برای ویرایش هوشمند، خلاصه‌سازی و استخراج کار از یادداشت‌ها (`NoteSpace`، `OnlineNoteReviewDialog` و اندپوینت جدید `/v1/notes/analyze` در سرور `backend/app/notes.py`).
+- ثبت آزمون‌های جدید `OnlineProtocolTest`، `HybridMergerTest`، `OnlineAssistUiTest` و `backend/tests/test_notes.py` و به‌روزرسانی `docs/PRIVACY.md`.
+
 ## [1.0.0-preview.12] — ۲۰۲۶-۱۲-۱۵
 
 - رفع زمان و یادآور ناخواسته برای کارهای بدون ساعت (`undated != "on"`، حذف پرکردن خودکار ۰۹:۰۰ در `QuickParser`/`SuggestionEditor`/`LocalCommand`).
