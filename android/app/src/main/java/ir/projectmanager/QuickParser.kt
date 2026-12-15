@@ -160,7 +160,8 @@ object QuickParser {
                 val sharedWeek = !endsAction && weekday.matchAt(tail,0) != null &&
                     weeklyPrefix.containsMatchIn(current.takeLast(96))
                 val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
-                    schedule(tail) || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
+                    tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری") ||
+                    (!endsAction && schedule(tail))
                 val hasNominalTask = current.isNotBlank() && standaloneNominal.containsMatchIn(current)
                 val tailAction = tail.replace(commToken, "").trim()
                 val predicateTail = verb.containsMatchIn(tailAction) && tailAction.split(' ').size <= 4 && !standaloneNominal.containsMatchIn(tailAction)
@@ -172,12 +173,13 @@ object QuickParser {
                 if (shouldSplit) {
                     parts += current.toString()
                     current.clear()
+                    endsAction = false
                 }
                 // All verb alternatives end at the end of a single word. Only
                 // the new clause can determine the suffix of the combined text.
                 if (current.isNotEmpty()) current.append(" و ")
                 current.append(tail)
-                endsAction = verb.containsMatchIn(tailAction)
+                if (!metadata) endsAction = verb.containsMatchIn(tailAction)
             }
             if (parts.isNotEmpty() && (offset.matches(current) || remind.matches(current) || priorityTerms.values.any { it.matches(current) })) {
                 parts[parts.lastIndex] += " $current"
@@ -433,6 +435,7 @@ object QuickParser {
             val summary = if (linked) speech.restore(title) else if (compact) discourse.summarize(title) else title
             if (voice && SpeechText.ghostTask(summary)) return@mapIndexedNotNull null
             val bareFragment = title.isBlank() ||
+                Regex("^(?:رو|را|تا) ").containsMatchIn(title) ||
                 Regex("^(?:رو|را|تا) ").containsMatchIn(summary) ||
                 Regex("^(?:(?:باید|نباید|حتما|لطفا|می[ ‌]?خوام|می[ ‌]?خواهم|لازمه) )*(?:بفرستم|بدم|بدهم|بگیرم|بزنم|بخرم|کنم|بذارم|بگذارم|برم|ببرم|بیارم|بنویسم|بپردازم|ببینم|بخونم|بپرسم|بگم|بندازم|بشم|بشه|انجام بدم|ارسال کنم)$").matches(summary)
             if (bareFragment) warnings += "عنوان کار را بررسی کنید"
