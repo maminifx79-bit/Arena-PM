@@ -1,5 +1,12 @@
 # تغییرات
 
+## [1.0.0-preview.14] — ۲۰۲۶-۱۲-۱۵
+
+- تبدیل کلید بالای صفحه (`OnlineSwitchPill`) به یک کلید ساده و فوری تک‌ضربه‌ای برای روشن/خاموش کردن حالت آنلاین بدون نیاز به وارد کردن کلید API، نشانی سرور یا فرم پیکربندی (`CloudVault`، `MainActivity`، `SettingsPanel`).
+- افزودن تحلیل آنلاین خودکار و بدون کلید (`OnlineSpeechBridge` با لولهٔ صوتی `EXTRA_AUDIO_SOURCE` در API 33+ و ابهام‌زدایی فارسی از طریق HTTPS در `OnlineClient` همراه با بازگشت خودکار آفلاین در نبود اینترنت).
+- افزودن حافظهٔ خودآموز روی دستگاه (`AdaptiveMemory`) برای یادگیری اصلاح واژه‌ها و ارتباط کلیدواژه‌های کارها با پروژه‌ها در `QuickAdd`، `Dictation`، `NoteSpace`، `Editors` و `ProjectVocabulary` تا هم حالت آنلاین و هم حالت آفلاین به‌مرور دقیق‌تر شوند.
+- افزودن آزمون‌های `AdaptiveMemoryTest`، گسترش `OnlineProtocolTest` و بازبینی `OnlineAssistUiTest`.
+
 ## [1.0.0-preview.13] — ۲۰۲۶-۱۲-۱۵
 
 - افزودن کلید فوری «آنلاین+ / آفلاین» (`OnlineSwitchPill`) در بالای داشبورد کارها و یادداشت‌ها و برگهٔ راه‌اندازی درون‌پنجره‌ای (`OnlineSetupDialog`) همراه با نگهداری امن کلید API/توکن در Android Keystore AES-256-GCM (`CloudVault`) روی نخ پس‌زمینه (`Dispatchers.IO`).
