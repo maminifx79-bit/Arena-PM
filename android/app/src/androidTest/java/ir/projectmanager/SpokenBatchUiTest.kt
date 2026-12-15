@@ -106,4 +106,49 @@ class SpokenBatchUiTest {
         rule.onNodeWithText(phrase.text).performScrollTo().performClick()
         rule.onNodeWithTag("quickInput").assertTextContains(phrase.text+"\n"+tail)
     }
+
+    @Test fun pausedNaturalPersianSentenceAutoFilesAsSingleTask() {
+        val activity = rule.activity
+        val db = activity.store
+        val dao = db.records()
+        val existing = Project(name = "پروژه منابع")
+        runBlocking { dao.saveProject(existing, emptyList()) }
+        val projects = runBlocking { dao.projects().first() }
+        val before = runBlocking { dao.tasksIncludingTrash().first().size }
+        val saved = AtomicReference<Receipt>()
+        val voice = Dictation().apply { start = { listening = true } }
+        lateinit var send: (String) -> Unit
+        val today = LocalDate.of(2026, 12, 13)
+        rule.runOnUiThread {
+            activity.setContent {
+                QuickAdd(true, today, ZoneId.of("Asia/Tehran"), null, null, projects, emptyList(),
+                    emptyList(), emptyList(), null, emptyMap(), {}, dictation = { _, receive ->
+                        SideEffect { send = receive }
+                        voice
+                    }) { saved.set(it) }
+            }
+        }
+        rule.waitUntil(8000) { voice.listening }
+        rule.runOnIdle {
+            send("پروژه منابع")
+            send("قرارداد پرسنل")
+            send("رو تا اخر هفته")
+            send("باید ارسال کنم")
+            voice.listening = false
+            voice.completed = true
+        }
+        rule.waitUntil(10000) { saved.get() != null }
+        val receipt = saved.get()
+        assertTrue(receipt.created.isEmpty())
+        assertEquals(1, receipt.tasks.size)
+        val task = runBlocking { dao.task(receipt.tasks.single())!! }
+        assertEquals(existing.id, task.project_id)
+        assertEquals("ارسال قرارداد پرسنل", task.title)
+        assertEquals(today.plusDays(5).toString(), task.due_date)
+        assertEquals(before + 1, runBlocking { dao.tasksIncludingTrash().first().size })
+        runBlocking {
+            db.undoCapture(receipt)
+            dao.removeProject(existing.id, null)
+        }
+    }
 }

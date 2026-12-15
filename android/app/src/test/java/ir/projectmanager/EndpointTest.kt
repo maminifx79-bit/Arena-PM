@@ -39,15 +39,20 @@ class EndpointTest {
         assertEquals("بهار",rows.last().newProject)
         assertEquals("جلسه ساعت هشت\nخرید نان",SpeechText.taskBatch("جلسه ساعت هشت\nخرید نان"))
         val sentence = "پروژه منابع قرارداد پرسنل رو تا اخر هفته باید ارسال کنم"
-        for (broken in listOf(
-            "پروژه منابع\nقرارداد پرسنل رو تا اخر هفته باید ارسال کنم",
-            "پروژه منابع قرارداد پرسنل\nرو تا اخر هفته باید ارسال کنم",
-            "پروژه منابع قرارداد پرسنل رو\nتا اخر هفته باید ارسال کنم",
-            "پروژه منابع قرارداد پرسنل رو تا اخر هفته\nباید ارسال کنم"
-        )) {
+        val hr = listOf(Vocabulary("hr", listOf("منابع")))
+        val friday = day.plusDays(5)
+        var sentencePauses = 0
+        for (broken in breaks(sentence)) {
             assertEquals(sentence, SpeechText.taskBatch(broken, setOf("منابع")), broken)
+            val rows = QuickParser.parse(broken, day, hr, voice = true)
+            assertEquals(1, rows.size, broken)
+            assertEquals("hr", rows.single().project, broken)
+            assertEquals(friday, rows.single().date, broken)
+            assertEquals("ارسال قرارداد پرسنل", rows.single().title, broken)
+            assertFalse(rows.single().needsReview, broken)
+            sentencePauses++
         }
-        println("GOLDEN $count atomic project/date/time pause combinations")
+        println("GOLDEN $count+$sentencePauses atomic project/date/time pause combinations")
     }
 
     @Test fun punctuationSurvivesAnySplitAndReview() {

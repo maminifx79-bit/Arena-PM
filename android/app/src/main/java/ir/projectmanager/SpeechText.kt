@@ -33,12 +33,14 @@ object SpeechText {
     private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
     // End-of-speech boundaries are not list separators. Only stitch where
     // either side supplies an unfinished grammatical unit, not two commands.
-    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|واسه|با|به|از|توی|تو|در|داخل|روی|بدون|راجع به|در مورد|درباره|بابت|پیش|قبل|تماس|زنگ|رو|را|تا|و|که|باید|نباید|لطفا|می خوام|می خواهم|لازمه|قرار شد|قراره)$")
+    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|واسه|با|به|از|توی|تو|در|داخل|روی|بدون|راجع به|در مورد|درباره|بابت|پیش|قبل|تماس|زنگ|رو|را|تا|و|که|باید|نباید|لطفا|می خوام|می خواهم|لازمه|قرار شد|قراره|آخر|اخر|پایان)$")
     private val continuation = Regex("^(?:رو|را|تا|که|هم|باید|نباید|می ?خوام|می ?خواهم|لازمه|لازم است|قرار شد|قراره|حتما|لطفا|به|از|با|توی|تو|در|روی|برای|واسه|درباره|در مورد|راجع به|بابت|پیش از|قبل از|بعد از|بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|ارسال کنم|انجام بدم|آماده کنم|تکمیل کنم|پرداخت کنم|هماهنگ کنم|پیگیری کنم|ثبت کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|ظهر|بعدازظهر|بعد از ظهر|غروب|نه ببخشید|نه منظورم|فوری|مهم|ضروری|اولویت)(?: |$)")
     private val separate = Regex("^(?:(?:برای|توی|تو|در|داخل|واسه|از) )?(?:پروژه|سکشن|section|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
     private val completed = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بزنم|بزنیم|بزن|بزنه|بگیرم|بگیریم|بگیر|بگیره|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|دارم|داریم|داره|بنویسم|بنویسیم|بنویس|بنویسه|بپردازم|بپردازیم|بپرداز|بذارم|بگذارم|بذاریم|بذار|بذاره|ببرم|ببریم|بیارم|بیاریم|ببینم|ببینیم|بخونم|بخونیم|بپرسم|بگم|بگویم|بندازم|بشورم|بچینم|ببندم|بسازم|بشم|بشیم|بشه|شود|میشه|می شه|باشه|فوریه|مهمه|ضروریه|بدمش|بگیرمش|بفرستمش|ببرمش)$")
     private val pauseDate = Regex("(?:^| )$date$")
     private val dateSpan = Regex("(?<!\\S)$date(?!\\S)")
+    private val hasScheduleExpr = Regex("(?:^| )(?:$date|ساعت \\S+)(?: |$)")
+    private val standaloneTaskLine = Regex("^(?:(?:با|به) \\S+ (?:تماس|زنگ)|(?:خرید|پرداخت|ارسال|بررسی|طراحی|تماس|جلسه) \\S+)")
     private val nameStart = Regex("(?<!\\S)(?:برای |توی |تو |در |داخل |واسه )?پروژه(?: ی)? ")
     private val headerOnlyLine = Regex("^(?:(?:خب|حالا|بریم سراغ|بریم روی|برای|واسه|توی|تو|در|داخل|روی|بدون) )*(?:پروژه(?: ی)?|سکشن|section|بخش|قسمت|#[^ ]*|/[^ ]*) +(.+)$")
     private val headerActionNoun = Regex("^(?:خرید|پرداخت|ارسال|بررسی|تماس|جلسه|طراحی|گزارش|فاکتور|پوستر|لوگو|قرارداد|فایل|ایمیل|نامه|پیگیری|هماهنگی|تکمیل|تحویل|واریز|ثبت|مرور|کار|تسک|نان)$")
@@ -95,10 +97,20 @@ object SpeechText {
             for (i in 1 until parts.size) {
                 val start = normalized[i]
                 val end = normalized[i-1]
+                val laterCompletes = (i until parts.size).any { j ->
+                    if (j > i && separate.containsMatchIn(normalized[j])) return@any false
+                    completed.containsMatchIn(normalized[j])
+                }
                 val join = inside[offset] || !separate.containsMatchIn(start) && (
                     isHeaderOnly(end, names, looseNames) ||
                     dangling.containsMatchIn(end) ||
-                    (!completed.containsMatchIn(end) && (continuation.containsMatchIn(start) || pauseDate.containsMatchIn(end) || isPredicateTail(start)))
+                    (!completed.containsMatchIn(end) && (
+                        continuation.containsMatchIn(start) ||
+                        pauseDate.containsMatchIn(end) ||
+                        isPredicateTail(start) ||
+                        (!hasScheduleExpr.containsMatchIn(end) && !standaloneTaskLine.containsMatchIn(end) &&
+                            !standaloneTaskLine.containsMatchIn(start) && laterCompletes)
+                    ))
                 )
                 append(if (join) ' ' else '\n')
                 append(parts[i])

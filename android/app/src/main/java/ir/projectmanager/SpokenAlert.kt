@@ -3,7 +3,7 @@ package ir.projectmanager
 /** Only match a reminder instruction, not a narrative such as «یک روز قبل از سفر». */
 internal object SpokenAlert {
     private val amount = "(?:نیم|ربع|${SpokenClock.num})"
-    private const val command = "(?:(?:بهم|به من) )?(?:یادم (?:بندازی|بندازه|بنداز)|یادآوری کن|یاد اوری کن|یاد آوری کن|یادآور (?:بذار|بگذار)|خبرم کن)"
+    private const val command = "(?:(?:بهم|به من) )?(?:یادم (?:بندازی|بندازه|بنداز)|یادآوری کن|یاد اوری کن|یاد آوری کن|یادآور (?:بذار|بگذار)|خبرم کن)|(?:بهم|به من) (?:یادم بندازم|یادآوری کنم|یاد آوری کنم|یاد اوری کنم)"
     private val lead = "(?:از )?($amount) ?(ساعت|دقیقه|روز)(?: و (نیم|ربع))? (?:قبل|زودتر)ش?(?: هم)?"
     private val instruction = "(?:(?:سر موعد|سر ساعت|همون موقع|همان موقع) )?$command"
     val atDue = Regex("(?<!\\S)(?:سر موعد|سر ساعت|همون موقع|همان موقع) $command(?!\\S)")

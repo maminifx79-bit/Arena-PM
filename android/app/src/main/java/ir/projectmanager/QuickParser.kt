@@ -190,6 +190,17 @@ object QuickParser {
             val previous = joined.lastOrNull()
             val prevAction = previous?.replace(commToken, "")?.trim().orEmpty()
             val prevNoVerb = previous != null && !verb.containsMatchIn(prevAction)
+            val laterSuppliesVerb = prevNoVerb && !standaloneNominal.containsMatchIn(previous!!) &&
+                !verb.containsMatchIn(part.replace(commToken, "").trim()) &&
+                !destHeader.containsMatchIn(part) && !standaloneNominal.containsMatchIn(part) && run {
+                var j = i + 1
+                var found = false
+                while (j < parts.size && !destHeader.containsMatchIn(parts[j]) && !standaloneNominal.containsMatchIn(parts[j])) {
+                    if (verb.containsMatchIn(parts[j].replace(commToken, "").trim())) { found = true; break }
+                    j++
+                }
+                found
+            }
             val hoistDest = prevNoVerb && !destHeader.containsMatchIn(previous!!) &&
                 !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
@@ -202,6 +213,7 @@ object QuickParser {
             } else if (previous != null && (
                 schedule(previous) ||
                 (i == parts.lastIndex && schedule(part)) ||
+                laterSuppliesVerb ||
                 (prevNoVerb && !destHeader.containsMatchIn(part) && (
                     part.startsWith("رو ") || part.startsWith("را ") || part.startsWith("تا ") ||
                     part.startsWith("باید ") || part.startsWith("نباید ") || part.startsWith("می خوام ") || part.startsWith("می خواهم ") ||

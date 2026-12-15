@@ -47,7 +47,7 @@ internal object SpeechContext {
             val tail = candidate.drop(before.length).split(' ')
             val size = known(tail) ?: return@filter false
             val count = after.size - (tail.size-size)
-            count in 1..10 && after.drop(count) == tail.drop(size) &&
+            count in 1..10 && after.drop(count).map(Persian::looseKey) == tail.drop(size).map(Persian::looseKey) &&
                 after.take(count).none { word -> word.any(Char::isDigit) || word in protected } &&
                 tail.take(size).none { word -> word.any(Char::isDigit) || word in protected }
         }.distinctBy(Persian::key)

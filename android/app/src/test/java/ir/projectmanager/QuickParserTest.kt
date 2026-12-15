@@ -236,5 +236,21 @@ class QuickParserTest {
             assertTrue(rows.isEmpty() || rows.all { it.needsReview }, broken)
             assertFalse(canAutoFile(rows, emptyList()), broken)
         }
+
+        val asrRemind = QuickParser.parse(
+            "پروژه منابع قرارداد پرسنل رو تا اخر هفته بهم یادآوری کنم",
+            today, hr, voice = true
+        ).single()
+        assertEquals("hr", asrRemind.project)
+        assertEquals(friday, asrRemind.date)
+        assertEquals(0, asrRemind.reminder)
+        assertTrue(asrRemind.title.contains("قرارداد پرسنل"))
+
+        val contextPick = SpeechContext.choose(
+            "پروژه مناب قرارداد پرسنل رو تا اخر هفته باید ارسال کنم",
+            listOf("پروژه منابع قرارداد پرسنل رو تا آخر هفته باید ارسال کنم"),
+            setOf("منابع")
+        )
+        assertEquals("پروژه منابع قرارداد پرسنل رو تا آخر هفته باید ارسال کنم", contextPick)
     }
 }
