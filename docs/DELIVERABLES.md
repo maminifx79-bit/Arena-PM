@@ -54,6 +54,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/NotesTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/NotificationTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/OfflineSpeechTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/OnlineAssistUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/Preview2Audit.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ProjectUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/QuickAddTest.kt`
@@ -79,6 +80,7 @@
 - `android/app/src/main/java/ir/projectmanager/Backup.kt`
 - `android/app/src/main/java/ir/projectmanager/BackupPanel.kt`
 - `android/app/src/main/java/ir/projectmanager/CalendarScreen.kt`
+- `android/app/src/main/java/ir/projectmanager/CloudVault.kt`
 - `android/app/src/main/java/ir/projectmanager/Communication.kt`
 - `android/app/src/main/java/ir/projectmanager/DailyWorker.kt`
 - `android/app/src/main/java/ir/projectmanager/Dates.kt`
@@ -89,6 +91,7 @@
 - `android/app/src/main/java/ir/projectmanager/EditorInput.kt`
 - `android/app/src/main/java/ir/projectmanager/Editors.kt`
 - `android/app/src/main/java/ir/projectmanager/ForegroundRefresh.kt`
+- `android/app/src/main/java/ir/projectmanager/HybridMerger.kt`
 - `android/app/src/main/java/ir/projectmanager/LocalCommand.kt`
 - `android/app/src/main/java/ir/projectmanager/MainActivity.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
@@ -99,6 +102,8 @@
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
 - `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
 - `android/app/src/main/java/ir/projectmanager/OfflineSpeech.kt`
+- `android/app/src/main/java/ir/projectmanager/OnlineClient.kt`
+- `android/app/src/main/java/ir/projectmanager/OnlineUi.kt`
 - `android/app/src/main/java/ir/projectmanager/PermissionSetup.kt`
 - `android/app/src/main/java/ir/projectmanager/Persian.kt`
 - `android/app/src/main/java/ir/projectmanager/ProjectVocabulary.kt`
@@ -152,7 +157,9 @@
 - `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
+- `android/app/src/test/java/ir/projectmanager/HybridMergerTest.kt`
 - `android/app/src/test/java/ir/projectmanager/NoteLanguageTest.kt`
+- `android/app/src/test/java/ir/projectmanager/OnlineProtocolTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PermissionSetupTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PersianTest.kt`
 - `android/app/src/test/java/ir/projectmanager/QuickParserTest.kt`
@@ -191,7 +198,9 @@
 - `backend/app/limits.py`
 - `backend/app/main.py`
 - `backend/app/normalization.py`
+- `backend/app/notes.py`
 - `backend/app/prompts/extract_v2.md`
+- `backend/app/prompts/note_v1.md`
 - `backend/app/providers.py`
 - `backend/config.example.env`
 - `backend/requirements-dev.txt`
@@ -203,6 +212,7 @@
 - `backend/tests/test_health.py`
 - `backend/tests/test_live.py`
 - `backend/tests/test_normalization.py`
+- `backend/tests/test_notes.py`
 - `docs/AI_PROVIDERS.md`
 - `docs/API_SETUP.md`
 - `docs/ARCHITECTURE.md`

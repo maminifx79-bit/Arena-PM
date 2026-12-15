@@ -31,6 +31,8 @@ class Dictation {
     var error by mutableStateOf("")
     var elapsed by mutableIntStateOf(0)
     var level by mutableFloatStateOf(0f)
+    var recordedWav by mutableStateOf<ByteArray?>(null)
+    var audioTruncated by mutableStateOf(false)
 }
 
 // Drain the microphone independently of decoding. Bound queued PCM to 10 seconds;
@@ -66,7 +68,8 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 
 @Composable
 fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
-                      dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false, projectKeys: Set<String> = emptySet(),
+                      dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false,
+                      projectKeys: Set<String> = emptySet(), recordAudio: Boolean = false,
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
@@ -75,6 +78,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val glossary by rememberUpdatedState(remember(dictionary) { SpeechDictionary(dictionary) })
     val personal by rememberUpdatedState(remember(noteDictionary) { SpeechDictionary(noteDictionary) })
     val names by rememberUpdatedState(projectKeys)
+    val captureAudio by rememberUpdatedState(recordAudio)
     val receive by rememberUpdatedState(onWords)
     val keepGoing by rememberUpdatedState(continuous)
     var background by remember { mutableStateOf(false) }
@@ -90,10 +94,28 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         voice.elapsed = 0
         voice.error = ""
         voice.partial = ""
+        voice.recordedWav = null
+        voice.audioTruncated = false
         voice.preparing = true
         voice.listening = true
         scope.launch {
             var received = false
+            val pcmStream = if (captureAudio) java.io.ByteArrayOutputStream(64 * 1024) else null
+            var truncated = false
+            fun appendPcm(samples: ShortArray) {
+                val out = pcmStream ?: return
+                val room = Wav.MAX_BYTES - out.size()
+                if (room < 2) { truncated = true; return }
+                val count = minOf(samples.size, room / 2)
+                if (count < samples.size) truncated = true
+                val bytes = ByteArray(count * 2)
+                for (i in 0 until count) {
+                    val s = samples[i].toInt()
+                    bytes[i * 2] = (s and 0xFF).toByte()
+                    bytes[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                }
+                out.write(bytes)
+            }
             fun deliver(segment: Transcript) {
                 val options = segment.choices()
                 val candidate = if (!notes && (segment.uncertain || options.isNotEmpty()))
@@ -119,6 +141,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                     var lastText = 0
                     var hasWords = false
                     capture(stop, ready = { withContext(Dispatchers.Main) { voice.preparing = false } }) { chunk ->
+                        appendPcm(chunk)
                         val result = decoder.feed(chunk)
                         val useful = result != null && result.words.isNotBlank() && (notes || !SpeechText.ghostTask(result.words))
                         frames++
@@ -138,7 +161,19 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                         }
                     }
                     val tail = decoder.finish()
-                    withContext(Dispatchers.Main) { deliver(tail) }
+                    val wavBytes = pcmStream?.takeIf { it.size() >= 3200 }?.let { out ->
+                        val pcm = out.toByteArray()
+                        val header = Wav.header(pcm.size)
+                        ByteArray(header.size + pcm.size).also {
+                            header.copyInto(it, 0)
+                            pcm.copyInto(it, header.size)
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        deliver(tail)
+                        voice.recordedWav = wavBytes
+                        voice.audioTruncated = truncated
+                    }
                 }
                 if (!received && !voice.preparing) voice.error = tr("No speech detected. Try again or type.", "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید.")
                 voice.completed = received && !voice.uncertain && !background

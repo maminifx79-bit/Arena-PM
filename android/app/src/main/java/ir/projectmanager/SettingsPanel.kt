@@ -33,6 +33,10 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }
     var autoFile by remember { mutableStateOf(prefs["autoFile"] != "false") }
     var enhanced by remember { mutableStateOf(prefs["speech.enhanced"] == "true") }
+    var onlineAssist by remember(prefs["online.assist"]) { mutableStateOf(prefs["online.assist"] == "true") }
+    var onlineSetup by remember { mutableStateOf(false) }
+    var vaultVersion by remember { mutableIntStateOf(0) }
+    val onlineConfigured = remember(vaultVersion, onlineAssist) { CloudVault.isConfigured(ctx) }
     var glossary by remember { mutableStateOf(prefs["speech.dictionary"].orEmpty()) }
     val validGlossary = remember(glossary) { SpeechDictionary(glossary).valid }
     var compact by remember { mutableStateOf(prefs["compact"] != "false") }
@@ -50,7 +54,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()),Setting("alsoDue",alsoDue.toString()),Setting("undated",if (undated) "on" else "off")) + clocks.map { Setting("clock.${it.key}",it.value) })
+                                dao.storeSettings(listOf(Setting("online.assist",(onlineAssist && onlineConfigured).toString()),Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()),Setting("alsoDue",alsoDue.toString()),Setting("undated",if (undated) "on" else "off")) + clocks.map { Setting("clock.${it.key}",it.value) })
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profile.save(ctx) }
                             }.onSuccess {
                                     close()
@@ -77,6 +81,20 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Choice(tr("Theme", "ظاهر"),theme,mapOf("system" to tr("System", "سیستم"), "light" to tr("Light", "روشن"), "dark" to tr("Dark", "تاریک"))) { theme = it }
                 Choice(tr("Time zone", "منطقهٔ زمانی"),zone,mapOf("Asia/Tehran" to tr("Tehran", "تهران"), "Europe/Istanbul" to tr("Istanbul", "استانبول"), "Asia/Dubai" to tr("Dubai", "دبی"), "Europe/London" to tr("London", "لندن"), "UTC" to "UTC")) { zone = it }
                 Text(tr("Changing the time zone keeps local dates and times for open tasks and recalculates their reminders.", "با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود."))
+                HorizontalDivider()
+                Text(tr("Hybrid Online + Offline AI (Optional)", "تقویت آنلاین + آفلاین (اختیاری)"),style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Combine online AI with offline speech & parsing", "ترکیب هوش آنلاین با موتور آفلاین در کارها و یادداشت‌ها"),Modifier.weight(1f))
+                    Switch(onlineAssist && onlineConfigured, { checked ->
+                        if (checked && !onlineConfigured) onlineSetup = true else onlineAssist = checked
+                    }, modifier = Modifier.testTag("settingsOnlineSwitch"))
+                }
+                Text(tr("When OFF, the app makes zero internet requests and keeps 100% of offline capabilities.",
+                    "وقتی خاموش است، برنامه هیچ ارتباط اینترنتی برقرار نمی‌کند و تمام توان آفلاین بدون کوچک‌ترین تغییری فعال می‌ماند."),style=MaterialTheme.typography.bodySmall)
+                OutlinedButton({ onlineSetup = true },Modifier.fillMaxWidth().testTag("configureOnlineAi")) {
+                    Text(if (onlineConfigured) tr("Configure online AI provider & models", "تنظیم سرویس آنلاین، کلید و مدل‌ها")
+                    else tr("Set up online AI provider", "راه‌اندازی سرویس آنلاین"))
+                }
                 HorizontalDivider()
                 Text(tr("Persian speech & quick add", "گفتار و ثبت سریع"),style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("File tasks automatically after dictation", "ثبت و دسته‌بندی خودکار پس از پایان گفتار"),Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
@@ -120,5 +138,10 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
         if (guide) SpeechGuidePanel { guide = false }
         if (about) AboutPanel { about = false }
         if (backup) BackupPanel { backup = false }
+        if (onlineSetup) OnlineSetupDialog(dao, onlineAssist && onlineConfigured, { onlineSetup = false }) { enabled ->
+            onlineSetup = false
+            vaultVersion++
+            onlineAssist = enabled
+        }
     }
 }

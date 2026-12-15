@@ -192,9 +192,14 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                      val sectionNames = sections.filterNot { it.archived }.map { it.name }
                      (base + sectionNames + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
                  }
-                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,onWords=receive)
+                 val ctx = LocalContext.current
+                 val recordWav = remember(prefs["online.assist"]) {
+                     CloudVault.activeForTasks(ctx, prefs) && CloudVault.load(ctx).sendAudio
+                 }
+                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,recordAudio=recordWav,onWords=receive)
              }, saved: (Receipt) -> Unit) {
-    val db = LocalContext.current.db()
+    val ctx = LocalContext.current
+    val db = ctx.db()
     val scope = rememberCoroutineScope()
     val vocabulary = remember(projects,aliases,tasks) {
         lazy { ProjectVocabulary.build(projects,aliases,tasks) }
@@ -220,6 +225,15 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val voiceInput = (fromVoice || speech.listening) && !manualEdit
     val compact = prefs["compact"] != "false"
     val schedulePrefs = prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic","undated","alsoDue") }
+    val onlineTasks = remember(prefs["online.assist"]) { CloudVault.activeForTasks(ctx, prefs) }
+    val onlineConfig = remember(onlineTasks) { if (onlineTasks) CloudVault.load(ctx) else null }
+    var onlineOutcome by remember { mutableStateOf<HybridTaskOutcome?>(null) }
+    var onlineOutcomeSource by remember { mutableStateOf("") }
+    var onlineAnalyzing by remember { mutableStateOf(false) }
+    var onlineNotice by remember { mutableStateOf("") }
+    var offlineBackupInput by remember { mutableStateOf<String?>(null) }
+    var holdingAutoFile by remember { mutableStateOf(false) }
+    var wasListening by remember { mutableStateOf(false) }
     // Each request owns its result slot. A cancelled worker can never populate
     // a newer slot, even when the user changes A -> B -> A while it runs.
     val slot = remember(typed,vocabulary,defaultDay,current,sections,compact,schedulePrefs,initial,today,voiceInput,zone) {
@@ -240,7 +254,15 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
         }
     }
-    val preview = slot.value
+    val activeOnline = onlineOutcome?.takeIf { !speech.listening && typed == onlineOutcomeSource }
+    val preview = if (activeOnline != null) {
+        CapturePreview(
+            command = activeOnline.command,
+            targets = activeOnline.commandTargets,
+            suggestions = activeOnline.suggestions,
+            automatic = voiceInput && activeOnline.command == null && canAutoFile(activeOnline.suggestions, tasks),
+        )
+    } else slot.value
     val command = preview?.command
     val parsed = preview?.suggestions.orEmpty()
     val sourceText = input
@@ -305,14 +327,89 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 .onSuccess { saved(it) }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
         }
     }
+    fun triggerOnlineAnalysis(wav: ByteArray?, snapshot: String, holdAuto: Boolean) {
+        val cfg = onlineConfig ?: return
+        if (snapshot.isBlank() || onlineAnalyzing) return
+        if (!CloudVault.hasNetwork(ctx)) {
+            onlineNotice = tr("Offline — using offline analysis", "بدون اینترنت — تحلیل آفلاین حفظ شد")
+            holdingAutoFile = false
+            return
+        }
+        onlineAnalyzing = true
+        onlineNotice = ""
+        if (holdAuto) holdingAutoFile = true
+        val offlineAlts = speech.phrases.flatMap { it.alternatives }.distinct().take(6)
+        scope.launch {
+            runCatching {
+                val req = OnlineTaskRequest(
+                    now = java.time.ZonedDateTime.now(zone),
+                    zone = zone,
+                    transcript = snapshot,
+                    offlineTranscript = snapshot,
+                    offlineAlternatives = offlineAlts,
+                    projects = projects,
+                    aliases = aliases,
+                    sections = sections,
+                    openTasks = tasks,
+                    schedulePrefs = schedulePrefs,
+                )
+                val raw = OnlineClient().analyzeTasks(cfg, req, wav)
+                HybridTaskMerger.merge(
+                    raw = raw,
+                    projects = projects,
+                    aliases = aliases,
+                    sections = sections,
+                    tasks = tasks,
+                    today = today,
+                    zone = zone,
+                    currentProject = current,
+                    defaultDay = defaultDay,
+                    initialSection = initial,
+                    compact = compact,
+                    schedulePrefs = schedulePrefs,
+                )
+            }.onSuccess { outcome ->
+                if (input == snapshot) {
+                    if (outcome.transcript.isNotBlank() && outcome.transcript != snapshot) {
+                        offlineBackupInput = snapshot
+                        onlineOutcomeSource = outcome.transcript
+                        input = outcome.transcript
+                    } else {
+                        onlineOutcomeSource = snapshot
+                    }
+                    onlineOutcome = outcome
+                }
+                onlineAnalyzing = false
+                holdingAutoFile = false
+            }.onFailure {
+                onlineNotice = tr("Online unavailable — keeping offline result", "ارتباط آنلاین برقرار نشد — نتیجهٔ آفلاین حفظ شد")
+                onlineAnalyzing = false
+                holdingAutoFile = false
+            }
+        }
+    }
+    LaunchedEffect(speech.listening) {
+        if (speech.listening) {
+            wasListening = true
+            holdingAutoFile = onlineTasks
+            onlineNotice = ""
+        } else if (wasListening) {
+            wasListening = false
+            if (onlineTasks && input.isNotBlank()) {
+                triggerOnlineAnalysis(speech.recordedWav, input, holdAuto = true)
+            } else {
+                holdingAutoFile = false
+            }
+        }
+    }
     // Appending a second dictation must not silently approve an earlier uncertain segment.
     var reviewRequired by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(speech.uncertain,input) {
         if (input.isBlank()) reviewRequired = false
         else if (speech.uncertain) reviewRequired = true
     }
-    LaunchedEffect(speech.completed,speech.listening,preview) {
-        if (speech.completed && !speech.listening && preview != null) {
+    LaunchedEffect(speech.completed,speech.listening,preview,holdingAutoFile) {
+        if (speech.completed && !speech.listening && !holdingAutoFile && preview != null) {
             speech.completed = false
             if (!reviewRequired && !speech.uncertain && !manualEdit && prefs["autoFile"] != "false" && changes.isEmpty() && parsed.none { it.hasPastAlert(zone) } && preview.automatic) submit(automatic = true)
         }
@@ -381,6 +478,51 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
+            if (onlineTasks && !speech.listening) {
+                if (onlineAnalyzing) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(tr("Refining with online + offline AI…", "در حال تحلیل ترکیبی آنلاین + آفلاین…"), style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                    }
+                } else if (activeOnline != null) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.CloudDone, null, Modifier.size(16.dp), tint = colors.primary)
+                        Text(
+                            if (activeOnline.usedAudioStt) tr("Boosted with online voice + AI", "تقویت‌شده با گفتار و تحلیل آنلاین")
+                            else tr("Boosted with online AI", "تقویت‌شده با تحلیل آنلاین"),
+                            style = MaterialTheme.typography.labelMedium, color = colors.primary, modifier = Modifier.weight(1f)
+                        )
+                        val backup = offlineBackupInput
+                        if (backup != null) {
+                            TextButton({
+                                onlineOutcome = null
+                                onlineOutcomeSource = ""
+                                input = backup
+                                offlineBackupInput = null
+                            }, Modifier.testTag("revertOfflineTask")) {
+                                Text(tr("Use offline text", "متن آفلاین"))
+                            }
+                        }
+                    }
+                } else if (input.isNotBlank() && !busy) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { triggerOnlineAnalysis(null, input, holdAuto = false) },
+                            modifier = Modifier.testTag("onlineAnalyzeTasks"),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("Enhance online", "تحلیل آنلاین"), style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (onlineNotice.isNotBlank()) {
+                            Text(onlineNotice, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        }
+                    }
+                } else if (onlineNotice.isNotBlank()) {
+                    Text(onlineNotice, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
             if (!speech.listening && !busy && reviewable && changes.isEmpty()) {
                 Alternatives(speech.phrases) { index,choice ->
                     val suffix = speech.phrases.joinToString("\n") { it.text }

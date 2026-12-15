@@ -19,7 +19,13 @@ from starlette.exceptions import HTTPException
 from app.extraction.schema import Context, Request, Result
 from app.extraction.validator import validate
 from app.limits import Meter
-from app.providers import OpenAICompatible, Problem, SYSTEM
+from app.notes import (
+    NoteContext,
+    NoteEnhanceRequest,
+    NoteEnhanceResult,
+    validate_note_result,
+)
+from app.providers import NOTE_SYSTEM, OpenAICompatible, Problem, SYSTEM
 
 
 def problem(status, code, message):
@@ -57,7 +63,11 @@ class Guard:
             return await problem(exc.status, exc.code, exc.message)(
                 scope, receive, send
             )
-        limit = 262144 if scope["path"] == "/v1/tasks/extract" else self.size + 262144
+        limit = (
+            262144
+            if scope["path"] in ("/v1/tasks/extract", "/v1/notes/enhance")
+            else self.size + 262144
+        )
         length = request.headers.get("content-length", "0")
         if not length.isdecimal() or len(length) > 12 or int(length) > limit:
             return await problem(413, "SIZE_LIMIT", "حجم درخواست بیش از حد مجاز است.")(
@@ -310,6 +320,62 @@ def create_app(env=None, provider=None):
             "transcript": text,
             "result": await extract(Request(**metadata.model_dump(), transcript=text)),
         }
+
+    @app.post("/v1/notes/enhance", response_model=NoteEnhanceResult)
+    async def enhance_note(data: NoteEnhanceRequest):
+        if not data.transcript.strip():
+            raise Problem(422, "TRANSCRIPT_EMPTY", "متن خالی است.")
+
+        async def call(retry):
+            raw = await ai.enhance_note(data, retry > 0)
+            try:
+                return validate_note_result(raw, data)
+            except (ValueError, TypeError):
+                raise Problem(
+                    422,
+                    "EXTRACTION_FAILED",
+                    "نتیجه پردازش یادداشت معتبر نبود. دوباره تلاش کنید.",
+                ) from None
+
+        estimate = (
+            (len(NOTE_SYSTEM.encode()) + len(data.model_dump_json().encode()) + 512)
+            * cost_in
+            + 6000 * cost_out
+        ) / 1_000_000
+        return await attempt(call, estimate if cost_in and cost_out else 0)
+
+    @app.post("/v1/notes/process")
+    async def process_note(
+        audio: list[UploadFile] = File(),
+        request_id: UUID = Form(),
+        context: str = Form(),
+        offline_transcript: str = Form(""),
+    ):
+        try:
+            metadata = NoteContext.model_validate_json(context)
+        except ValidationError:
+            raise Problem(422, "INVALID_INPUT", "اطلاعات زمینه یادداشت معتبر نیست.") from None
+        parts = []
+        for i, part in enumerate(audio):
+            response = await recognize(
+                await part.read(size + 1),
+                request_id,
+                i,
+                len(audio),
+                f"{request_id}:{i}",
+            )
+            parts.append(response["transcript"])
+        text = " ".join(parts)
+        if len(text) > 60000:
+            raise Problem(413, "SIZE_LIMIT", "متن طولانی است.")
+        enhanced = await enhance_note(
+            NoteEnhanceRequest(
+                **metadata.model_dump(),
+                transcript=text,
+                offline_transcript=offline_transcript.strip() or None,
+            )
+        )
+        return {"transcript": text, "result": enhanced}
 
     return app
 

@@ -1,7 +1,5 @@
 package ir.projectmanager
 
-import android.Manifest
-import android.content.pm.PackageManager
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import java.nio.ByteBuffer
@@ -28,7 +26,9 @@ class OfflineSpeechTest {
     }
 
     @Test fun bundledPersianSpeechToTaskWithoutNetwork() = runBlocking {
-        assertEquals(PackageManager.PERMISSION_DENIED,context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertFalse(CloudVault.isEnabled(emptyMap()))
+        assertFalse(CloudVault.activeForTasks(context, emptyMap()))
+        assertFalse(CloudVault.activeForNotes(context, emptyMap()))
         // Synthetic espeak-ng fa, rate 140, mono PCM16LE 16 kHz. Only in the test APK.
         val bytes = test.context.assets.open("meeting.pcm").use { it.readBytes() }
         val audio = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()

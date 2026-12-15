@@ -24,7 +24,8 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64; do
     "$tools/zipalign" -c -P 16 4 "$apk"
     "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
     grep -Fq "package: name='ir.projectmanager' versionCode='$code' versionName='$version'" "$RUNNER_TEMP/badging.txt"
-    if grep -Eq 'application-debuggable|android.permission.INTERNET' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+    if grep -Fq 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+    grep -Fq "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/badging.txt"
     "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
     grep -Eq 'extractNativeLibs.*0xffffffff' "$RUNNER_TEMP/manifest.txt"
     python scripts/check_native.py "$apk" "$abi"

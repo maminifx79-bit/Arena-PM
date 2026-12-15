@@ -6,12 +6,19 @@ from typing import Protocol
 import httpx
 
 from app.extraction.schema import Request, Result
+from app.notes import NoteEnhanceRequest, NoteEnhanceResult
 
 PROMPT = (Path(__file__).parent / "prompts/extract_v2.md").read_text(encoding="utf-8")
 SYSTEM = (
     PROMPT
     + "\nJSON Schema:\n"
     + json.dumps(Result.model_json_schema(), ensure_ascii=False)
+)
+NOTE_PROMPT = (Path(__file__).parent / "prompts/note_v1.md").read_text(encoding="utf-8")
+NOTE_SYSTEM = (
+    NOTE_PROMPT
+    + "\nJSON Schema:\n"
+    + json.dumps(NoteEnhanceResult.model_json_schema(), ensure_ascii=False)
 )
 
 
@@ -75,6 +82,29 @@ class OpenAICompatible:
         result = await self.post(
             "/chat/completions",
             30,
+            json={
+                "model": self.llm,
+                "temperature": 0,
+                "max_completion_tokens": 6000,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": request.model_dump_json()},
+                ],
+            },
+        )
+        try:
+            return result["choices"][0]["message"]["content"]
+        except (IndexError, TypeError, KeyError):
+            return ""
+
+    async def enhance_note(self, request: NoteEnhanceRequest, retry: bool) -> str:
+        system = NOTE_SYSTEM + (
+            "\nپاسخ پیشین ساختار معتبر نداشت؛ طبق قرارداد اصلاح کن." if retry else ""
+        )
+        result = await self.post(
+            "/chat/completions",
+            35,
             json={
                 "model": self.llm,
                 "temperature": 0,

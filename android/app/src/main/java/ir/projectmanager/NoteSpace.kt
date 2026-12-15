@@ -25,6 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal fun noteTime(stamp: Long,zone: ZoneId): String {
@@ -33,7 +34,17 @@ internal fun noteTime(stamp: Long,zone: ZoneId): String {
 }
 
 @Composable
-fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,consumed: () -> Unit) {
+fun NoteSpace(
+    db: Store,
+    prefs: Map<String,String>,
+    zone: ZoneId,
+    link: String?,
+    onlineEnabled: Boolean = false,
+    onlineConfigured: Boolean = false,
+    onToggleOnline: () -> Unit = {},
+    onConfigureOnline: () -> Unit = {},
+    consumed: () -> Unit,
+) {
     val dao = db.notes()
     val books by remember(dao) { dao.books() }.collectAsState(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
@@ -73,6 +84,13 @@ fun NoteSpace(db: Store,prefs: Map<String,String>,zone: ZoneId,link: String?,con
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 20.dp,end = 6.dp,top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
+                OnlineSwitchPill(
+                    enabled = onlineEnabled,
+                    configured = onlineConfigured,
+                    onToggle = onToggleOnline,
+                    onConfigure = onConfigureOnline,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
                 IconButton({ search = !search; query = "" }) { Icon(Icons.Rounded.Search,tr("Search notes", "جست‌وجوی یادداشت")) }
                 IconButton({ reminders = !reminders }) { Icon(if (reminders) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,tr("Note reminders", "یادآورهای یادداشت"),tint = if (reminders) colors.primary else colors.onSurface) }
                 IconButton({ settings = true }) { Icon(Icons.Rounded.Tune,tr("Note settings", "تنظیمات یادداشت")) }
@@ -183,12 +201,30 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     var allPhrases by remember { mutableStateOf(false) }
     var smartPreview by remember { mutableStateOf(false) }
     var undoSmart by remember { mutableStateOf<String?>(null) }
+    val onlineNotes = remember(prefs["online.assist"]) { CloudVault.activeForNotes(ctx, prefs) }
+    val onlineConfig = remember(onlineNotes) { if (onlineNotes) CloudVault.load(ctx) else null }
+    var onlineNoteAnalyzing by remember { mutableStateOf(false) }
+    var onlineNoteNotice by remember { mutableStateOf("") }
+    var onlineOutcome by remember { mutableStateOf<OnlineNoteOutcome?>(null) }
+    var onlineTargetSession by remember { mutableStateOf(false) }
+    var onlineReviewOpen by remember { mutableStateOf(false) }
+    var undoOnlineBody by remember { mutableStateOf<String?>(null) }
+    var undoOnlineTitle by remember { mutableStateOf<String?>(null) }
+    var wasNoteListening by remember { mutableStateOf(false) }
     fun setBody(text: String) {
         row = row.copy(body=text)
         scope.launch { persist() }
     }
     fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
-    val speech = rememberDictation(true,notes = true,noteDictionary=prefs["note.words"].orEmpty(),dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60)*60) { words ->
+    val speech = rememberDictation(
+        true,
+        notes = true,
+        noteDictionary = prefs["note.words"].orEmpty(),
+        dictionary = prefs["speech.dictionary"].orEmpty(),
+        enhanced = prefs["speech.enhanced"] == "true",
+        recordAudio = onlineNotes && (onlineConfig?.sendAudio == true),
+        maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60) * 60
+    ) { words ->
         val text = rendered(row.body,words)
         if (text.length <= NoteText.LIMIT) {
             reviewable = true
@@ -209,10 +245,67 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             }
         }
     }
+    fun triggerOnlineNote(mode: String, wav: ByteArray?, sessionOnly: Boolean) {
+        val cfg = onlineConfig ?: return
+        val targetText = if (sessionOnly) row.body.drop(sessionStart) else row.body
+        if (targetText.isBlank() || onlineNoteAnalyzing) return
+        if (!CloudVault.hasNetwork(ctx)) {
+            onlineNoteNotice = tr("Offline — keeping offline note", "بدون اینترنت — یادداشت آفلاین حفظ شد")
+            return
+        }
+        onlineNoteAnalyzing = true
+        onlineNoteNotice = ""
+        scope.launch {
+            runCatching {
+                val records = ctx.db().records()
+                val projects = records.projects().first()
+                val sections = records.sections().first()
+                val dictLines = (prefs["speech.dictionary"].orEmpty() + "\n" + prefs["note.words"].orEmpty())
+                    .lines().mapNotNull { line ->
+                        val parts = line.split('=', limit = 2)
+                        if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) parts[0].trim() to parts[1].trim() else null
+                    }.toMap()
+                val req = OnlineNoteRequest(
+                    now = ZonedDateTime.now(zone),
+                    zone = zone,
+                    mode = mode,
+                    transcript = targetText,
+                    offlineTranscript = targetText,
+                    title = row.title,
+                    notebook = books.find { it.id == row.book }?.name.orEmpty(),
+                    precedingContext = if (sessionOnly) row.body.take(sessionStart).takeLast(3500) else "",
+                    dictionary = dictLines,
+                    projects = projects,
+                    sections = sections,
+                    prefs = prefs,
+                )
+                OnlineClient().enhanceNote(cfg, req, wav)
+            }.onSuccess { outcome ->
+                onlineNoteAnalyzing = false
+                onlineOutcome = outcome
+                onlineTargetSession = sessionOnly
+                onlineReviewOpen = true
+            }.onFailure {
+                onlineNoteAnalyzing = false
+                onlineNoteNotice = tr("Online unavailable — keeping offline note", "ارتباط آنلاین برقرار نشد — متن آفلاین حفظ شد")
+            }
+        }
+    }
     // Only the just-finished dictation can request a preview. No implicit writes.
     LaunchedEffect(speech.listening) {
-        if (speech.listening) { learn = null; allPhrases = false }
-        else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) smartPreview = true
+        if (speech.listening) {
+            wasNoteListening = true
+            onlineNoteNotice = ""
+            learn = null; allPhrases = false
+        } else {
+            val finished = wasNoteListening
+            wasNoteListening = false
+            if (finished && onlineNotes && reviewable && speech.error.isBlank() && row.body.drop(sessionStart).isNotBlank()) {
+                triggerOnlineNote("dictation", speech.recordedWav, sessionOnly = true)
+            } else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) {
+                smartPreview = true
+            }
+        }
     }
     LaunchedEffect(error,conflict) { if ((conflict || error.isNotEmpty()) && speech.listening) speech.finish() }
     LaunchedEffect(row) { if (row != last) { delay(450); persist() } }
@@ -325,6 +418,65 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
                 if (error.isNotBlank()) Text(error,color = colors.error)
                 if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
+                if (onlineNotes && !speech.listening && !busy && !conflict) {
+                    if (onlineNoteAnalyzing) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text(tr("Refining note with online + offline AI…", "در حال پالایش آنلاین + آفلاین یادداشت…"), style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                        }
+                    } else {
+                        if (onlineNoteNotice.isNotBlank()) {
+                            Text(onlineNoteNotice, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                        if (row.body.isNotBlank()) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("smart_format", null, sessionOnly = false) },
+                                    modifier = Modifier.testTag("onlineNoteFormat"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Online edit", "ویرایش آنلاین"), style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("summarize", null, sessionOnly = false) },
+                                    modifier = Modifier.testTag("onlineNoteSummary"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Summarize", "خلاصه"), style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("extract_tasks", null, sessionOnly = false) },
+                                    modifier = Modifier.testTag("onlineNoteTasks"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Extract tasks", "استخراج کار"), style = MaterialTheme.typography.labelMedium)
+                                }
+                                if (onlineOutcome != null) {
+                                    TextButton({ onlineReviewOpen = true }) {
+                                        Text(tr("View AI result", "نمایش نتیجهٔ آنلاین"), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                val priorBody = undoOnlineBody
+                                if (priorBody != null) {
+                                    TextButton({
+                                        row = row.copy(body = priorBody, title = undoOnlineTitle ?: row.title)
+                                        undoOnlineBody = null
+                                        undoOnlineTitle = null
+                                        scope.launch { persist() }
+                                    }, Modifier.testTag("undoOnlineNote")) {
+                                        Text(tr("Undo online edit", "بازگرداندن متن قبلی"), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() } },enabled = !busy) {
@@ -345,6 +497,46 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 undoSmart = row.body
                 setBody(base+replacement)
             }
+        }
+        val activeOutcome = onlineOutcome
+        if (onlineReviewOpen && activeOutcome != null && !conflict && !busy && !speech.listening) {
+            OnlineNoteReviewDialog(
+                outcome = activeOutcome,
+                currentTitle = row.title,
+                currentBody = if (onlineTargetSession) row.body.drop(sessionStart) else row.body,
+                available = NoteText.LIMIT - (if (onlineTargetSession) row.body.take(sessionStart).length else 0),
+                onDismiss = { onlineReviewOpen = false },
+                onApplyBody = { applyTitle ->
+                    val prefix = if (onlineTargetSession) row.body.take(sessionStart) else ""
+                    val sep = if (onlineTargetSession) row.body.drop(sessionStart).takeWhile(Char::isWhitespace) else ""
+                    val nextBody = prefix + sep + activeOutcome.formattedBody.trimStart()
+                    if (nextBody.length <= NoteText.LIMIT) {
+                        undoOnlineBody = row.body
+                        undoOnlineTitle = row.title
+                        val nextTitle = if (applyTitle && !activeOutcome.suggestedTitle.isNullOrBlank()) activeOutcome.suggestedTitle else row.title
+                        row = row.copy(body = nextBody, title = nextTitle)
+                        onlineReviewOpen = false
+                        scope.launch { persist() }
+                    } else {
+                        error = tr("Not enough space in this note.", "ظرفیت یادداشت کافی نیست.")
+                    }
+                },
+                onAddTasks = { tasksToSave ->
+                    scope.launch {
+                        runCatching {
+                            ctx.db().saveSuggestions(tasksToSave, zone, spoken = true, batch = newId())
+                        }.onSuccess { receipt ->
+                            android.widget.Toast.makeText(
+                                ctx,
+                                tr("Added ${receipt.rows.size} task(s) from note", "${receipt.rows.size} کار از یادداشت اضافه شد").faDigits(),
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }.onFailure {
+                            error = tr("Could not add extracted tasks.", "افزودن کارهای استخراج‌شده ممکن نشد.")
+                        }
+                    }
+                }
+            )
         }
         LaunchedEffect(Unit) { if (startMic) speech.start() }
         if (alarm) NoteReminder(row.remind,zone,{ alarm = false }) { row = row.copy(remind = it); alarm = false }
@@ -455,4 +647,118 @@ internal fun SmartReview(original: String,phrases: List<SpeechPhrase>,prefs: Map
     },confirmButton={ TextButton({ candidate?.let(apply) },Modifier.testTag("applyNote"),enabled=valid && !raw) {
         Text(tr("Apply", "اعمال"))
     } },dismissButton={ TextButton(dismiss) { Text(tr("Cancel", "انصراف")) } })
+}
+
+@Composable
+private fun OnlineNoteReviewDialog(
+    outcome: OnlineNoteOutcome,
+    currentTitle: String,
+    currentBody: String,
+    available: Int,
+    onDismiss: () -> Unit,
+    onApplyBody: (applyTitle: Boolean) -> Unit,
+    onAddTasks: (List<Suggestion>) -> Unit,
+) {
+    var showOriginal by remember { mutableStateOf(false) }
+    var applyTitle by remember { mutableStateOf(currentTitle.isBlank() && !outcome.suggestedTitle.isNullOrBlank()) }
+    var tasksAdded by remember { mutableStateOf(false) }
+    val fits = outcome.formattedBody.length <= available
+    val changed = outcome.formattedBody != currentBody || (applyTitle && !outcome.suggestedTitle.isNullOrBlank())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (outcome.usedAudioStt) tr("Online Voice + AI Note", "پالایش صوتی و متنی آنلاین")
+                else tr("Online AI Note Review", "نتیجهٔ تحلیل آنلاین یادداشت")
+            )
+        },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (!outcome.suggestedTitle.isNullOrBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = applyTitle, onCheckedChange = { applyTitle = it })
+                        Text(
+                            tr("Use title: ${outcome.suggestedTitle}", "عنوان پیشنهادی: ${outcome.suggestedTitle}"),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (!outcome.summary.isNullOrBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                            Text(tr("Summary", "خلاصهٔ هوشمند"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(outcome.summary, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (outcome.extractedTasks.isNotEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                tr("Extracted tasks (${outcome.extractedTasks.size})", "کارهای استخراج‌شده (${outcome.extractedTasks.size})").faDigits(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            outcome.extractedTasks.forEach { task ->
+                                Text(
+                                    "• ${task.title}" + (task.date?.let { " (${SolarDate.from(it).display()})" }.orEmpty()),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Button(
+                                onClick = { tasksAdded = true; onAddTasks(outcome.extractedTasks) },
+                                enabled = !tasksAdded,
+                                modifier = Modifier.padding(top = 4.dp).testTag("addNoteExtractedTasks"),
+                            ) {
+                                Text(
+                                    if (tasksAdded) tr("Added to Tasks", "به کارها اضافه شد")
+                                    else tr("Add ${outcome.extractedTasks.size} to Tasks", "افزودن ${outcome.extractedTasks.size} کار به لیست").faDigits()
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (showOriginal) tr("Original text", "متن اولیه") else tr("Online refined text", "متن پالایش‌شدهٔ آنلاین"),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton({ showOriginal = !showOriginal }) {
+                        Text(if (showOriginal) tr("Show online", "نمایش آنلاین") else tr("Compare original", "مقایسه با قبلی"))
+                    }
+                }
+                if (!fits) {
+                    Text(tr("Not enough space in this note.", "ظرفیت یادداشت کافی نیست."), color = MaterialTheme.colorScheme.error)
+                } else {
+                    Text(
+                        if (showOriginal) currentBody else outcome.formattedBody,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onApplyBody(applyTitle) },
+                enabled = fits && changed && !showOriginal,
+                modifier = Modifier.testTag("applyOnlineNote"),
+            ) {
+                Text(tr("Apply to note", "اعمال در یادداشت"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr("Close", "بستن")) }
+        },
+    )
 }

@@ -1,0 +1,467 @@
+package ir.projectmanager
+
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class OnlineHttpRequest(
+    val method: String,
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val body: ByteArray? = null,
+    val contentType: String? = null,
+    val connectTimeoutMs: Int = 15000,
+    val readTimeoutMs: Int = 40000,
+)
+
+data class OnlineHttpResponse(
+    val code: Int,
+    val body: String,
+)
+
+fun interface OnlineTransport {
+    fun execute(request: OnlineHttpRequest): OnlineHttpResponse
+}
+
+class OnlineException(val code: Int, message: String) : RuntimeException(message)
+
+data class ConnectionTestResult(
+    val ok: Boolean,
+    val detail: String,
+)
+
+data class OnlineTaskRequest(
+    val now: ZonedDateTime,
+    val zone: ZoneId,
+    val transcript: String,
+    val offlineTranscript: String,
+    val offlineAlternatives: List<String>,
+    val projects: List<Project>,
+    val aliases: List<Alias>,
+    val sections: List<Section>,
+    val openTasks: List<Task>,
+    val schedulePrefs: Map<String, String>,
+)
+
+data class OnlineTaskRawResult(
+    val transcript: String,
+    val requestJson: JSONObject,
+    val responseJson: JSONObject,
+    val usedAudioStt: Boolean,
+)
+
+data class OnlineNoteRequest(
+    val now: ZonedDateTime,
+    val zone: ZoneId,
+    val mode: String,
+    val transcript: String,
+    val offlineTranscript: String,
+    val title: String,
+    val notebook: String,
+    val precedingContext: String,
+    val dictionary: Map<String, String>,
+    val projects: List<Project>,
+    val sections: List<Section>,
+    val prefs: Map<String, String>,
+)
+
+object HttpsUrlTransport : OnlineTransport {
+    override fun execute(request: OnlineHttpRequest): OnlineHttpResponse {
+        require(CloudVault.isValidHttpsUrl(request.url)) { "HTTPS required" }
+        val conn = (URL(request.url).openConnection() as HttpURLConnection).apply {
+            requestMethod = request.method
+            connectTimeout = request.connectTimeoutMs
+            readTimeout = request.readTimeoutMs
+            useCaches = false
+            request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            if (request.contentType != null) setRequestProperty("Content-Type", request.contentType)
+            if (request.body != null) {
+                doOutput = true
+                setFixedLengthStreamingMode(request.body.size)
+            }
+        }
+        return try {
+            if (request.body != null) conn.outputStream.use { it.write(request.body) }
+            val status = conn.responseCode
+            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            OnlineHttpResponse(status, text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+}
+
+class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
+    suspend fun testConnection(config: OnlineConfig): ConnectionTestResult = withContext(Dispatchers.IO) {
+        if (!config.isValid()) return@withContext ConnectionTestResult(false, tr("Enter a valid HTTPS URL, key and model.", "نشانی HTTPS، کلید و مدل معتبر وارد کنید."))
+        runCatching {
+            val base = config.cleanBaseUrl
+            val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
+            if (config.mode == OnlineMode.BACKEND) {
+                val health = transport.execute(OnlineHttpRequest("GET", "$base/v1/health", connectTimeoutMs = 10000, readTimeoutMs = 15000))
+                if (health.code !in 200..299) throw OnlineException(health.code, tr("Health check failed (${health.code}).", "بررسی سلامت سرور ناموفق بود (${health.code})."))
+                val providers = transport.execute(OnlineHttpRequest("GET", "$base/v1/providers", headers = auth, connectTimeoutMs = 10000, readTimeoutMs = 15000))
+                if (providers.code !in 200..299) throw OnlineException(providers.code, tr("Token rejected (${providers.code}).", "توکن پذیرفته نشد (${providers.code})."))
+                ConnectionTestResult(true, tr("Connected to Project Manager server.", "اتصال به سرور Project Manager برقرار شد."))
+            } else {
+                val models = transport.execute(OnlineHttpRequest("GET", "$base/models", headers = auth, connectTimeoutMs = 10000, readTimeoutMs = 15000))
+                if (models.code in 200..299) {
+                    ConnectionTestResult(true, tr("API connection verified.", "اتصال به سرویس هوش مصنوعی تأیید شد."))
+                } else if (models.code == 404 || models.code == 405) {
+                    val ping = JSONObject()
+                        .put("model", config.llmModel.trim())
+                        .put("max_tokens", 8)
+                        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
+                    val resp = transport.execute(
+                        OnlineHttpRequest(
+                            "POST", "$base/chat/completions",
+                            headers = auth,
+                            body = ping.toString().toByteArray(Charsets.UTF_8),
+                            contentType = "application/json; charset=utf-8",
+                            connectTimeoutMs = 10000, readTimeoutMs = 20000
+                        )
+                    )
+                    if (resp.code in 200..299) ConnectionTestResult(true, tr("Chat API connection verified.", "اتصال به مدل گفتگو تأیید شد."))
+                    else throw OnlineException(resp.code, tr("Connection rejected (${resp.code}).", "درخواست پذیرفته نشد (${resp.code})."))
+                } else {
+                    throw OnlineException(models.code, tr("Connection rejected (${models.code}).", "درخواست پذیرفته نشد (${models.code})."))
+                }
+            }
+        }.getOrElse { e ->
+            ConnectionTestResult(false, e.message ?: tr("Connection failed.", "اتصال برقرار نشد."))
+        }
+    }
+
+    suspend fun analyzeTasks(config: OnlineConfig, req: OnlineTaskRequest, wav: ByteArray?): OnlineTaskRawResult = withContext(Dispatchers.IO) {
+        val base = config.cleanBaseUrl
+        val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
+        val requestJson = buildTaskContextJson(req)
+        if (config.mode == OnlineMode.BACKEND) {
+            val rid = UUID.randomUUID().toString()
+            val responseJson = if (wav != null && config.sendAudio) {
+                val contextOnly = JSONObject(requestJson.toString()).apply { remove("transcript") }
+                val body = multipartBody(
+                    boundary = "pm-${UUID.randomUUID()}",
+                    parts = listOf(
+                        MultipartPart.Text("request_id", rid),
+                        MultipartPart.Text("context", contextOnly.toString()),
+                        MultipartPart.File("audio", "voice.wav", "audio/wav", wav),
+                    )
+                )
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/voice/process",
+                        headers = auth,
+                        body = body.bytes,
+                        contentType = "multipart/form-data; boundary=${body.boundary}"
+                    )
+                )
+                ensureOk(resp)
+                val outer = JSONObject(stripFences(resp.body))
+                val cloudText = outer.optString("transcript").trim().ifBlank { req.transcript }
+                val inner = outer.getJSONObject("result")
+                requestJson.put("transcript", cloudText)
+                VoiceContract.verify(inner, requestJson)
+                return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
+            } else {
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/tasks/extract",
+                        headers = auth,
+                        body = requestJson.toString().toByteArray(Charsets.UTF_8),
+                        contentType = "application/json; charset=utf-8"
+                    )
+                )
+                ensureOk(resp)
+                JSONObject(stripFences(resp.body))
+            }
+            VoiceContract.verify(responseJson, requestJson)
+            return@withContext OnlineTaskRawResult(req.transcript, requestJson, responseJson, usedAudioStt = false)
+        }
+
+        // Direct OpenAI-compatible mode
+        var effectiveTranscript = req.transcript
+        var usedStt = false
+        if (wav != null && config.sendAudio && config.sttModel.isNotBlank()) {
+            val hint = buildSpeechHint(req.projects, req.aliases, req.sections)
+            val stt = transcribeOpenAi(base, auth, config.sttModel.trim(), wav, hint)
+            if (stt.isNotBlank()) {
+                effectiveTranscript = stt
+                usedStt = true
+            }
+        }
+        requestJson.put("transcript", effectiveTranscript)
+        val userPayload = JSONObject(requestJson.toString()).apply {
+            put("offline_transcript", req.offlineTranscript)
+            if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives))
+            put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+            put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
+            put("sections_by_project", buildSectionsJson(req.sections))
+        }
+        val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
+        val parsed = JSONObject(stripFences(content))
+        VoiceContract.verify(parsed, requestJson)
+        OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
+    }
+
+    suspend fun enhanceNote(config: OnlineConfig, req: OnlineNoteRequest, wav: ByteArray?): OnlineNoteOutcome = withContext(Dispatchers.IO) {
+        val base = config.cleanBaseUrl
+        val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
+        if (config.mode == OnlineMode.BACKEND) {
+            val rid = UUID.randomUUID().toString()
+            val payload = if (wav != null && config.sendAudio) {
+                val ctx = buildNoteContextJson(req)
+                val body = multipartBody(
+                    boundary = "pm-${UUID.randomUUID()}",
+                    parts = listOf(
+                        MultipartPart.Text("request_id", rid),
+                        MultipartPart.Text("context", ctx.toString()),
+                        MultipartPart.Text("offline_transcript", req.offlineTranscript),
+                        MultipartPart.File("audio", "note.wav", "audio/wav", wav),
+                    )
+                )
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/notes/process",
+                        headers = auth,
+                        body = body.bytes,
+                        contentType = "multipart/form-data; boundary=${body.boundary}"
+                    )
+                )
+                ensureOk(resp)
+                val outer = JSONObject(stripFences(resp.body))
+                val inner = outer.getJSONObject("result")
+                return@withContext HybridNoteMerger.parse(inner, req, usedAudioStt = true)
+            } else {
+                val body = buildNoteContextJson(req).apply {
+                    put("transcript", req.transcript)
+                    if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
+                }
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/notes/enhance",
+                        headers = auth,
+                        body = body.toString().toByteArray(Charsets.UTF_8),
+                        contentType = "application/json; charset=utf-8"
+                    )
+                )
+                ensureOk(resp)
+                JSONObject(stripFences(resp.body))
+            }
+            return@withContext HybridNoteMerger.parse(payload, req, usedAudioStt = false)
+        }
+
+        // Direct OpenAI-compatible mode
+        var effectiveTranscript = req.transcript
+        var usedStt = false
+        if (wav != null && config.sendAudio && config.sttModel.isNotBlank()) {
+            val hint = (listOf(req.title, req.notebook) + req.dictionary.values + req.projects.map { it.name })
+                .filter { it.isNotBlank() }.distinct().joinToString("، ").take(450)
+            val stt = transcribeOpenAi(base, auth, config.sttModel.trim(), wav, hint)
+            if (stt.isNotBlank()) {
+                effectiveTranscript = stt
+                usedStt = true
+            }
+        }
+        val payload = buildNoteContextJson(req).apply {
+            put("transcript", effectiveTranscript)
+            if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
+            put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+        }
+        val content = chatJson(base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString())
+        val parsed = JSONObject(stripFences(content))
+        HybridNoteMerger.parse(parsed, req, usedAudioStt = usedStt)
+    }
+
+    private fun transcribeOpenAi(base: String, auth: Map<String, String>, model: String, wav: ByteArray, prompt: String): String {
+        val parts = mutableListOf(
+            MultipartPart.Text("model", model),
+            MultipartPart.Text("language", "fa"),
+            MultipartPart.File("file", "audio.wav", "audio/wav", wav),
+        )
+        if (prompt.isNotBlank()) parts += MultipartPart.Text("prompt", prompt)
+        val body = multipartBody("pm-${UUID.randomUUID()}", parts)
+        val resp = transport.execute(
+            OnlineHttpRequest(
+                "POST", "$base/audio/transcriptions",
+                headers = auth,
+                body = body.bytes,
+                contentType = "multipart/form-data; boundary=${body.boundary}",
+                connectTimeoutMs = 15000,
+                readTimeoutMs = 60000
+            )
+        )
+        ensureOk(resp)
+        val text = JSONObject(stripFences(resp.body)).optString("text").trim()
+        return text.replace('ي', 'ی').replace('ك', 'ک')
+    }
+
+    private fun chatJson(base: String, auth: Map<String, String>, model: String, system: String, user: String): String {
+        val body = JSONObject()
+            .put("model", model)
+            .put("temperature", 0)
+            .put("max_tokens", 4096)
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", user))
+            )
+        val resp = transport.execute(
+            OnlineHttpRequest(
+                "POST", "$base/chat/completions",
+                headers = auth,
+                body = body.toString().toByteArray(Charsets.UTF_8),
+                contentType = "application/json; charset=utf-8"
+            )
+        )
+        ensureOk(resp)
+        val json = JSONObject(resp.body)
+        return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+    }
+
+    private fun ensureOk(resp: OnlineHttpResponse) {
+        if (resp.code in 200..299) return
+        throw OnlineException(resp.code, tr("Online service error (${resp.code}).", "خطای سرویس آنلاین (${resp.code})."))
+    }
+
+    private fun buildTaskContextJson(req: OnlineTaskRequest): JSONObject {
+        val byProject = req.aliases.groupBy { it.project_id }
+        val projectsArr = JSONArray()
+        for (p in req.projects.filterNot { it.is_archived }.take(200)) {
+            val aliases = byProject[p.id].orEmpty().filter { it.kind == "alias" }.map { it.alias }
+            val keywords = byProject[p.id].orEmpty().filter { it.kind == "keyword" }.map { it.alias }
+            projectsArr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("name", p.name)
+                    .put("aliases", JSONArray(aliases))
+                    .put("keywords", JSONArray(keywords))
+            )
+        }
+        val tasksArr = JSONArray()
+        for (t in req.openTasks.filter { !it.is_completed && it.deleted_at == null }.take(100)) {
+            tasksArr.put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("title", t.title)
+                    .put("project_id", t.project_id ?: JSONObject.NULL)
+                    .put("due_date", t.due_date ?: JSONObject.NULL)
+            )
+        }
+        return JSONObject()
+            .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+            .put("timezone", req.zone.id)
+            .put("locale_calendar", "persian")
+            .put("weekend_days", JSONArray().put("FR"))
+            .put("projects", projectsArr)
+            .put("open_tasks_for_commands", tasksArr)
+            .put("settings", JSONObject(req.schedulePrefs))
+            .put("transcript", req.transcript)
+    }
+
+    private fun buildNoteContextJson(req: OnlineNoteRequest): JSONObject {
+        val projectsArr = JSONArray()
+        for (p in req.projects.filterNot { it.is_archived }.take(200)) {
+            projectsArr.put(JSONObject().put("id", p.id).put("name", p.name))
+        }
+        return JSONObject()
+            .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+            .put("timezone", req.zone.id)
+            .put("title", req.title.take(200))
+            .put("notebook", req.notebook.take(120))
+            .put("preceding_context", req.precedingContext.takeLast(3500))
+            .put("mode", req.mode)
+            .put("dictionary", JSONObject(req.dictionary))
+            .put("projects", projectsArr)
+    }
+
+    private fun buildSectionsJson(sections: List<Section>): JSONObject {
+        val obj = JSONObject()
+        for ((pid, list) in sections.filterNot { it.archived }.groupBy { it.project_id }) {
+            obj.put(pid, JSONArray(list.map { it.name }))
+        }
+        return obj
+    }
+
+    private fun buildSpeechHint(projects: List<Project>, aliases: List<Alias>, sections: List<Section>): String {
+        val items = projects.filterNot { it.is_archived }.map { it.name } +
+            sections.filterNot { it.archived }.map { it.name } +
+            aliases.filter { it.kind == "alias" }.map { it.alias }
+        return items.filter { it.isNotBlank() }.distinct().joinToString("، ").take(450)
+    }
+
+    internal fun stripFences(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("```")) return trimmed
+        val firstNewline = trimmed.indexOf('\n')
+        val endFence = trimmed.lastIndexOf("```")
+        if (firstNewline <= 0 || endFence <= firstNewline) return trimmed
+        return trimmed.substring(firstNewline + 1, endFence).trim()
+    }
+
+    private sealed class MultipartPart {
+        class Text(val name: String, val value: String) : MultipartPart()
+        class File(val name: String, val filename: String, val mime: String, val data: ByteArray) : MultipartPart()
+    }
+
+    private class MultipartBody(val boundary: String, val bytes: ByteArray)
+
+    private fun multipartBody(boundary: String, parts: List<MultipartPart>): MultipartBody {
+        val out = ByteArrayOutputStream()
+        for (part in parts) {
+            out.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+            when (part) {
+                is MultipartPart.Text -> {
+                    out.write("Content-Disposition: form-data; name=\"${part.name}\"\r\n\r\n".toByteArray(Charsets.UTF_8))
+                    out.write(part.value.toByteArray(Charsets.UTF_8))
+                }
+                is MultipartPart.File -> {
+                    out.write("Content-Disposition: form-data; name=\"${part.name}\"; filename=\"${part.filename}\"\r\n".toByteArray(Charsets.UTF_8))
+                    out.write("Content-Type: ${part.mime}\r\n\r\n".toByteArray(Charsets.UTF_8))
+                    out.write(part.data)
+                }
+            }
+            out.write("\r\n".toByteArray(Charsets.UTF_8))
+        }
+        out.write("--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+        return MultipartBody(boundary, out.toByteArray())
+    }
+
+    companion object {
+        private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
+انتخاب intent از میان: create_tasks, update_task, complete_task, delete_task, query_tasks, needs_clarification, unsupported.
+اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها و بخش‌ها استفاده کن.
+قوانین مهم:
+۱. فقط شناسه‌های projects و open_tasks_for_commands ورودی مجازند؛ هرگز ID یا نام پروژهٔ جعلی نساز.
+۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null.
+۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده.
+۴. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار.
+۵. اگر چند کار مستقل در جمله هست هرکدام را جدا در tasks بیاور و برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
+۶. اگر intent برابر create_tasks است command باید null باشد؛ در فرمان‌های تغییر/تکمیل/حذف، command.action و target_task_id از open_tasks_for_commands را پر کن و tasks=[] بگذار."""
+
+        private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل و ویرایش هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
+{
+  "schema_version": "1.0",
+  "corrected_transcript": "متن اصلاح‌شدهٔ گفتار یا یادداشت با حفظ دقیق منظور",
+  "suggested_title": "عنوان کوتاه پیشنهادی در صورت خالی بودن عنوان، وگرنه null",
+  "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری، و ساختاردهی تمیز (تیتر/فهرست در صورت نیاز)",
+  "summary": "خلاصهٔ کوتاه فقط در صورت mode=summarize یا یادداشت بلند، وگرنه null",
+  "extracted_tasks": [
+    {"title": "عنوان کار", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش یا null"}
+  ]
+}
+قوانین: هیچ واقعیت یا عدد یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. اگر mode برابر extract_tasks است حتماً تمام کارهای اقدام‌پذیر متن را استخراج کن."""
+    }
+}

@@ -1,0 +1,194 @@
+package ir.projectmanager
+
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class OnlineProtocolTest {
+    private val zone = ZoneId.of("Asia/Tehran")
+    private val now = ZonedDateTime.of(2026, 12, 13, 10, 0, 0, 0, zone)
+    private val projects = listOf(Project(id = "p1", name = "کاری"))
+    private val sections = listOf(Section(id = "s1", project_id = "p1", name = "گزارش"))
+    private val tasks = listOf(Task(id = "t1", title = "تماس با سارا", project_id = "p1", due_date = "2026-12-13"))
+
+    private fun openAiConfig(sendAudio: Boolean = true) = OnlineConfig(
+        mode = OnlineMode.OPENAI,
+        baseUrl = "https://api.example.test/v1",
+        secret = "unit-test-bearer-credential-value",
+        sttModel = "whisper-1",
+        llmModel = "gpt-4.1-mini",
+        sendAudio = sendAudio,
+    )
+
+    private fun backendConfig(sendAudio: Boolean = true) = OnlineConfig(
+        mode = OnlineMode.BACKEND,
+        baseUrl = "https://pm.example.test",
+        secret = "0123456789abcdef0123456789abcdef",
+        sendAudio = sendAudio,
+    )
+
+    @Test fun validatesHttpsUrlsAndConfig() {
+        assertTrue(CloudVault.isValidHttpsUrl("https://api.openai.com/v1"))
+        assertFalse(CloudVault.isValidHttpsUrl("http://api.openai.com/v1"))
+        assertFalse(CloudVault.isValidHttpsUrl("not-a-url"))
+        assertTrue(openAiConfig().isValid())
+        assertFalse(openAiConfig().copy(baseUrl = "http://api.example.test/v1").isValid())
+        assertFalse(openAiConfig().copy(secret = "").isValid())
+        assertFalse(openAiConfig().copy(llmModel = "").isValid())
+        assertTrue(backendConfig().isValid())
+        assertFalse(backendConfig().copy(secret = "short").isValid())
+        assertFalse(CloudVault.isEnabled(emptyMap()))
+        assertFalse(CloudVault.isEnabled(mapOf("online.assist" to "false")))
+        assertTrue(CloudVault.isEnabled(mapOf("online.assist" to "true")))
+    }
+
+    @Test fun testConnectionHandlesOpenAiAndBackend() = runBlocking {
+        val seen = mutableListOf<OnlineHttpRequest>()
+        val client = OnlineClient { req ->
+            seen += req
+            when {
+                req.url.endsWith("/models") -> OnlineHttpResponse(200, "{}")
+                req.url.endsWith("/v1/health") -> OnlineHttpResponse(200, "{\"status\":\"ok\"}")
+                req.url.endsWith("/v1/providers") -> OnlineHttpResponse(200, "{}")
+                else -> OnlineHttpResponse(401, "{}")
+            }
+        }
+        assertTrue(client.testConnection(openAiConfig()).ok)
+        assertTrue(client.testConnection(backendConfig()).ok)
+        assertEquals(listOf(
+            "https://api.example.test/v1/models",
+            "https://pm.example.test/v1/health",
+            "https://pm.example.test/v1/providers"
+        ), seen.map { it.url })
+
+        val rejected = OnlineClient { OnlineHttpResponse(401, "unauthorized") }
+        assertFalse(rejected.testConnection(openAiConfig()).ok)
+    }
+
+    @Test fun openAiTaskAnalysisRunsAudioSttAndValidatesContract() = runBlocking {
+        val calls = mutableListOf<String>()
+        val contractReply = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "tmp-1")
+                    .put("title", "ارسال گزارش فروش")
+                    .put("source_span", "فردا گزارش فروش")
+                    .put("confidence", 0.96)
+                    .put("project", JSONObject().put("project_id", "p1").put("project_name", "کاری").put("confidence", 0.95).put("match_reason", "explicit"))
+                    .put("section_name", "گزارش")
+                    .put("due_date", "2026-12-14")
+                    .put("due_time", JSONObject.NULL)
+                    .put("time_hint", JSONObject.NULL)
+                    .put("priority", "high")
+                    .put("reminder_offsets_minutes", JSONArray())
+                    .put("tags", JSONArray().put("فروش"))
+                    .put("ambiguities", JSONArray())
+            ))
+        val client = OnlineClient { req ->
+            calls += req.url
+            when {
+                req.url.endsWith("/audio/transcriptions") -> {
+                    val bodyText = String(req.body ?: ByteArray(0), Charsets.UTF_8)
+                    assertTrue(bodyText.contains("audio/wav"))
+                    assertTrue(bodyText.contains("کاری"))
+                    OnlineHttpResponse(200, JSONObject().put("text", "کاری فردا گزارش فروش بفرستم").toString())
+                }
+                req.url.endsWith("/chat/completions") -> {
+                    val reqObj = JSONObject(String(req.body!!, Charsets.UTF_8))
+                    val userJson = JSONObject(reqObj.getJSONArray("messages").getJSONObject(1).getString("content"))
+                    assertEquals("کاری فردا گزارش فروش بفرستم", userJson.getString("transcript"))
+                    assertEquals("کار فردا گزارش فروش", userJson.getString("offline_transcript"))
+                    OnlineHttpResponse(
+                        200,
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "message",
+                                    JSONObject().put("content", "```json\n$contractReply\n```")
+                                )
+                            )
+                        ).toString()
+                    )
+                }
+                else -> error("Unexpected url: ${req.url}")
+            }
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "کار فردا گزارش فروش",
+            offlineTranscript = "کار فردا گزارش فروش",
+            offlineAlternatives = listOf("کاری فردا گزارش"),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = mapOf("undated" to "off"),
+        )
+        val wav = Wav.header(3200) + ByteArray(3200)
+        val result = client.analyzeTasks(openAiConfig(), req, wav)
+        assertTrue(result.usedAudioStt)
+        assertEquals("کاری فردا گزارش فروش بفرستم", result.transcript)
+        assertEquals(listOf("https://api.example.test/v1/audio/transcriptions", "https://api.example.test/v1/chat/completions"), calls)
+    }
+
+    @Test fun backendNoteProcessAndEnhanceWork() = runBlocking {
+        val calls = mutableListOf<String>()
+        val noteJson = JSONObject()
+            .put("schema_version", "1.0")
+            .put("corrected_transcript", "امروز با تیم فنی جلسه داشتیم.")
+            .put("suggested_title", "جلسه فنی")
+            .put("formatted_body", "امروز با تیم فنی جلسه داشتیم.")
+            .put("summary", "جلسه با تیم فنی")
+            .put("extracted_tasks", JSONArray())
+        val client = OnlineClient { req ->
+            calls += req.url
+            when {
+                req.url.endsWith("/v1/notes/process") -> OnlineHttpResponse(
+                    200,
+                    JSONObject().put("transcript", "امروز با تیم فنی جلسه داشتیم").put("result", noteJson).toString()
+                )
+                req.url.endsWith("/v1/notes/enhance") -> OnlineHttpResponse(200, noteJson.toString())
+                else -> OnlineHttpResponse(500, "{}")
+            }
+        }
+        val noteReq = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "smart_format",
+            transcript = "امروز با تیم فنی جلسه داشتیم",
+            offlineTranscript = "امروز با تیم فنی جلسه داشتیم",
+            title = "",
+            notebook = "کار",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = projects,
+            sections = sections,
+            prefs = mapOf("note.spacing" to "false"),
+        )
+        val voiceNote = client.enhanceNote(backendConfig(), noteReq, Wav.header(3200) + ByteArray(3200))
+        assertTrue(voiceNote.usedAudioStt)
+        assertEquals("جلسه فنی", voiceNote.suggestedTitle)
+
+        val textNote = client.enhanceNote(backendConfig(), noteReq, null)
+        assertFalse(textNote.usedAudioStt)
+        assertEquals(listOf("https://pm.example.test/v1/notes/process", "https://pm.example.test/v1/notes/enhance"), calls)
+    }
+
+    @Test fun httpErrorThrowsOnlineException() = runBlocking {
+        val client = OnlineClient { OnlineHttpResponse(429, "rate limited") }
+        val req = OnlineNoteRequest(now, zone, "summarize", "سلام", "سلام", "", "", "", emptyMap(), projects, sections, emptyMap())
+        val ex = assertThrows(OnlineException::class.java) {
+            runBlocking { client.enhanceNote(openAiConfig(sendAudio = false), req, null) }
+        }
+        assertEquals(429, ex.code)
+    }
+}

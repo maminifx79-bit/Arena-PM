@@ -235,6 +235,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     var calendarMode by rememberSaveable { mutableIntStateOf(2) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    var onlineSetup by rememberSaveable { mutableStateOf(false) }
+    var vaultVersion by remember { mutableIntStateOf(0) }
     var guide by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var showDone by rememberSaveable { mutableStateOf(false) }
@@ -289,6 +291,17 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
+    val onlineEnabled = prefs["online.assist"] == "true"
+    val onlineConfigured = remember(vaultVersion, onlineEnabled, settings) { CloudVault.isConfigured(ctx) }
+    fun toggleOnline() {
+        if (onlineEnabled && onlineConfigured) {
+            scope.launch { dao.storeSettings(listOf(Setting("online.assist", "false"))) }
+        } else if (onlineConfigured) {
+            scope.launch { dao.storeSettings(listOf(Setting("online.assist", "true"))) }
+        } else {
+            onlineSetup = true
+        }
+    }
     fun go(to: Page) {
         initial = null; showArchive = false; page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
     }
@@ -367,7 +380,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }) { padding ->
         if (page == Page.NOTES) Box(Modifier.padding(padding).fillMaxSize()) {
-            NoteSpace(database,prefs,zone,noteLink) { noteLink = null }
+            NoteSpace(database,prefs,zone,noteLink,onlineEnabled,onlineConfigured,::toggleOnline,{ onlineSetup = true }) { noteLink = null }
         } else Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
                 if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,tr("Back", "بازگشت")) }
@@ -376,6 +389,13 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     if (page == Page.TODAY) Text(tr("${weekday(day)}, ${SolarDate.from(day).display()}", "${RelativeDates.days[day.dayOfWeek.value-1]}، ${SolarDate.from(day).display()}"),fontSize = 13.sp,color = colors.onSurfaceVariant)
                     else if (project != null) Text(tr("$count open  ·  $progress done", "$count باز  ·  $progress انجام‌شده").faDigits(),color = colors.onSurfaceVariant, fontSize = 13.sp)
                 }
+                OnlineSwitchPill(
+                    enabled = onlineEnabled,
+                    configured = onlineConfigured,
+                    onToggle = ::toggleOnline,
+                    onConfigure = { onlineSetup = true },
+                    modifier = Modifier.padding(end = 4.dp),
+                )
                 if (page == Page.TODAY && filtered.isNotEmpty()) {
                     Box(contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(progress = { progress.toFloat()/filtered.size },modifier = Modifier.size(38.dp),color = colors.secondary,trackColor = colors.outlineVariant,strokeWidth = 3.dp)
@@ -514,7 +534,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }
     if (guide) SpeechGuidePanel { guide = false }
-    if (settings) SettingsPanel(dao,prefs) { settings = false }
+    if (settings) SettingsPanel(dao,prefs) { settings = false; vaultVersion++ }
+    if (onlineSetup) OnlineSetupDialog(dao,onlineEnabled && onlineConfigured,{ onlineSetup = false }) { onlineSetup = false; vaultVersion++ }
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
