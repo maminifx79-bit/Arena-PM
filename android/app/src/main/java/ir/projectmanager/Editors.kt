@@ -196,6 +196,13 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
                 dao.commitEditor(original,t.copy(due_date = day?.toString(), due_time = hour?.toString(), due_at_utc = utc,
                     recurrence_rule = repeat.ifBlank { null }, series_id = if (repeat.isBlank()) null else t.series_id ?: newId(),
                     occurrence_date = if (repeat.isBlank()) null else day.toString()), children, split(tags), offsets.map { it.toInt() })
+                if (!t.project_id.isNullOrBlank() && (t.project_id != original.project_id || t.title != original.title)) {
+                    runCatching {
+                        val existingProj = dao.setting(AdaptiveMemory.KEY_PROJECTS).orEmpty()
+                        val updatedProj = AdaptiveMemory.learnProjectKeywords(existingProj, t.title, t.project_id)
+                        if (updatedProj != existingProj) dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_PROJECTS, updatedProj)))
+                    }
+                }
             }
         }, deletion = if (!existing) null else ({ Text(tr("This task will be moved to trash.", "این کار به سطل بازیابی منتقل می‌شود.")) })) {
         Field(tr("Task title", "عنوان کار"), t.title) { t = t.copy(title = it) }

@@ -12,7 +12,12 @@ object ProjectVocabulary {
         listOf("شخصی","کارهای شخصی") to listOf("دکتر","داروخانه","پاسپورت","شناسنامه","کارت ملی","گواهینامه")
     )
     private val generic = setOf("برای","تمام","امروز","فردا","گزارش","شروع","پروژه","انجام","بفرستم","بگیرم","بررسی","تماس","طراحی","بخرم","کنم","داشته","بزنم","پیگیری","مهم","ساعت","خرید","کارهای")
-    fun build(projects: List<Project>, aliases: List<Alias>, tasks: List<Task>): List<Vocabulary> {
+    fun build(
+        projects: List<Project>,
+        aliases: List<Alias>,
+        tasks: List<Task>,
+        adaptiveKeywords: Map<String, List<String>> = emptyMap(),
+    ): List<Vocabulary> {
         val byId = aliases.groupBy { it.project_id }
         val history = tasks.filter { it.project_id != null && it.deleted_at == null }.groupBy { it.project_id }
         val active = projects.filterNot { it.is_archived }
@@ -43,7 +48,8 @@ object ProjectVocabulary {
                 tokens.zipWithNext { a, b -> if (a !in generic || b !in generic) "$a $b" else null }.filterNotNull().distinct()
             }.groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
             val learned = learnedBigrams + learnedWords
-            Vocabulary(p.id,names + spoken,terms.filter { it.kind == "keyword" }.map { it.alias },(category + learned).distinct())
+            val explicitKeywords = (terms.filter { it.kind == "keyword" }.map { it.alias } + adaptiveKeywords[p.id].orEmpty()).distinct()
+            Vocabulary(p.id,names + spoken,explicitKeywords,(category + learned).distinct())
         }
     }
 }

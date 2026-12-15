@@ -74,6 +74,7 @@
 - `android/app/src/main/assets/licenses/Apache-2.0.txt`
 - `android/app/src/main/assets/licenses/NOTICE.txt`
 - `android/app/src/main/java/ir/projectmanager/AboutPanel.kt`
+- `android/app/src/main/java/ir/projectmanager/AdaptiveMemory.kt`
 - `android/app/src/main/java/ir/projectmanager/AlarmPlan.kt`
 - `android/app/src/main/java/ir/projectmanager/Alarms.kt`
 - `android/app/src/main/java/ir/projectmanager/AlertProfile.kt`
@@ -104,6 +105,7 @@
 - `android/app/src/main/java/ir/projectmanager/NotificationOptions.kt`
 - `android/app/src/main/java/ir/projectmanager/OfflineSpeech.kt`
 - `android/app/src/main/java/ir/projectmanager/OnlineClient.kt`
+- `android/app/src/main/java/ir/projectmanager/OnlineSpeechBridge.kt`
 - `android/app/src/main/java/ir/projectmanager/OnlineUi.kt`
 - `android/app/src/main/java/ir/projectmanager/PermissionSetup.kt`
 - `android/app/src/main/java/ir/projectmanager/Persian.kt`
@@ -152,6 +154,7 @@
 - `android/app/src/main/res/values/strings.xml`
 - `android/app/src/preview/res/values/strings.xml`
 - `android/app/src/test/java/ir/projectmanager/AlarmPlanTest.kt`
+- `android/app/src/test/java/ir/projectmanager/AdaptiveMemoryTest.kt`
 - `android/app/src/test/java/ir/projectmanager/CommunicationTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DatesTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DefaultScheduleTest.kt`

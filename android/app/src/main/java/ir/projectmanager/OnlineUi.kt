@@ -23,12 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -56,12 +54,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun OnlineSwitchPill(
     enabled: Boolean,
-    configured: Boolean,
     onToggle: () -> Unit,
-    onConfigure: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val active = enabled && configured
+    val active = enabled
     Surface(
         modifier = modifier
             .testTag("onlineSwitch")
@@ -76,7 +72,7 @@ fun OnlineSwitchPill(
         ),
     ) {
         Row(
-            Modifier.padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp).height(24.dp),
+            Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp).height(24.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -115,18 +111,6 @@ fun OnlineSwitchPill(
                             CircleShape,
                         )
                 )
-            }
-            if (configured) {
-                IconButton(
-                    onClick = onConfigure,
-                    modifier = Modifier.size(22.dp).testTag("onlineConfigButton"),
-                ) {
-                    Icon(
-                        Icons.Rounded.Tune,
-                        contentDescription = tr("Online AI settings", "تنظیمات هوش آنلاین"),
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
             }
         }
     }

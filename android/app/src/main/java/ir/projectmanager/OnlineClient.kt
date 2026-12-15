@@ -3,11 +3,13 @@ package ir.projectmanager
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -283,6 +285,233 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         HybridNoteMerger.parse(parsed, req, usedAudioStt = usedStt)
     }
 
+    internal suspend fun analyzeTasksAuto(
+        config: OnlineConfig?,
+        req: OnlineTaskRequest,
+        wav: ByteArray?,
+        cloudAlternatives: List<String> = emptyList(),
+        adaptiveWords: String = "",
+        adaptiveProjects: Map<String, List<String>> = emptyMap(),
+        currentProject: String? = null,
+        defaultDay: LocalDate? = null,
+        initialSection: String? = null,
+        compact: Boolean = true,
+    ): HybridTaskOutcome = withContext(Dispatchers.IO) {
+        if (config != null && config.isValid()) {
+            val raw = analyzeTasks(config, req, wav)
+            return@withContext HybridTaskMerger.merge(
+                raw = raw,
+                projects = req.projects,
+                aliases = req.aliases,
+                sections = req.sections,
+                tasks = req.openTasks,
+                today = req.now.toLocalDate(),
+                zone = req.zone,
+                currentProject = currentProject,
+                defaultDay = defaultDay,
+                initialSection = initialSection,
+                compact = compact,
+                schedulePrefs = req.schedulePrefs,
+            )
+        }
+        val knownTerms = buildSet {
+            req.projects.filterNot { it.is_archived }.forEach { add(Persian.key(it.name)) }
+            req.aliases.forEach { add(Persian.key(it.alias)) }
+            req.sections.filterNot { it.archived }.forEach { add(Persian.key(it.name)) }
+        }
+        val resolved = resolveAlternatives(
+            transcript = req.transcript,
+            offlineAlternatives = req.offlineAlternatives,
+            cloudAlternatives = cloudAlternatives,
+            knownTerms = knownTerms,
+            adaptiveWords = adaptiveWords,
+        )
+        val today = req.now.toLocalDate()
+        val action = LocalCommand.parse(resolved, today, req.schedulePrefs)
+        if (action != null) {
+            return@withContext HybridTaskOutcome(
+                transcript = resolved,
+                command = action,
+                commandTargets = action.matches(req.openTasks),
+                usedAudioStt = cloudAlternatives.isNotEmpty(),
+            )
+        }
+        val vocab = ProjectVocabulary.build(req.projects, req.aliases, req.openTasks, adaptiveKeywords = adaptiveProjects)
+        val parsed = QuickParser.parse(
+            resolved, today, vocab, currentProject, defaultDay, req.sections, initialSection, compact,
+            voice = true, now = req.now.toLocalTime(), schedulePrefs = req.schedulePrefs
+        )
+        HybridTaskOutcome(
+            transcript = resolved,
+            suggestions = parsed,
+            usedAudioStt = cloudAlternatives.isNotEmpty(),
+        )
+    }
+
+    suspend fun enhanceNoteAuto(
+        config: OnlineConfig?,
+        req: OnlineNoteRequest,
+        wav: ByteArray?,
+        cloudAlternatives: List<String> = emptyList(),
+        adaptiveWords: String = "",
+        adaptiveProjects: Map<String, List<String>> = emptyMap(),
+    ): OnlineNoteOutcome = withContext(Dispatchers.IO) {
+        if (config != null && config.isValid()) {
+            return@withContext enhanceNote(config, req, wav)
+        }
+        val knownTerms = buildSet {
+            req.projects.filterNot { it.is_archived }.forEach { add(Persian.key(it.name)) }
+            req.sections.filterNot { it.archived }.forEach { add(Persian.key(it.name)) }
+            req.dictionary.values.forEach { add(Persian.key(it)) }
+        }
+        val resolved = resolveAlternatives(
+            transcript = req.transcript,
+            offlineAlternatives = emptyList(),
+            cloudAlternatives = cloudAlternatives,
+            knownTerms = knownTerms,
+            adaptiveWords = adaptiveWords,
+        )
+        val spaced = NoteLanguage.spacing(resolved, req.prefs)
+        val formatted = SmartNote.format(spaced, req.prefs).ifBlank { spaced }
+        val suggestedTitle = if (req.title.isBlank()) {
+            formatted.lineSequence()
+                .map { it.trim().removePrefix("#").removePrefix("-").removePrefix("•").trim() }
+                .firstOrNull { it.isNotBlank() }
+                ?.take(48)
+        } else null
+        val summary = if (req.mode == "summarize" || (req.mode == "dictation" && formatted.length >= 260)) {
+            buildExtractiveSummary(formatted)
+        } else null
+        val extracted = if (req.mode == "extract_tasks") {
+            val today = req.now.toLocalDate()
+            val vocab = ProjectVocabulary.build(req.projects, emptyList(), emptyList(), adaptiveKeywords = adaptiveProjects)
+            val clauses = formatted.split('\n', '؛', '.', '؟')
+                .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+                .filter { it.length >= 4 }
+                .take(20)
+            clauses.flatMap { clause ->
+                QuickParser.parse(
+                    clause, today, vocab, null, null, req.sections, null,
+                    compact = true, voice = false, now = req.now.toLocalTime(),
+                    schedulePrefs = req.prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic", "undated", "alsoDue") }
+                )
+            }.distinctBy { Persian.key(it.title) to it.date }.take(15)
+        } else emptyList()
+        OnlineNoteOutcome(
+            correctedTranscript = resolved,
+            suggestedTitle = suggestedTitle,
+            formattedBody = formatted,
+            summary = summary,
+            extractedTasks = extracted,
+            usedAudioStt = cloudAlternatives.isNotEmpty(),
+        )
+    }
+
+    internal fun resolveAlternatives(
+        transcript: String,
+        offlineAlternatives: List<String>,
+        cloudAlternatives: List<String>,
+        knownTerms: Set<String>,
+        adaptiveWords: String,
+    ): String {
+        var base = AdaptiveMemory.applyWords(transcript, adaptiveWords).trim()
+        if (base.isBlank()) return base
+
+        // 1. Prefer cloud ASR hypothesis when it aligns well with offline tokens and hits known/attested words
+        val bestCloud = cloudAlternatives.firstOrNull { it.isNotBlank() }?.let { rawCloud ->
+            AdaptiveMemory.applyWords(rawCloud.replace('ي', 'ی').replace('ك', 'ک').trim(), adaptiveWords)
+        }
+        if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
+            val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val sim = NoteAudio.similar(base, bestCloud)
+            val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
+            val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
+            if (sim >= 0.45 || cloudKnownHits > baseKnownHits) {
+                base = bestCloud
+            }
+        }
+
+        // 2. Disambiguate uncertain token pairs from offlineAlternatives via local vocab + HTTPS Persian lookup
+        val altCandidates = (offlineAlternatives + cloudAlternatives).distinct().filter { it.isNotBlank() && it != base }
+        if (altCandidates.isEmpty()) return base
+        val baseWords = base.split(Regex("\\s+")).toMutableList()
+        var queriesLeft = 3
+        for (alt in altCandidates) {
+            if (queriesLeft <= 0) break
+            val altWords = alt.split(Regex("\\s+"))
+            if (altWords.size != baseWords.size) continue
+            for (idx in baseWords.indices) {
+                if (queriesLeft <= 0) break
+                val cur = baseWords[idx]
+                val cand = altWords[idx]
+                if (cur == cand || cur.length < 2 || cand.length < 2) continue
+                if (cur.any(Char::isDigit) || cand.any(Char::isDigit)) continue
+                val curKey = Persian.key(cur)
+                val candKey = Persian.key(cand)
+                if (candKey in knownTerms && curKey !in knownTerms) {
+                    baseWords[idx] = cand
+                    continue
+                }
+                if (curKey in knownTerms) continue
+                if (NoteAudio.similar(cur, cand) >= 0.45) {
+                    val sCur = queryTermScore(cur)
+                    val sCand = queryTermScore(cand)
+                    queriesLeft--
+                    if (sCand > sCur * 2 && sCand >= 5) {
+                        baseWords[idx] = cand
+                    }
+                }
+            }
+        }
+        return baseWords.joinToString(" ")
+    }
+
+    internal fun queryTermScore(term: String): Int {
+        val clean = term.trim().trim('،', '.', '؟', '!', '؛', ':')
+        if (clean.length < 2) return 0
+        termScoreCache[clean]?.let { return it }
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://fa.wikipedia.org/w/api.php?action=query&list=search&srlimit=2&format=json&utf8=1&srsearch=$encoded"
+        val score = runCatching {
+            val resp = transport.execute(
+                OnlineHttpRequest(
+                    method = "GET",
+                    url = url,
+                    headers = mapOf("Accept" to "application/json", "User-Agent" to "ProjectManagerAndroid/1.0"),
+                    connectTimeoutMs = 2500,
+                    readTimeoutMs = 3500,
+                )
+            )
+            if (resp.code !in 200..299) return@runCatching 0
+            val json = JSONObject(resp.body)
+            val query = json.optJSONObject("query") ?: return@runCatching 0
+            val totalHits = query.optJSONObject("searchinfo")?.optInt("totalhits", 0) ?: 0
+            val results = query.optJSONArray("search")
+            var exactBoost = 0
+            if (results != null) {
+                val targetKey = Persian.key(clean)
+                for (i in 0 until results.length()) {
+                    val title = results.optJSONObject(i)?.optString("title").orEmpty()
+                    if (Persian.key(title) == targetKey) { exactBoost = 500; break }
+                }
+            }
+            totalHits + exactBoost
+        }.getOrDefault(0)
+        if (termScoreCache.size < 256) termScoreCache[clean] = score
+        return score
+    }
+
+    internal fun buildExtractiveSummary(body: String): String? {
+        val sentences = body.split('\n', '.', '؟', '!', '؛')
+            .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+            .filter { it.length >= 8 }
+            .distinct()
+        if (sentences.isEmpty()) return null
+        val picked = sentences.take(3).joinToString("؛ ")
+        return if (picked.length > 260) picked.take(257).trimEnd() + "…" else picked
+    }
+
     private fun transcribeOpenAi(base: String, auth: Map<String, String>, model: String, wav: ByteArray, prompt: String): String {
         val parts = mutableListOf(
             MultipartPart.Text("model", model),
@@ -440,6 +669,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     }
 
     companion object {
+        private val termScoreCache = ConcurrentHashMap<String, Int>()
         private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
 انتخاب intent از میان: create_tasks, update_task, complete_task, delete_task, query_tasks, needs_clarification, unsupported.
 اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها و بخش‌ها استفاده کن.

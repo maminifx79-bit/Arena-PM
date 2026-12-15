@@ -33,6 +33,7 @@ class Dictation {
     var level by mutableFloatStateOf(0f)
     var recordedWav by mutableStateOf<ByteArray?>(null)
     var audioTruncated by mutableStateOf(false)
+    var cloudAlternatives by mutableStateOf<List<String>>(emptyList())
 }
 
 // Drain the microphone independently of decoding. Bound queued PCM to 10 seconds;
@@ -70,6 +71,7 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
                       dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false,
                       projectKeys: Set<String> = emptySet(), recordAudio: Boolean = false,
+                      onlineAssist: Boolean = false, adaptiveWords: String = "",
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
@@ -77,6 +79,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val stop = remember { AtomicBoolean(false) }
     val glossary by rememberUpdatedState(remember(dictionary) { SpeechDictionary(dictionary) })
     val personal by rememberUpdatedState(remember(noteDictionary) { SpeechDictionary(noteDictionary) })
+    val learnedRaw by rememberUpdatedState(adaptiveWords)
+    val useOnlineSpeech by rememberUpdatedState(onlineAssist)
     val names by rememberUpdatedState(projectKeys)
     val captureAudio by rememberUpdatedState(recordAudio)
     val receive by rememberUpdatedState(onWords)
@@ -96,12 +100,14 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         voice.partial = ""
         voice.recordedWav = null
         voice.audioTruncated = false
+        voice.cloudAlternatives = emptyList()
         voice.preparing = true
         voice.listening = true
         scope.launch {
             var received = false
             val pcmStream = if (captureAudio) java.io.ByteArrayOutputStream(64 * 1024) else null
             var truncated = false
+            var cloudBridge: OnlineSpeechBridge? = null
             fun appendPcm(samples: ShortArray) {
                 val out = pcmStream ?: return
                 val room = Wav.MAX_BYTES - out.size()
@@ -120,7 +126,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 val options = segment.choices()
                 val candidate = if (!notes && (segment.uncertain || options.isNotEmpty()))
                     SpeechContext.choose(segment.words,options,names) else segment.words
-                val corrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
+                val baseCorrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
+                val corrected = AdaptiveMemory.applyWords(baseCorrected, learnedRaw)
                 val words = if (notes) corrected else SpeechText.taskSegment(corrected)
                 voice.partial = ""
                 if (words.isBlank()) return
@@ -137,11 +144,15 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
             try {
                 PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
                     if (stop.get()) return@session
+                    if (useOnlineSpeech) {
+                        cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
+                    }
                     var frames = 0
                     var lastText = 0
                     var hasWords = false
                     capture(stop, ready = { withContext(Dispatchers.Main) { voice.preparing = false } }) { chunk ->
                         appendPcm(chunk)
+                        cloudBridge?.feed(chunk)
                         val result = decoder.feed(chunk)
                         val useful = result != null && result.words.isNotBlank() && (notes || !SpeechText.ghostTask(result.words))
                         frames++
@@ -161,6 +172,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                         }
                     }
                     val tail = decoder.finish()
+                    val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
+                    cloudBridge = null
                     val wavBytes = pcmStream?.takeIf { it.size() >= 3200 }?.let { out ->
                         val pcm = out.toByteArray()
                         val header = Wav.header(pcm.size)
@@ -171,6 +184,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                     }
                     withContext(Dispatchers.Main) {
                         deliver(tail)
+                        voice.cloudAlternatives = cloudAlts
                         voice.recordedWav = wavBytes
                         voice.audioTruncated = truncated
                     }
@@ -178,8 +192,10 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 if (!received && !voice.preparing) voice.error = tr("No speech detected. Try again or type.", "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید.")
                 voice.completed = received && !voice.uncertain && !background
             } catch (e: CancellationException) {
+                cloudBridge?.abort()
                 throw e
             } catch (e: Throwable) {
+                cloudBridge?.abort()
                 if (e !is Exception && e !is LinkageError && e !is OutOfMemoryError) throw e
                 voice.uncertain = true
                 voice.error = if (voice.preparing) tr("Could not prepare offline speech. Check storage and microphone access, or type.", "گفتار آفلاین آماده نشد. فضای خالی و دسترسی میکروفون را بررسی کنید یا تایپ کنید.")

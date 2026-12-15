@@ -64,13 +64,21 @@ object CloudVault {
 
     fun isEnabled(prefs: Map<String, String>): Boolean = prefs["online.assist"] == "true"
 
-    fun isConfigured(context: Context): Boolean = load(context).isValid()
+    fun hasCustomProvider(context: Context): Boolean = load(context).isValid()
 
-    fun activeForTasks(context: Context, prefs: Map<String, String>): Boolean =
-        isEnabled(prefs) && load(context).let { it.isValid() && it.useForTasks }
+    fun isConfigured(context: Context): Boolean = hasCustomProvider(context)
 
-    fun activeForNotes(context: Context, prefs: Map<String, String>): Boolean =
-        isEnabled(prefs) && load(context).let { it.isValid() && it.useForNotes }
+    fun activeForTasks(context: Context, prefs: Map<String, String>): Boolean {
+        if (!isEnabled(prefs)) return false
+        val cfg = load(context)
+        return if (cfg.isValid()) cfg.useForTasks else true
+    }
+
+    fun activeForNotes(context: Context, prefs: Map<String, String>): Boolean {
+        if (!isEnabled(prefs)) return false
+        val cfg = load(context)
+        return if (cfg.isValid()) cfg.useForNotes else true
+    }
 
     fun hasNetwork(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true

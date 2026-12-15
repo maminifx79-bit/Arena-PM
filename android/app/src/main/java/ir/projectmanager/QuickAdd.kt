@@ -193,16 +193,30 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                      (base + sectionNames + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
                  }
                  val ctx = LocalContext.current
-                 val recordWav = remember(prefs["online.assist"]) {
-                     CloudVault.activeForTasks(ctx, prefs) && CloudVault.load(ctx).sendAudio
+                 val onlineActive = remember(prefs["online.assist"]) { CloudVault.activeForTasks(ctx, prefs) }
+                 val recordWav = remember(onlineActive) {
+                     onlineActive && CloudVault.hasCustomProvider(ctx) && CloudVault.load(ctx).sendAudio
                  }
-                 rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,recordAudio=recordWav,onWords=receive)
+                 rememberDictation(
+                     continuous,
+                     dictionary = prefs["speech.dictionary"].orEmpty(),
+                     enhanced = prefs["speech.enhanced"] == "true",
+                     projectKeys = names,
+                     recordAudio = recordWav,
+                     onlineAssist = onlineActive,
+                     adaptiveWords = prefs[AdaptiveMemory.KEY_WORDS].orEmpty(),
+                     onWords = receive,
+                 )
              }, saved: (Receipt) -> Unit) {
     val ctx = LocalContext.current
     val db = ctx.db()
     val scope = rememberCoroutineScope()
-    val vocabulary = remember(projects,aliases,tasks) {
-        lazy { ProjectVocabulary.build(projects,aliases,tasks) }
+    val activeProjectIds = remember(projects) { projects.filterNot { it.is_archived }.map { it.id }.toSet() }
+    val adaptiveProjects = remember(prefs[AdaptiveMemory.KEY_PROJECTS], activeProjectIds) {
+        AdaptiveMemory.projectKeywords(prefs, activeProjectIds)
+    }
+    val vocabulary = remember(projects, aliases, tasks, adaptiveProjects) {
+        lazy { ProjectVocabulary.build(projects, aliases, tasks, adaptiveKeywords = adaptiveProjects) }
     }
     val openKeys = remember(tasks) { lazy { DuplicateIndex(tasks) } }
     val colors = MaterialTheme.colorScheme
@@ -226,7 +240,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     val compact = prefs["compact"] != "false"
     val schedulePrefs = prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic","undated","alsoDue") }
     val onlineTasks = remember(prefs["online.assist"]) { CloudVault.activeForTasks(ctx, prefs) }
-    val onlineConfig = remember(onlineTasks) { if (onlineTasks) CloudVault.load(ctx) else null }
+    val onlineConfig = remember(onlineTasks) {
+        if (onlineTasks) CloudVault.load(ctx).takeIf { it.isValid() } else null
+    }
+    var voiceRawSnapshot by remember { mutableStateOf<String?>(null) }
     var onlineOutcome by remember { mutableStateOf<HybridTaskOutcome?>(null) }
     var onlineOutcomeSource by remember { mutableStateOf("") }
     var onlineAnalyzing by remember { mutableStateOf(false) }
@@ -324,12 +341,33 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         busy = true
         scope.launch {
             runCatching { db.saveSuggestions(entries,zone,fromVoice,batch,automatic,pendingDraft()) }
-                .onSuccess { saved(it) }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
+                .onSuccess { receipt ->
+                    // Learn word corrections and project-keyword associations for future offline & online accuracy
+                    runCatching {
+                        var wordsRaw = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
+                        val initialVoice = voiceRawSnapshot ?: offlineBackupInput
+                        if (!initialVoice.isNullOrBlank() && initialVoice != sourceText) {
+                            wordsRaw = AdaptiveMemory.learnFromAlignment(wordsRaw, initialVoice, sourceText).first
+                        }
+                        var projectsRaw = prefs[AdaptiveMemory.KEY_PROJECTS].orEmpty()
+                        for (entry in entries) {
+                            val pid = receipt.projects[entry.project] ?: entry.project
+                            if (!pid.isNullOrBlank()) {
+                                projectsRaw = AdaptiveMemory.learnProjectKeywords(projectsRaw, entry.title, pid)
+                            }
+                        }
+                        val updates = buildList {
+                            if (wordsRaw != prefs[AdaptiveMemory.KEY_WORDS].orEmpty()) add(Setting(AdaptiveMemory.KEY_WORDS, wordsRaw))
+                            if (projectsRaw != prefs[AdaptiveMemory.KEY_PROJECTS].orEmpty()) add(Setting(AdaptiveMemory.KEY_PROJECTS, projectsRaw))
+                        }
+                        if (updates.isNotEmpty()) dao.storeSettings(updates)
+                    }
+                    saved(receipt)
+                }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
         }
     }
     fun triggerOnlineAnalysis(wav: ByteArray?, snapshot: String, holdAuto: Boolean) {
-        val cfg = onlineConfig ?: return
-        if (snapshot.isBlank() || onlineAnalyzing) return
+        if (!onlineTasks || snapshot.isBlank() || onlineAnalyzing) return
         if (!CloudVault.hasNetwork(ctx)) {
             onlineNotice = tr("Offline — using offline analysis", "بدون اینترنت — تحلیل آفلاین حفظ شد")
             holdingAutoFile = false
@@ -339,6 +377,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         onlineNotice = ""
         if (holdAuto) holdingAutoFile = true
         val offlineAlts = speech.phrases.flatMap { it.others }.distinct().take(6)
+        val cloudAlts = speech.cloudAlternatives.distinct().take(4)
+        val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
         scope.launch {
             runCatching {
                 val req = OnlineTaskRequest(
@@ -353,20 +393,17 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     openTasks = tasks,
                     schedulePrefs = schedulePrefs,
                 )
-                val raw = OnlineClient().analyzeTasks(cfg, req, wav)
-                HybridTaskMerger.merge(
-                    raw = raw,
-                    projects = projects,
-                    aliases = aliases,
-                    sections = sections,
-                    tasks = tasks,
-                    today = today,
-                    zone = zone,
+                OnlineClient().analyzeTasksAuto(
+                    config = onlineConfig,
+                    req = req,
+                    wav = wav,
+                    cloudAlternatives = cloudAlts,
+                    adaptiveWords = wordsPref,
+                    adaptiveProjects = adaptiveProjects,
                     currentProject = current,
                     defaultDay = defaultDay,
                     initialSection = initial,
                     compact = compact,
-                    schedulePrefs = schedulePrefs,
                 )
             }.onSuccess { outcome ->
                 if (input == snapshot) {
@@ -374,6 +411,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         offlineBackupInput = snapshot
                         onlineOutcomeSource = outcome.transcript
                         input = outcome.transcript
+                        val (updatedWords, pairs) = AdaptiveMemory.learnFromAlignment(wordsPref, snapshot, outcome.transcript)
+                        if (pairs.isNotEmpty()) {
+                            runCatching { dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, updatedWords))) }
+                        }
                     } else {
                         onlineOutcomeSource = snapshot
                     }
@@ -395,6 +436,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             onlineNotice = ""
         } else if (wasListening) {
             wasListening = false
+            if (voiceRawSnapshot == null && input.isNotBlank()) voiceRawSnapshot = input
             if (onlineTasks && input.isNotBlank()) {
                 triggerOnlineAnalysis(speech.recordedWav, input, holdAuto = true)
             } else {
@@ -527,6 +569,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 Alternatives(speech.phrases) { index,choice ->
                     val suffix = speech.phrases.joinToString("\n") { it.text }
                     if (input.endsWith(suffix)) {
+                        val oldPhrase = speech.phrases[index].text
                         val replaced = speech.phrases[index].edit(choice)
                         val proposed = input.dropLast(suffix.length) + speech.phrases.mapIndexed { i,item ->
                             if (i == index) replaced.text else item.text
@@ -536,6 +579,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                             input = proposed
                             reviewRequired = true
                             speech.completed = false
+                            val updatedWords = AdaptiveMemory.learnPair(prefs[AdaptiveMemory.KEY_WORDS], oldPhrase, choice)
+                            if (updatedWords != prefs[AdaptiveMemory.KEY_WORDS].orEmpty()) {
+                                scope.launch { runCatching { dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, updatedWords))) } }
+                            }
                         } else failure = tr("Maximum 9,000 characters", "حداکثر ۹۰۰۰ نویسه")
                     }
                 }

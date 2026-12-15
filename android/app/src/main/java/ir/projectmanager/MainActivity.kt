@@ -235,8 +235,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     var calendarMode by rememberSaveable { mutableIntStateOf(2) }
     var calendar by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
-    var onlineSetup by rememberSaveable { mutableStateOf(false) }
-    var vaultVersion by remember { mutableIntStateOf(0) }
     var guide by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var showDone by rememberSaveable { mutableStateOf(false) }
@@ -254,7 +252,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     LaunchedEffect(menuRequest) {
         if (menuRequest != handledMenu) {
             handledMenu = menuRequest
-            if (!alerts && capture == null && !settings && !onlineSetup && draft == null && projectDraft == null &&
+            if (!alerts && capture == null && !settings && draft == null && projectDraft == null &&
                 sectionDraft == null && page != Page.NOTES) {
                 if (browse) settings = true else menu = !menu
             }
@@ -292,19 +290,9 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
     val onlineEnabled = prefs["online.assist"] == "true"
-    var onlineConfigured by remember { mutableStateOf(false) }
-    LaunchedEffect(vaultVersion, onlineEnabled) {
-        onlineConfigured = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CloudVault.isConfigured(ctx)
-        }
-    }
     fun toggleOnline() {
-        if (onlineEnabled && onlineConfigured) {
-            scope.launch { dao.storeSettings(listOf(Setting("online.assist", "false"))) }
-        } else if (onlineConfigured) {
-            scope.launch { dao.storeSettings(listOf(Setting("online.assist", "true"))) }
-        } else {
-            onlineSetup = true
+        scope.launch {
+            dao.storeSettings(listOf(Setting("online.assist", (!onlineEnabled).toString())))
         }
     }
     fun go(to: Page) {
@@ -356,7 +344,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
             DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
-    if (capture == null && !onlineSetup) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
+    if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
         Column {
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -385,7 +373,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }) { padding ->
         if (page == Page.NOTES) Box(Modifier.padding(padding).fillMaxSize()) {
-            NoteSpace(database,prefs,zone,noteLink,onlineEnabled,onlineConfigured,::toggleOnline,{ onlineSetup = true }) { noteLink = null }
+            NoteSpace(database,prefs,zone,noteLink,onlineEnabled,::toggleOnline) { noteLink = null }
         } else Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
                 if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,tr("Back", "بازگشت")) }
@@ -396,9 +384,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 }
                 OnlineSwitchPill(
                     enabled = onlineEnabled,
-                    configured = onlineConfigured,
                     onToggle = ::toggleOnline,
-                    onConfigure = { onlineSetup = true },
                     modifier = Modifier.padding(end = 4.dp),
                 )
                 if (page == Page.TODAY && filtered.isNotEmpty()) {
@@ -563,7 +549,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }
-    if (onlineSetup) OnlineSetupDialog(dao,onlineEnabled && onlineConfigured,{ onlineSetup = false }) { onlineSetup = false; vaultVersion++ }
     if (confirmEmptyTrash) {
         val trashedCount = filtered.size
         AlertDialog(

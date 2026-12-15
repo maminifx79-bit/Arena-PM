@@ -29,22 +29,20 @@ class OnlineAssistUiTest {
         }
     }
 
-    @Test fun topSwitchVisibleOnTasksAndNotesAndTogglesCleanly() {
+    @Test fun topSwitchTogglesOnOffDirectlyWithoutSetupForm() {
         ui.onNodeWithTag("onlineSwitch").assertIsDisplayed()
 
-        // Tapping while unconfigured opens setup dialog
+        // Single tap immediately enables Online+ with zero setup dialog or key prompt
         ui.onNodeWithTag("onlineSwitch").performClick()
-        ui.onNodeWithTag("onlineBaseUrl").assertIsDisplayed()
-        ui.onNodeWithTag("onlineSecret").performScrollTo().performTextInput("unit-test-credential-value")
-        ui.onNodeWithTag("saveOnlineConfig").performClick()
+        ui.onAllNodesWithTag("onlineBaseUrl").assertCountEquals(0)
+        ui.onAllNodesWithTag("onlineSecret").assertCountEquals(0)
 
-        // Switch is now ON and persisted
         ui.waitUntil(5_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             runBlocking { ctx.db().records().setting("online.assist") == "true" }
         }
 
-        // Open QuickAdd -> onlineAnalyzeTasks appears when text is typed
+        // Open QuickAdd -> onlineAnalyzeTasks is immediately available
         ui.onNodeWithTag("newTask").performClick()
         ui.onNodeWithTag("quickInput").performTextInput("فردا خرید شیر")
         ui.onNodeWithTag("onlineAnalyzeTasks").assertIsDisplayed()
@@ -60,7 +58,7 @@ class OnlineAssistUiTest {
         ui.onNodeWithTag("onlineNoteTasks").assertIsDisplayed()
         ui.onNodeWithTag("saveNote").performClick()
 
-        // Toggle switch back OFF -> pure offline mode hides online chips while keeping offline features intact
+        // Single tap toggles back OFF -> pure offline mode hides online chips while keeping offline intact
         ui.onNodeWithTag("onlineSwitch").performClick()
         ui.waitUntil(5_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext

@@ -39,7 +39,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var onlineConfigured by remember { mutableStateOf(false) }
     LaunchedEffect(vaultVersion, onlineAssist) {
         onlineConfigured = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            CloudVault.isConfigured(ctx)
+            CloudVault.hasCustomProvider(ctx)
         }
     }
     var glossary by remember { mutableStateOf(prefs["speech.dictionary"].orEmpty()) }
@@ -49,8 +49,11 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    val learnedStats = remember(prefs[AdaptiveMemory.KEY_WORDS], prefs[AdaptiveMemory.KEY_PROJECTS]) {
+        AdaptiveMemory.stats(prefs)
+    }
     Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        if (onlineSetup) OnlineSetupDialog(dao, onlineAssist && onlineConfigured, { onlineSetup = false }) { enabled ->
+        if (onlineSetup) OnlineSetupDialog(dao, onlineAssist, { onlineSetup = false }) { enabled ->
             onlineSetup = false
             vaultVersion++
             onlineAssist = enabled
@@ -63,7 +66,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                         busy = true
                         scope.launch {
                             runCatching { dao.configure(theme,zone,digest,name.trim())
-                                dao.storeSettings(listOf(Setting("online.assist",(onlineAssist && onlineConfigured).toString()),Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()),Setting("alsoDue",alsoDue.toString()),Setting("undated",if (undated) "on" else "off")) + clocks.map { Setting("clock.${it.key}",it.value) })
+                                dao.storeSettings(listOf(Setting("online.assist",onlineAssist.toString()),Setting("speech.enhanced",enhanced.toString()),Setting("speech.dictionary",glossary),Setting("autoFile",autoFile.toString()),Setting("automatic",automatic),Setting("snooze",snooze),Setting("digestHour",digestHour),Setting("compact",compact.toString()),Setting("continuous",continuous.toString()),Setting("alsoDue",alsoDue.toString()),Setting("undated",if (undated) "on" else "off")) + clocks.map { Setting("clock.${it.key}",it.value) })
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { profile.save(ctx) }
                             }.onSuccess {
                                     close()
@@ -91,18 +94,33 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Choice(tr("Time zone", "منطقهٔ زمانی"),zone,mapOf("Asia/Tehran" to tr("Tehran", "تهران"), "Europe/Istanbul" to tr("Istanbul", "استانبول"), "Asia/Dubai" to tr("Dubai", "دبی"), "Europe/London" to tr("London", "لندن"), "UTC" to "UTC")) { zone = it }
                 Text(tr("Changing the time zone keeps local dates and times for open tasks and recalculates their reminders.", "با تغییر منطقه، تاریخ و ساعت محلی کارهای باز ثابت می‌ماند و زمان یادآورها دوباره محاسبه می‌شود."))
                 HorizontalDivider()
-                Text(tr("Hybrid Online + Offline AI (Optional)", "تقویت آنلاین + آفلاین (اختیاری)"),style = MaterialTheme.typography.titleMedium)
+                Text(tr("Smart Online + Adaptive Mode", "حالت هوشمند آنلاین + خودآموز"),style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Combine online AI with offline speech & parsing", "ترکیب هوش آنلاین با موتور آفلاین در کارها و یادداشت‌ها"),Modifier.weight(1f))
-                    Switch(onlineAssist && onlineConfigured, { checked ->
-                        if (checked && !onlineConfigured) onlineSetup = true else onlineAssist = checked
+                    Text(tr("Automatic internet assistance (zero setup)", "اتصال هوشمند خودکار به اینترنت (بدون نیاز به تنظیم)"),Modifier.weight(1f))
+                    Switch(onlineAssist, { checked ->
+                        onlineAssist = checked
                     }, modifier = Modifier.testTag("settingsOnlineSwitch"))
                 }
-                Text(tr("When OFF, the app makes zero internet requests and keeps 100% of offline capabilities.",
-                    "وقتی خاموش است، برنامه هیچ ارتباط اینترنتی برقرار نمی‌کند و تمام توان آفلاین بدون کوچک‌ترین تغییری فعال می‌ماند."),style=MaterialTheme.typography.bodySmall)
+                Text(tr("When ON, speech and Persian text use online recognition and lexical checks automatically and teach the offline engine over time. When OFF, zero internet requests are made.",
+                    "وقتی روشن است، گفتار و متن فارسی به‌صورت خودکار با اینترنت دقیق‌تر می‌شوند و موتور آفلاین از اصلاح‌ها یاد می‌گیرد. وقتی خاموش است، هیچ ارتباط اینترنتی برقرار نمی‌شود."),style=MaterialTheme.typography.bodySmall)
+                Text(
+                    tr("Learned on device: ${learnedStats.words} words · ${learnedStats.projectLinks} project links",
+                        "یادگرفته در دستگاه: ${learnedStats.words} واژه · ${learnedStats.projectLinks} پیوند پروژه").faDigits(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (learnedStats.words > 0 || learnedStats.projectLinks > 0) {
+                    TextButton({
+                        scope.launch {
+                            dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, ""), Setting(AdaptiveMemory.KEY_PROJECTS, "")))
+                        }
+                    }, modifier = Modifier.testTag("resetAdaptiveMemory")) {
+                        Text(tr("Reset learned memory", "پاک کردن حافظهٔ خودآموز"))
+                    }
+                }
                 OutlinedButton({ onlineSetup = true },Modifier.fillMaxWidth().testTag("configureOnlineAi")) {
-                    Text(if (onlineConfigured) tr("Configure online AI provider & models", "تنظیم سرویس آنلاین، کلید و مدل‌ها")
-                    else tr("Set up online AI provider", "راه‌اندازی سرویس آنلاین"))
+                    Text(if (onlineConfigured) tr("Custom endpoint active (optional)", "سرویس اختصاصی فعال است (اختیاری)")
+                    else tr("Optional custom AI server / API key", "تنظیم سرور یا کلید اختصاصی (اختیاری)"))
                 }
                 HorizontalDivider()
                 Text(tr("Persian speech & quick add", "گفتار و ثبت سریع"),style = MaterialTheme.typography.titleMedium)

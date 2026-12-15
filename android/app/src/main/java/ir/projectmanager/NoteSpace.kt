@@ -40,9 +40,7 @@ fun NoteSpace(
     zone: ZoneId,
     link: String?,
     onlineEnabled: Boolean = false,
-    onlineConfigured: Boolean = false,
     onToggleOnline: () -> Unit = {},
-    onConfigureOnline: () -> Unit = {},
     consumed: () -> Unit,
 ) {
     val dao = db.notes()
@@ -86,9 +84,7 @@ fun NoteSpace(
                 Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
                 OnlineSwitchPill(
                     enabled = onlineEnabled,
-                    configured = onlineConfigured,
                     onToggle = onToggleOnline,
-                    onConfigure = onConfigureOnline,
                     modifier = Modifier.padding(end = 4.dp),
                 )
                 IconButton({ search = !search; query = "" }) { Icon(Icons.Rounded.Search,tr("Search notes", "جست‌وجوی یادداشت")) }
@@ -202,7 +198,9 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     var smartPreview by remember { mutableStateOf(false) }
     var undoSmart by remember { mutableStateOf<String?>(null) }
     val onlineNotes = remember(prefs["online.assist"]) { CloudVault.activeForNotes(ctx, prefs) }
-    val onlineConfig = remember(onlineNotes) { if (onlineNotes) CloudVault.load(ctx) else null }
+    val onlineConfig = remember(onlineNotes) {
+        if (onlineNotes) CloudVault.load(ctx).takeIf { it.isValid() } else null
+    }
     var onlineNoteAnalyzing by remember { mutableStateOf(false) }
     var onlineNoteNotice by remember { mutableStateOf("") }
     var onlineOutcome by remember { mutableStateOf<OnlineNoteOutcome?>(null) }
@@ -223,6 +221,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         dictionary = prefs["speech.dictionary"].orEmpty(),
         enhanced = prefs["speech.enhanced"] == "true",
         recordAudio = onlineNotes && (onlineConfig?.sendAudio == true),
+        onlineAssist = onlineNotes,
+        adaptiveWords = prefs[AdaptiveMemory.KEY_WORDS].orEmpty(),
         maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60) * 60
     ) { words ->
         val text = rendered(row.body,words)
@@ -246,7 +246,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         }
     }
     fun triggerOnlineNote(mode: String, wav: ByteArray?, sessionOnly: Boolean) {
-        val cfg = onlineConfig ?: return
+        if (!onlineNotes) return
         val targetText = if (sessionOnly) row.body.drop(sessionStart) else row.body
         if (targetText.isBlank() || onlineNoteAnalyzing) return
         if (!CloudVault.hasNetwork(ctx)) {
@@ -255,6 +255,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         }
         onlineNoteAnalyzing = true
         onlineNoteNotice = ""
+        val cloudAlts = speech.cloudAlternatives.distinct().take(4)
+        val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
         scope.launch {
             runCatching {
                 val records = ctx.db().records()
@@ -265,6 +267,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         val parts = line.split('=', limit = 2)
                         if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) parts[0].trim() to parts[1].trim() else null
                     }.toMap()
+                val activeProjectIds = projects.filterNot { it.is_archived }.map { it.id }.toSet()
+                val adaptiveProjects = AdaptiveMemory.projectKeywords(prefs, activeProjectIds)
                 val req = OnlineNoteRequest(
                     now = ZonedDateTime.now(zone),
                     zone = zone,
@@ -279,7 +283,14 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     sections = sections,
                     prefs = prefs,
                 )
-                OnlineClient().enhanceNote(cfg, req, wav)
+                OnlineClient().enhanceNoteAuto(
+                    config = onlineConfig,
+                    req = req,
+                    wav = wav,
+                    cloudAlternatives = cloudAlts,
+                    adaptiveWords = wordsPref,
+                    adaptiveProjects = adaptiveProjects,
+                )
             }.onSuccess { outcome ->
                 onlineNoteAnalyzing = false
                 onlineOutcome = outcome
@@ -388,8 +399,9 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                                         val records = ctx.db().records()
                                         val message = try {
                                             val updated = NoteCorrection.store(records.setting("note.words").orEmpty(),pair)
+                                            val adaptive = AdaptiveMemory.learnPair(records.setting(AdaptiveMemory.KEY_WORDS), pair.first, pair.second)
                                             if (updated == null) tr("Dictionary is full", "واژه‌نامه پر است") else {
-                                                records.storeSettings(listOf(Setting("note.words",updated)))
+                                                records.storeSettings(listOf(Setting("note.words",updated), Setting(AdaptiveMemory.KEY_WORDS, adaptive)))
                                                 tr("Remembered for future notes", "برای دیکته‌های بعدی یادداشت ذخیره شد")
                                             }
                                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -509,6 +521,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 onApplyBody = { applyTitle ->
                     val prefix = if (onlineTargetSession) row.body.take(sessionStart) else ""
                     val sep = if (onlineTargetSession) row.body.drop(sessionStart).takeWhile(Char::isWhitespace) else ""
+                    val previousSection = if (onlineTargetSession) row.body.drop(sessionStart) else row.body
                     val nextBody = prefix + sep + activeOutcome.formattedBody.trimStart()
                     if (nextBody.length <= NoteText.LIMIT) {
                         undoOnlineBody = row.body
@@ -516,7 +529,15 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         val nextTitle = if (applyTitle && !activeOutcome.suggestedTitle.isNullOrBlank()) activeOutcome.suggestedTitle else row.title
                         row = row.copy(body = nextBody, title = nextTitle)
                         onlineReviewOpen = false
-                        scope.launch { persist() }
+                        scope.launch {
+                            persist()
+                            runCatching {
+                                val records = ctx.db().records()
+                                val currentWords = records.setting(AdaptiveMemory.KEY_WORDS).orEmpty()
+                                val (learnedWords, pairs) = AdaptiveMemory.learnFromAlignment(currentWords, previousSection, activeOutcome.correctedTranscript)
+                                if (pairs.isNotEmpty()) records.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, learnedWords)))
+                            }
+                        }
                     } else {
                         error = tr("Not enough space in this note.", "ظرفیت یادداشت کافی نیست.")
                     }

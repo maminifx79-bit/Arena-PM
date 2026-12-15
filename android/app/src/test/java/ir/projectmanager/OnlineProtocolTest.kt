@@ -191,4 +191,66 @@ class OnlineProtocolTest {
         }
         assertEquals(429, ex.code)
     }
+
+    @Test fun keylessAutoTaskAnalysisUsesCloudAndWikiDisambiguation() = runBlocking {
+        val client = OnlineClient { req ->
+            assertTrue(req.url.startsWith("https://fa.wikipedia.org/w/api.php"))
+            when {
+                req.url.contains("%D8%A7%D8%B1%D9%85%D8%A7%D9%86") -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":2},"search":[]}}"""
+                )
+                else -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":1200},"search":[{"title":"آرمان"}]}}"""
+                )
+            }
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا تماس با ارمان",
+            offlineTranscript = "فردا تماس با ارمان",
+            offlineAlternatives = listOf("فردا تماس با آرمان"),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val out = client.analyzeTasksAuto(
+            config = null,
+            req = req,
+            wav = null,
+            cloudAlternatives = emptyList(),
+            adaptiveWords = "",
+            adaptiveProjects = emptyMap(),
+        )
+        assertEquals("فردا تماس با آرمان", out.transcript)
+        assertEquals(1, out.suggestions.size)
+        assertTrue(out.suggestions.first().title.contains("آرمان"))
+    }
+
+    @Test fun keylessNoteAutoSummarizesAndExtractsTasksEvenWhenWikiOffline() = runBlocking {
+        val client = OnlineClient { throw java.io.IOException("offline") }
+        val noteReq = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "extract_tasks",
+            transcript = "فردا گزارش مالی را ارسال کنم.\nجلسه با تیم فنی خیلی خوب بود.",
+            offlineTranscript = "فردا گزارش مالی را ارسال کنم.\nجلسه با تیم فنی خیلی خوب بود.",
+            title = "",
+            notebook = "کار",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = projects,
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        val out = client.enhanceNoteAuto(config = null, req = noteReq, wav = null)
+        assertFalse(out.suggestedTitle.isNullOrBlank())
+        assertTrue(out.extractedTasks.isNotEmpty())
+        val sumOut = client.enhanceNoteAuto(config = null, req = noteReq.copy(mode = "summarize"), wav = null)
+        assertFalse(sumOut.summary.isNullOrBlank())
+    }
 }
