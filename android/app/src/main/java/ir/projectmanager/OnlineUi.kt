@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDone
@@ -30,7 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -47,8 +47,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -211,11 +209,12 @@ fun OnlineSetupDialog(
                     }
                 }
 
-                OutlinedTextField(
+                EditorOutline(
                     value = baseUrl,
-                    onValueChange = { baseUrl = it; testResult = null },
+                    change = { baseUrl = it; testResult = null },
                     modifier = Modifier.fillMaxWidth().testTag("onlineBaseUrl"),
                     singleLine = true,
+                    limit = 500,
                     label = {
                         Text(
                             if (mode == OnlineMode.BACKEND) tr("Server HTTPS URL", "نشانی HTTPS سرور")
@@ -230,12 +229,18 @@ fun OnlineSetupDialog(
                     },
                 )
 
-                OutlinedTextField(
+                val maskTransform = remember {
+                    OutputTransformation {
+                        for (i in 0 until length) replace(i, i + 1, "•")
+                    }
+                }
+                EditorOutline(
                     value = secret,
-                    onValueChange = { secret = it; testResult = null },
+                    change = { secret = it; testResult = null },
                     modifier = Modifier.fillMaxWidth().testTag("onlineSecret"),
                     singleLine = true,
-                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    limit = 500,
+                    outputTransformation = if (showSecret) null else maskTransform,
                     trailingIcon = {
                         IconButton(onClick = { showSecret = !showSecret }) {
                             Icon(
@@ -259,18 +264,20 @@ fun OnlineSetupDialog(
 
                 if (mode == OnlineMode.OPENAI) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                        EditorOutline(
                             value = llmModel,
-                            onValueChange = { llmModel = it },
+                            change = { llmModel = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
+                            limit = 120,
                             label = { Text(tr("Analysis LLM", "مدل تحلیل")) },
                         )
-                        OutlinedTextField(
+                        EditorOutline(
                             value = sttModel,
-                            onValueChange = { sttModel = it },
+                            change = { sttModel = it },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
+                            limit = 120,
                             label = { Text(tr("Speech STT", "مدل گفتار")) },
                         )
                     }
