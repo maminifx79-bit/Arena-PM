@@ -422,7 +422,7 @@ object QuickParser {
                     conflict = bands.distinct().size > 1
                     if (conflict) warnings += "ساعت را بررسی کنید"
                     val key = bands.firstOrNull() ?: "default"
-                    if (!conflict && (bands.isNotEmpty() || explicitLead || schedulePrefs["undated"] == "on" || dated != null)) {
+                    if (!conflict && (bands.isNotEmpty() || explicitLead || schedulePrefs["undated"] == "on" || (dated != null && freq == null))) {
                         val preferred = DayParts.clock(schedulePrefs,key)
                         day = day ?: today
                         if (day == today && dated == null && bands.isNotEmpty() && preferred <= current && SolarDate.supports(today.plusDays(1))) day = today.plusDays(1)
