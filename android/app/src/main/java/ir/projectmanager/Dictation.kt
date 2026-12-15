@@ -95,8 +95,9 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         scope.launch {
             var received = false
             fun deliver(segment: Transcript) {
-                val candidate = if (!notes && (segment.uncertain || segment.alternatives.isNotEmpty()))
-                    SpeechContext.choose(segment.words,segment.alternatives,names) else segment.words
+                val options = segment.choices()
+                val candidate = if (!notes && (segment.uncertain || options.isNotEmpty()))
+                    SpeechContext.choose(segment.words,options,names) else segment.words
                 val corrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
                 val words = if (notes) corrected else SpeechText.taskSegment(corrected)
                 voice.partial = ""

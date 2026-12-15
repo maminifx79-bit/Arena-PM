@@ -178,7 +178,7 @@ private class CapturePreview(
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
              dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
-                 val names = remember(projects,aliases) {
+                 val names = remember(projects,aliases,sections) {
                      val base = projects.flatMap { p ->
                          val trimmed = p.name.trim()
                          val stripped = when {
@@ -189,7 +189,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                          }
                          listOf(p.name, stripped).filter { it.isNotBlank() }
                      }
-                     (base + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
+                     val sectionNames = sections.filterNot { it.archived }.map { it.name }
+                     (base + sectionNames + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
                  }
                  rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,onWords=receive)
              }, saved: (Receipt) -> Unit) {
