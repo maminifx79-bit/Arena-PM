@@ -2,7 +2,6 @@ package ir.projectmanager
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -96,7 +95,7 @@ fun OnlineSwitchPill(
             )
             Switch(
                 checked = active,
-                onCheckedChange = { onToggle() },
+                onCheckedChange = null,
                 modifier = Modifier.scale(0.58f).width(34.dp).height(20.dp),
             )
             if (configured) {
@@ -157,13 +156,14 @@ fun OnlineSetupDialog(
         Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier
+                    .fillMaxSize()
                     .safeDrawingPadding()
-                    .imePadding()
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .imePadding(),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         tr("Hybrid Online + Offline AI", "تقویت آنلاین + آفلاین"),
                         Modifier.weight(1f),
@@ -192,184 +192,190 @@ fun OnlineSetupDialog(
                     }
                 }
                 HorizontalDivider()
-                if (saveError.isNotBlank()) {
-                    Text(saveError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    tr(
-                        "When ON, online speech & LLM models boost accuracy on top of the offline engine. When OFF, the app stays 100% offline with zero network calls.",
-                        "وقتی روشن باشد، علاوه بر موتور آفلاین، از مدل‌های آنلاین برای دقت بیشتر کارها و یادداشت‌ها استفاده می‌شود. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین است."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == OnlineMode.OPENAI,
-                        onClick = { mode = OnlineMode.OPENAI; testResult = null },
-                        label = { Text(tr("OpenAI / Compatible", "OpenAI / هم‌سازگار")) },
-                    )
-                    FilterChip(
-                        selected = mode == OnlineMode.BACKEND,
-                        onClick = { mode = OnlineMode.BACKEND; testResult = null },
-                        label = { Text(tr("PM Server", "سرور اختصاصی PM")) },
-                    )
-                }
-
-                if (mode == OnlineMode.OPENAI) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://api.openai.com/v1"
-                            sttModel = "whisper-1"
-                            llmModel = "gpt-4.1-mini"
-                            testResult = null
-                        }) { Text("OpenAI") }
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://api.groq.com/openai/v1"
-                            sttModel = "whisper-large-v3"
-                            llmModel = "llama-3.3-70b-versatile"
-                            testResult = null
-                        }) { Text("Groq") }
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://openrouter.ai/api/v1"
-                            sttModel = ""
-                            llmModel = "openai/gpt-4.1-mini"
-                            testResult = null
-                        }) { Text("OpenRouter") }
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (saveError.isNotBlank()) {
+                        Text(saveError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
-                }
+                    Text(
+                        tr(
+                            "When ON, online speech & LLM models boost accuracy on top of the offline engine. When OFF, the app stays 100% offline with zero network calls.",
+                            "وقتی روشن باشد، علاوه بر موتور آفلاین، از مدل‌های آنلاین برای دقت بیشتر کارها و یادداشت‌ها استفاده می‌شود. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین است."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
-                EditorOutline(
-                    value = baseUrl,
-                    change = { baseUrl = it; testResult = null; saveError = "" },
-                    modifier = Modifier.fillMaxWidth().testTag("onlineBaseUrl"),
-                    singleLine = true,
-                    limit = 500,
-                    label = {
-                        Text(
-                            if (mode == OnlineMode.BACKEND) tr("Server HTTPS URL", "نشانی HTTPS سرور")
-                            else tr("API Base URL (HTTPS)", "نشانی پایه API (HTTPS)")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = mode == OnlineMode.OPENAI,
+                            onClick = { mode = OnlineMode.OPENAI; testResult = null },
+                            label = { Text(tr("OpenAI / Compatible", "OpenAI / هم‌سازگار")) },
                         )
-                    },
-                    isError = baseUrl.isNotBlank() && !CloudVault.isValidHttpsUrl(baseUrl),
-                    supportingText = {
-                        if (baseUrl.isNotBlank() && !CloudVault.isValidHttpsUrl(baseUrl)) {
-                            Text(tr("Must start with https://", "باید با https:// شروع شود"))
-                        }
-                    },
-                )
-
-                val maskTransform = remember {
-                    OutputTransformation {
-                        if (length > 0) replace(0, length, "•".repeat(length))
+                        FilterChip(
+                            selected = mode == OnlineMode.BACKEND,
+                            onClick = { mode = OnlineMode.BACKEND; testResult = null },
+                            label = { Text(tr("PM Server", "سرور اختصاصی PM")) },
+                        )
                     }
-                }
-                EditorOutline(
-                    value = secret,
-                    change = { secret = it; testResult = null; saveError = "" },
-                    modifier = Modifier.fillMaxWidth().testTag("onlineSecret"),
-                    singleLine = true,
-                    limit = 500,
-                    outputTransformation = if (showSecret) null else maskTransform,
-                    trailingIcon = {
+
+                    if (mode == OnlineMode.OPENAI) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(onClick = {
+                                baseUrl = "https://api.openai.com/v1"
+                                sttModel = "whisper-1"
+                                llmModel = "gpt-4.1-mini"
+                                testResult = null
+                            }) { Text("OpenAI") }
+                            OutlinedButton(onClick = {
+                                baseUrl = "https://api.groq.com/openai/v1"
+                                sttModel = "whisper-large-v3"
+                                llmModel = "llama-3.3-70b-versatile"
+                                testResult = null
+                            }) { Text("Groq") }
+                            OutlinedButton(onClick = {
+                                baseUrl = "https://openrouter.ai/api/v1"
+                                sttModel = ""
+                                llmModel = "openai/gpt-4.1-mini"
+                                testResult = null
+                            }) { Text("OpenRouter") }
+                        }
+                    }
+
+                    val invalidUrl = baseUrl.isNotBlank() && !CloudVault.isValidHttpsUrl(baseUrl)
+                    EditorOutline(
+                        value = baseUrl,
+                        change = { baseUrl = it; testResult = null; saveError = "" },
+                        modifier = Modifier.fillMaxWidth().testTag("onlineBaseUrl"),
+                        singleLine = true,
+                        limit = 500,
+                        label = {
+                            Text(
+                                if (mode == OnlineMode.BACKEND) tr("Server HTTPS URL", "نشانی HTTPS سرور")
+                                else tr("API Base URL (HTTPS)", "نشانی پایه API (HTTPS)")
+                            )
+                        },
+                        isError = invalidUrl,
+                    )
+                    if (invalidUrl) {
+                        Text(tr("Must start with https://", "باید با https:// شروع شود"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    val maskTransform = remember {
+                        OutputTransformation {
+                            if (length > 0) replace(0, length, "•".repeat(length))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        EditorOutline(
+                            value = secret,
+                            change = { secret = it; testResult = null; saveError = "" },
+                            modifier = Modifier.weight(1f).testTag("onlineSecret"),
+                            singleLine = true,
+                            limit = 500,
+                            outputTransformation = if (showSecret) null else maskTransform,
+                            label = {
+                                Text(
+                                    if (mode == OnlineMode.BACKEND) tr("App Token (Keystore encrypted)", "توکن برنامه (رمزنگاری Keystore)")
+                                    else tr("API Key (Keystore encrypted)", "کلید API (رمزنگاری امن Keystore)")
+                                )
+                            },
+                        )
                         IconButton(onClick = { showSecret = !showSecret }) {
                             Icon(
                                 if (showSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = null,
                             )
                         }
-                    },
-                    label = {
-                        Text(
-                            if (mode == OnlineMode.BACKEND) tr("App Token (Keystore encrypted)", "توکن برنامه (رمزنگاری Keystore)")
-                            else tr("API Key (Keystore encrypted)", "کلید API (رمزنگاری امن Keystore)")
-                        )
-                    },
-                    supportingText = {
-                        if (mode == OnlineMode.BACKEND && secret.isNotBlank() && secret.trim().length < 32) {
-                            Text(tr("Server token must be at least 32 characters.", "توکن سرور باید حداقل ۳۲ نویسه باشد."))
-                        }
-                    },
-                )
-
-                if (mode == OnlineMode.OPENAI) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EditorOutline(
-                            value = llmModel,
-                            change = { llmModel = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            limit = 120,
-                            label = { Text(tr("Analysis LLM", "مدل تحلیل")) },
-                        )
-                        EditorOutline(
-                            value = sttModel,
-                            change = { sttModel = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            limit = 120,
-                            label = { Text(tr("Speech STT", "مدل گفتار")) },
-                        )
                     }
-                }
+                    if (mode == OnlineMode.BACKEND && secret.isNotBlank() && secret.trim().length < 32) {
+                        Text(tr("Server token must be at least 32 characters.", "توکن سرور باید حداقل ۳۲ نویسه باشد."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Enhance tasks & voice commands", "تقویت کارها و فرمان‌های صوتی"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = useForTasks, onCheckedChange = { useForTasks = it })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Enhance notes, summary & task extraction", "تقویت یادداشت، خلاصه و استخراج کار"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = useForNotes, onCheckedChange = { useForNotes = it })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Send recorded voice audio for online STT", "ارسال صدای ضبط‌شده برای تبدیل گفتار دقیق‌تر"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = sendAudio, onCheckedChange = { sendAudio = it })
-                }
+                    if (mode == OnlineMode.OPENAI) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EditorOutline(
+                                value = llmModel,
+                                change = { llmModel = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                limit = 120,
+                                label = { Text(tr("Analysis LLM", "مدل تحلیل")) },
+                            )
+                            EditorOutline(
+                                value = sttModel,
+                                change = { sttModel = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                limit = 120,
+                                label = { Text(tr("Speech STT", "مدل گفتار")) },
+                            )
+                        }
+                    }
 
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            testing = true
-                            testResult = null
-                            scope.launch {
-                                testResult = OnlineClient().testConnection(candidate)
-                                testing = false
-                            }
-                        },
-                        enabled = !testing && candidate.isValid(),
-                        modifier = Modifier.testTag("testOnline"),
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Enhance tasks & voice commands", "تقویت کارها و فرمان‌های صوتی"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = useForTasks, onCheckedChange = { useForTasks = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Enhance notes, summary & task extraction", "تقویت یادداشت، خلاصه و استخراج کار"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = useForNotes, onCheckedChange = { useForNotes = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Send recorded voice audio for online STT", "ارسال صدای ضبط‌شده برای تبدیل گفتار دقیق‌تر"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = sendAudio, onCheckedChange = { sendAudio = it })
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(tr("Test connection", "آزمایش اتصال"))
-                    }
-                    if (currentlyEnabled) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                runCatching {
-                                    CloudVault.save(ctx, candidate)
-                                    dao.storeSettings(listOf(Setting("online.assist", "false")))
-                                }.onSuccess { onSaved(false) }
+                        OutlinedButton(
+                            onClick = {
+                                testing = true
+                                testResult = null
+                                scope.launch {
+                                    testResult = OnlineClient().testConnection(candidate)
+                                    testing = false
+                                }
+                            },
+                            enabled = !testing && candidate.isValid(),
+                            modifier = Modifier.testTag("testOnline"),
+                        ) {
+                            Text(tr("Test connection", "آزمایش اتصال"))
+                        }
+                        if (currentlyEnabled) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        CloudVault.save(ctx, candidate)
+                                        dao.storeSettings(listOf(Setting("online.assist", "false")))
+                                    }.onSuccess { onSaved(false) }
+                                }
+                            }) {
+                                Text(tr("Switch to Offline", "خاموش و آفلاین"))
                             }
-                        }) {
-                            Text(tr("Switch to Offline", "خاموش و آفلاین"))
                         }
                     }
-                }
 
-                if (testing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                testResult?.let { res ->
-                    Text(
-                        res.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (res.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    )
+                    if (testing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    testResult?.let { res ->
+                        Text(
+                            res.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (res.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
         }
