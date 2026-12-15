@@ -338,7 +338,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         onlineAnalyzing = true
         onlineNotice = ""
         if (holdAuto) holdingAutoFile = true
-        val offlineAlts = speech.phrases.flatMap { it.alternatives }.distinct().take(6)
+        val offlineAlts = speech.phrases.flatMap { it.others }.distinct().take(6)
         scope.launch {
             runCatching {
                 val req = OnlineTaskRequest(

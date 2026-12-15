@@ -59,7 +59,7 @@ internal object HybridTaskMerger {
             else LocalCommand(intent, date = nextDate, priority = nextPriority).matches(tasks)
             val local = LocalCommand(
                 intent = intent,
-                target = matched.firstOrNull()?.title,
+                target = matched.firstOrNull()?.title.orEmpty(),
                 date = nextDate,
                 priority = nextPriority
             )
