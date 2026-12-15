@@ -163,4 +163,78 @@ class QuickParserTest {
         assertTrue(fortnight.needsReview)
         assertEquals("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",fortnight.repeatFor(chosen))
     }
+
+    @Test fun singleNaturalTaskNeverSplitsIntoMeaninglessFragments() {
+        val hr = listOf(Vocabulary("hr", listOf("منابع")))
+        val friday = today.plusDays(5) // 2026-12-13 is Sunday; Friday is +5
+
+        for (vocab in listOf(hr, emptyList())) {
+            for (input in listOf(
+                "پروژه منابع قرارداد پرسنل رو تا اخر هفته باید ارسال کنم",
+                "پروژه منابع قرارداد پرسنل رو تا آخر هفته باید ارسال کنم",
+                "پروژه منابع\nقرارداد پرسنل رو تا اخر هفته باید ارسال کنم",
+                "پروژه منابع قرارداد پرسنل\nرو تا اخر هفته باید ارسال کنم",
+                "پروژه منابع قرارداد پرسنل رو تا اخر هفته\nباید ارسال کنم",
+                "پروژه منابع قرارداد پرسنل و تا اخر هفته باید ارسال کنم",
+                "پروژه منابع قرارداد پرسنل و اخر هفته باید ارسال کنم",
+                "قرارداد پرسنل رو برای پروژه منابع تا اخر هفته باید ارسال کنم",
+                "تا اخر هفته برای پروژه منابع قرارداد پرسنل رو باید ارسال کنم"
+            )) {
+                val rows = QuickParser.parse(input, today, vocab, voice = true)
+                assertEquals(1, rows.size, input)
+                val row = rows.single()
+                if (vocab.isNotEmpty()) assertEquals("hr", row.project, input)
+                else assertEquals("منابع", row.newProject, input)
+                assertEquals(friday, row.date, input)
+                assertEquals("ارسال قرارداد پرسنل", row.title, input)
+                assertFalse(row.needsReview, input)
+            }
+        }
+
+        val splitContract = QuickParser.parse(
+            "پروژه منابع قرار داد پرسنل رو تا اخر هفته باید ارسال کنم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals("منابع", splitContract.newProject)
+        assertEquals(friday, splitContract.date)
+        assertFalse(splitContract.needsReview)
+
+        val withSectionWordInTitle = QuickParser.parse(
+            "پروژه منابع قرارداد بخش پرسنل رو تا اخر هفته باید ارسال کنم",
+            today, hr, voice = true
+        ).single()
+        assertEquals("hr", withSectionWordInTitle.project)
+        assertEquals(friday, withSectionWordInTitle.date)
+        assertTrue(withSectionWordInTitle.title.contains("بخش پرسنل"))
+        assertFalse(withSectionWordInTitle.needsReview)
+
+        val withNextWeekAndRecipient = QuickParser.parse(
+            "پروژه منابع قرارداد پرسنل رو تا هفته بعد باید ارسال کنم به حسابداری",
+            today, hr, voice = true
+        ).single()
+        assertEquals("hr", withNextWeekAndRecipient.project)
+        assertTrue(withNextWeekAndRecipient.title.contains("قرارداد پرسنل"))
+
+        val pairedNouns = QuickParser.parse(
+            "پروژه منابع قرارداد پرسنل و لیست بیمه رو تا اخر هفته باید ارسال کنم",
+            today, hr, voice = true
+        ).single()
+        assertEquals("hr", pairedNouns.project)
+        assertEquals(friday, pairedNouns.date)
+        assertTrue(pairedNouns.title.contains("لیست بیمه"))
+
+        val twoRealTasks = QuickParser.parse(
+            "پروژه منابع قرارداد پرسنل رو تا اخر هفته باید ارسال کنم بعدش برای شخصی قبض برق رو پرداخت کنم",
+            today, hr + projects, voice = true
+        )
+        assertEquals(2, twoRealTasks.size)
+        assertEquals(listOf("hr", "home"), twoRealTasks.map { it.project })
+        assertEquals(friday, twoRealTasks.first().date)
+
+        for (broken in listOf("باید ارسال کنم", "رو ارسال کنم", "پروژه منابع تا اخر هفته")) {
+            val rows = QuickParser.parse(broken, today, hr, voice = true)
+            assertTrue(rows.isEmpty() || rows.all { it.needsReview }, broken)
+            assertFalse(canAutoFile(rows, emptyList()), broken)
+        }
+    }
 }

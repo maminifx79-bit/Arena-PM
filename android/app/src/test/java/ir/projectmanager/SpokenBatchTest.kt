@@ -54,4 +54,15 @@ class SpokenBatchTest {
         assertFalse(canAutoFile(rows + rows.last(),emptyList()))
         assertFalse(canAutoFile(parse("پروژه کاری ساعت هشت جلسه دارم"),emptyList()))
     }
+
+    @Test fun singleSpokenSentenceAcrossPausesNeverSplits() {
+        val hr = ProjectVocabulary.build(listOf(Project(id = "hr", name = "پروژه منابع")), emptyList(), emptyList())
+        val sentence = "پروژه منابع\nقرارداد پرسنل\nرو تا اخر هفته\nباید ارسال کنم"
+        val rows = QuickParser.parse(sentence, today, hr, voice = true)
+        assertEquals(1, rows.size)
+        assertEquals("hr", rows.single().project)
+        assertEquals("ارسال قرارداد پرسنل", rows.single().title)
+        assertEquals(today.plusDays(5), rows.single().date)
+        assertTrue(canAutoFile(rows, emptyList()))
+    }
 }

@@ -91,7 +91,7 @@ object RelativeDates {
             }
             return DateHint(time = LocalTime.of(absolute, 0))
         }
-        return when (key) {
+        return when (Persian.looseKey(phrase)) {
             "امروز" -> DateHint(recorded)
             "فردا" -> DateHint(recorded.plusDays(1))
             "پسفردا" -> DateHint(recorded.plusDays(2))
@@ -100,12 +100,16 @@ object RelativeDates {
             "بیستوپنجمماه", "25ماه" -> DateHint(solar.copy(day = 25).iso().takeUnless { it < recorded }
                 ?: followingMonth()?.copy(day = 25)?.iso() ?: return DateHint(question = "تاریخ را بررسی کنید"))
             "اولماهبعد" -> DateHint(solar.nextMonth())
-            "هفتهآینده" -> DateHint(nextWeek, nextWeek.plusDays(6), question = "کدام روز؟")
-            "ماهآینده" -> followingMonth()?.let {
+            "هفتهاینده", "هفتهبعد", "هفتهایبعد", "هفتهیبعد" -> DateHint(nextWeek, nextWeek.plusDays(6), question = "کدام روز؟")
+            "ماهاینده", "ماهبعد", "ماهیبعد" -> followingMonth()?.let {
                 DateHint(it.iso(), it.nextMonth().minusDays(1), question = "کدام روز؟")
             } ?: DateHint(question = "تاریخ را بررسی کنید")
-            "آخرهفته" -> DateHint(recorded.with(nextOrSame(weekend)), question = "این تاریخ درست است؟")
-            "تاپایانهفته" -> DateHint(recorded.with(nextOrSame(DayOfWeek.FRIDAY)))
+            "اخرهفته", "پایانهفته" -> DateHint(recorded.with(nextOrSame(weekend)), question = "این تاریخ درست است؟")
+            "تاپایانهفته", "تااخرهفته" -> DateHint(recorded.with(nextOrSame(DayOfWeek.FRIDAY)))
+            "تاپایانماه", "تااخرماه", "پایانماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1)) }
+                ?: DateHint(question = "تاریخ را بررسی کنید")
+            "اخرماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1), question = "این تاریخ درست است؟") }
+                ?: DateHint(question = "تاریخ را بررسی کنید")
             else -> DateHint(SolarDate.parse(phrase))
         }
     }

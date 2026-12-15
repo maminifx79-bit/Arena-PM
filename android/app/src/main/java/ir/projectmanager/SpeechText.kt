@@ -4,7 +4,7 @@ package ir.projectmanager
 object SpeechText {
     private val marker = Regex("(?i)[\\[(<](?:noise|music|silence|inaudible|laughter|نویز|صدای محیط|موسیقی|سکوت|نامفهوم|خنده|سرفه)[\\])>]")
     private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")
-    private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|هفته آینده|ماه آینده|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
+    private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|(?:تا )?(?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|هفته (?:[آا]ینده|ی? ?بعد)|ماه (?:[آا]ینده|بعد)|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
     private val correction = Regex("(?<!\\p{L})$date[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=$date(?!\\p{L}))")
     // Consume whole repeated words without one backtracking frame per copy.
     // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
@@ -33,14 +33,38 @@ object SpeechText {
     private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
     // End-of-speech boundaries are not list separators. Only stitch where
     // either side supplies an unfinished grammatical unit, not two commands.
-    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|با|به|از|راجع به|در مورد|تماس|زنگ|رو|را|و|که|باید|لطفا|می خوام|قرار شد)$")
-    private val continuation = Regex("^(?:بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|ظهر|بعدازظهر|بعد از ظهر|غروب|نه ببخشید|نه منظورم)(?: |$)")
-    private val separate = Regex("^(?:(?:برای|توی|در|از) )?(?:پروژه|سکشن|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
-    private val completed = Regex("(?:کنم|بدم|بزنم|بگیرم|بخرم|بفرستم|برم|دارم|بنویسم|بپردازم|بنداز)$")
+    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|واسه|با|به|از|توی|تو|در|داخل|روی|بدون|راجع به|در مورد|درباره|بابت|پیش|قبل|تماس|زنگ|رو|را|تا|و|که|باید|نباید|لطفا|می خوام|می خواهم|لازمه|قرار شد|قراره)$")
+    private val continuation = Regex("^(?:رو|را|تا|که|هم|باید|نباید|می ?خوام|می ?خواهم|لازمه|لازم است|قرار شد|قراره|حتما|لطفا|به|از|با|توی|تو|در|روی|برای|واسه|درباره|در مورد|راجع به|بابت|پیش از|قبل از|بعد از|بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|ارسال کنم|انجام بدم|آماده کنم|تکمیل کنم|پرداخت کنم|هماهنگ کنم|پیگیری کنم|ثبت کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|ظهر|بعدازظهر|بعد از ظهر|غروب|نه ببخشید|نه منظورم|فوری|مهم|ضروری|اولویت)(?: |$)")
+    private val separate = Regex("^(?:(?:برای|توی|تو|در|داخل|واسه|از) )?(?:پروژه|سکشن|section|بعدش|کار بعدی|تسک بعدی|مورد بعدی)(?: |$)")
+    private val completed = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بزنم|بزنیم|بزن|بزنه|بگیرم|بگیریم|بگیر|بگیره|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|دارم|داریم|داره|بنویسم|بنویسیم|بنویس|بنویسه|بپردازم|بپردازیم|بپرداز|بذارم|بگذارم|بذاریم|بذار|بذاره|ببرم|ببریم|بیارم|بیاریم|ببینم|ببینیم|بخونم|بخونیم|بپرسم|بگم|بگویم|بندازم|بشورم|بچینم|ببندم|بسازم|بشم|بشیم|بشه|شود|میشه|می شه|باشه|فوریه|مهمه|ضروریه|بدمش|بگیرمش|بفرستمش|ببرمش)$")
     private val pauseDate = Regex("(?:^| )$date$")
     private val dateSpan = Regex("(?<!\\S)$date(?!\\S)")
-    private val nameStart = Regex("(?<!\\S)(?:برای |توی |در |داخل |واسه )?پروژه(?: ی)? ")
+    private val nameStart = Regex("(?<!\\S)(?:برای |توی |تو |در |داخل |واسه )?پروژه(?: ی)? ")
+    private val headerOnlyLine = Regex("^(?:(?:خب|حالا|بریم سراغ|بریم روی|برای|واسه|توی|تو|در|داخل|روی|بدون) )*(?:پروژه(?: ی)?|سکشن|section|بخش|قسمت|#[^ ]*|/[^ ]*) +(.+)$")
+    private val headerActionNoun = Regex("^(?:خرید|پرداخت|ارسال|بررسی|تماس|جلسه|طراحی|گزارش|فاکتور|پوستر|لوگو|قرارداد|فایل|ایمیل|نامه|پیگیری|هماهنگی|تکمیل|تحویل|واریز|ثبت|مرور|کار|تسک|نان)$")
+    private val leadModalOrSchedule = Regex("^(?:تا )?$date ?|^(?:ساعت )?(?:[0-9]{1,2}(?::[0-9]{1,2})?|(?:یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?: و (?:نیم|ربع))?)(?: (?:صبح|بامداد|ظهر|عصر|شب|بعدازظهر|بعد از ظهر))? ?|^(?:باید|نباید|حتما|لطفا|می ?خوام|می ?خواهم|لازمه|قرار شد|قراره) ?")
     private val reference = Regex("(?<!\\S)(?:برای |توی |در )?(?:همون|همان|همین|این) پروژه(?: هم)?(?!\\S)")
+
+    private fun isHeaderOnly(line: String, names: Set<String>, looseNames: Set<String>): Boolean {
+        if (completed.containsMatchIn(line) || dateSpan.containsMatchIn(line)) return false
+        val body = headerOnlyLine.matchEntire(line)?.groupValues?.get(1)?.trim() ?: return false
+        val stripped = body.replace(Regex("^(?:جدید )?(?:به اسم|به نام) +"), "")
+        val compact = stripped.replace(" ", "")
+        if (compact in names || Persian.looseKey(compact) in looseNames) return true
+        val words = stripped.split(' ').filter(String::isNotEmpty)
+        return words.size in 1..3 && words.none { headerActionNoun.matches(it) }
+    }
+
+    private fun isPredicateTail(start: String): Boolean {
+        if (!completed.containsMatchIn(start)) return false
+        var rest = start
+        repeat(4) {
+            val next = leadModalOrSchedule.replace(rest, "").trim()
+            if (next == rest) return@repeat
+            rest = next
+        }
+        return rest.isNotEmpty() && rest.split(' ').size <= 2
+    }
 
     // Look across *all* nearby endpoints. A two-line window cannot see a
     // four-word project name or «ساعت / هشت و / بیست / و پنج دقیقه».
@@ -48,6 +72,7 @@ object SpeechText {
         val parts = lines.filter(String::isNotBlank)
         if (parts.size < 2) return parts.firstOrNull().orEmpty()
         val normalized = parts.map(Persian::normalize)
+        val looseNames = names.map { Persian.looseKey(it) }.toSet()
         val flat = normalized.joinToString(" ")
         val inside = BooleanArray(flat.length)
         for (pattern in (listOf(SpokenClock.explicitSpan,SpokenClock.beforeHour,SpokenClock.shorthand,dateSpan,reference) + QuickParser.scheduleSpans)) for (m in pattern.findAll(flat)) {
@@ -60,7 +85,7 @@ object SpeechText {
                 if (start >= flat.length) break
                 val end = flat.indexOf(' ',start).let { if (it < 0) flat.length else it }
                 name += flat.substring(start,end)
-                if (name in names) inside.fill(true,marker.range.first,end)
+                if (name in names || Persian.looseKey(name) in looseNames) inside.fill(true,marker.range.first,end)
                 start = end+1
             }
         }
@@ -70,8 +95,11 @@ object SpeechText {
             for (i in 1 until parts.size) {
                 val start = normalized[i]
                 val end = normalized[i-1]
-                val join = inside[offset] || !separate.containsMatchIn(start) && (dangling.containsMatchIn(end) ||
-                    !completed.containsMatchIn(end) && (continuation.containsMatchIn(start) || pauseDate.containsMatchIn(end)))
+                val join = inside[offset] || !separate.containsMatchIn(start) && (
+                    isHeaderOnly(end, names, looseNames) ||
+                    dangling.containsMatchIn(end) ||
+                    (!completed.containsMatchIn(end) && (continuation.containsMatchIn(start) || pauseDate.containsMatchIn(end) || isPredicateTail(start)))
+                )
                 append(if (join) ' ' else '\n')
                 append(parts[i])
                 offset += start.length+1

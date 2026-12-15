@@ -22,7 +22,16 @@ object ProjectVocabulary {
         return active.map { p ->
             val terms = byId[p.id].orEmpty()
             val names = listOf(p.name) + terms.filter { it.kind == "alias" }.map { it.alias }
-            val spoken = (spokenNames[Persian.key(p.name)].orEmpty() + p.displayName).filterNot { Persian.key(it) in taken }
+            val stripped = p.name.trim().let { raw ->
+                when {
+                    raw.startsWith("پروژهٔ ") -> raw.removePrefix("پروژهٔ ").trim()
+                    raw.startsWith("پروژه‌ی ") -> raw.removePrefix("پروژه‌ی ").trim()
+                    raw.startsWith("پروژه ") -> raw.removePrefix("پروژه ").trim()
+                    else -> ""
+                }
+            }
+            val spoken = (spokenNames[Persian.key(p.name)].orEmpty() + p.displayName + stripped)
+                .filter { it.isNotBlank() }.filterNot { Persian.key(it) in taken }
             val known = names.map(Persian::key)
             val category = domains.filter { (labels,_) -> labels.any { Persian.key(it) in known } }.flatMap { it.second }
             val learned = history[p.id].orEmpty().take(150).flatMap { task ->

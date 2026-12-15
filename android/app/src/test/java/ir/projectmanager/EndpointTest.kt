@@ -38,6 +38,15 @@ class EndpointTest {
         assertEquals(LocalTime.of(8,25),rows.first().time)
         assertEquals("بهار",rows.last().newProject)
         assertEquals("جلسه ساعت هشت\nخرید نان",SpeechText.taskBatch("جلسه ساعت هشت\nخرید نان"))
+        val sentence = "پروژه منابع قرارداد پرسنل رو تا اخر هفته باید ارسال کنم"
+        for (broken in listOf(
+            "پروژه منابع\nقرارداد پرسنل رو تا اخر هفته باید ارسال کنم",
+            "پروژه منابع قرارداد پرسنل\nرو تا اخر هفته باید ارسال کنم",
+            "پروژه منابع قرارداد پرسنل رو\nتا اخر هفته باید ارسال کنم",
+            "پروژه منابع قرارداد پرسنل رو تا اخر هفته\nباید ارسال کنم"
+        )) {
+            assertEquals(sentence, SpeechText.taskBatch(broken, setOf("منابع")), broken)
+        }
         println("GOLDEN $count atomic project/date/time pause combinations")
     }
 

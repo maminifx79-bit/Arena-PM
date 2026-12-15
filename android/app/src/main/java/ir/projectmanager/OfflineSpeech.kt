@@ -61,7 +61,7 @@ internal object PersianModel {
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
-                    recognizer.setEndpointerDelays(10f,if (notes) 1.15f else 0.85f,15f)
+                    recognizer.setEndpointerDelays(10f,if (notes) 1.15f else 1.25f,15f)
                     block(PersianDecoder(recognizer,model,notes,enhanced))
                 }
             } finally {
@@ -133,7 +133,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
-            if (notes && !overflow && length >= 12000 && NoteAudio.noisy(buffer,length)) {
+            if (!overflow && length >= 12000 && (notes || primary.uncertain || "پروژه" in primary.words) && NoteAudio.noisy(buffer,length)) {
                 // A different acoustic view, never an instruction or a generated sentence.
                 val filtered = NoteAudio.filter(buffer,length)
                 try {
@@ -144,7 +144,10 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                         decoder.acceptWaveForm(ShortArray(9600),9600)
                         Transcript.parse(decoder.finalResult)
                     }
-                    primary = NoteAudio.choose(primary,cleaned)
+                    if (notes) primary = NoteAudio.choose(primary,cleaned)
+                    else if (cleaned.words.isNotBlank() && Persian.key(cleaned.words) != Persian.key(primary.words)) {
+                        primary = primary.copy(alternatives = (primary.alternatives + cleaned.words).distinctBy(Persian::key))
+                    }
                 } finally { filtered.fill(0) }
             }
             if (overflow || length < 3200 || primary.words.isEmpty() ||

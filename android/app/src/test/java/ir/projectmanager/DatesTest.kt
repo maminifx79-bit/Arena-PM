@@ -35,5 +35,11 @@ class DatesTest {
         assertEquals(LocalTime.of(21, 0), resolve("ساعت ۹ شب").time)
         assertEquals(today.plusDays(2), resolve("پس‌فردا").day)
         assertEquals(today.plusDays(3), resolve("بیست‌وپنجم ماه").day)
+        assertEquals(today.plusDays(5), resolve("تا آخر هفته").day)
+        assertNull(resolve("تا اخر هفته").question)
+        assertEquals(today.plusDays(5), resolve("تا اخر هفته").day)
+        assertEquals(today.plusDays(6), resolve("هفته بعد").day)
+        assertEquals(today.plusDays(12), resolve("هفته بعد").through)
+        assertEquals(today.plusDays(8), resolve("تا اخر ماه").day)
     }
 }

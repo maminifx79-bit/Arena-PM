@@ -20,4 +20,6 @@ object Persian {
     }.lowercase(Locale.ROOT).trim().replace(spaces, " ")
 
     fun key(input: String): String = normalize(input).replace(" ", "")
+
+    fun looseKey(input: String): String = key(input).replace('آ', 'ا').replace('أ', 'ا').replace('إ', 'ا')
 }

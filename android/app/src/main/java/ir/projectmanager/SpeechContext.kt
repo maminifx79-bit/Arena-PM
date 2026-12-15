@@ -35,8 +35,10 @@ internal object SpeechContext {
         val where = project.findAll(text).take(2).toList().singleOrNull() ?: return primary
         val before = text.take(where.range.last+1)
         val after = text.drop(before.length).split(' ')
+        val looseNames = names.groupBy { Persian.looseKey(it) }.filterValues { it.distinct().size == 1 }.keys
         fun known(words: List<String>) = (minOf(10,words.size) downTo 1).firstOrNull {
-            words.take(it).joinToString("") in names
+            val join = words.take(it).joinToString("")
+            join in names || Persian.looseKey(join) in looseNames
         }
         if (known(after) != null || Communication(primary).let { it.protect(primary); it.hasContent }) return primary
         val matches = alternatives.filter { option ->

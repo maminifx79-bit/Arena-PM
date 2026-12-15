@@ -69,6 +69,7 @@ internal fun localizedWarnings(text: String) = if (UiLanguage.persian) text else
         "صبح یا شب؟" -> "AM or PM?"
         "کدام روز؟" -> "Which day?"
         "این تاریخ درست است؟" -> "Is this date correct?"
+        "عنوان کار را بررسی کنید" -> "Check the task title"
         else -> it
     }
 }

@@ -5,7 +5,9 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                          private val current: String?, initial: String?) {
     private val available = sections.filter { s -> !s.archived && projects.any { it.id == s.project_id } }
     private val projectNames = projects.flatMap { p -> p.names.map { Persian.key(it) to p.id } }.groupBy({it.first},{it.second})
+    private val looseProjectNames = projects.flatMap { p -> p.names.map { Persian.looseKey(it) to p.id } }.groupBy({it.first},{it.second})
     val destinationKeys get() = projectNames.keys
+    val sectionKeys get() = available.map { Persian.key(it.name) }.toSet()
     private var proposed: String? = null
     private var uncertain = false
     private val spelling = mutableMapOf<String,String>()
@@ -23,16 +25,26 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
         return words.indices.reversed().map { words.take(it+1).joinToString(" ") }.firstOrNull { Persian.key(it) in keys }
     }
 
+    private fun loosePrefix(text: String): String? {
+        val words = text.split(' ').take(12)
+        return words.indices.reversed().map { words.take(it+1).joinToString(" ") }
+            .firstOrNull { looseProjectNames[Persian.looseKey(it)]?.distinct()?.singleOrNull() != null }
+    }
+
     // Explicit project markers only. Keep a multiword name up to a spoken task boundary.
-    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|بعدازظهر|ظهر|شب|غروب|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|باید|حتما|لطفا|با|به|از|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|جارو|ظرف|لباس|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|میخوام|من|[0-9]+:[0-9]+)$")
+    private val taskStart = Regex("^(?:فردا|امروز|امشب|پسفردا|پس|صبح|عصر|بعدازظهر|ظهر|شب|غروب|شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنجشنبه|جمعه|هر|ساعت|برای|واسه|باید|نباید|حتما|لطفا|لازمه|با|به|از|تا|یادم|اول|کار|تسک|جلسه|تماس|پیگیری|بررسی|ارسال|آماده|خرید|پرداخت|هماهنگی|جارو|ظرف|لباس|گزارش|فاکتور|پوستر|لوگو|قرارداد|طراحی|ساخت|تهیه|ثبت|نوشتن|زنگ|رزرو|تکمیل|تست|نصب|آزمایش|لوگوی|متن|ایمیل|نامه|عکس|فایل|فیلم|ویدیو|بودجه|کد|نان|بلیط|فرم|لیست|فهرست|مدرک|مدارک|پرونده|حقوق|بیمه|مالیات|مرخصی|درخواست|پیشنهاد|سفارش|چک|بسته|سند|مستندات|تغییرات|مشکل|باگ|خطا|امضا|تایید|تمدید|تحویل|واریز|دریافت|چاپ|اصلاح|به‌روزرسانی|بروزرسانی|آپدیت|شروع|ادامه|حذف|ویرایش|ترجمه|مرتب|کنترل|مذاکره|مشاوره|آخر|اخر|پایان|هفته|ماه|میخوام|میخواهم|من|بهم|بهش|ازش|باهاش|براش|[0-9]+:[0-9]+)$")
     private val reserved = setOf("ناشناس","نامعلوم","چی","فلان","جدید","رو","را","یک","یه","بعدی","ما","اون","این")
     private fun candidate(rest: String): String? {
         val words = rest.split(' ')
-        val boundary = (1 until words.size).firstOrNull { taskStart.matches(words[it]) }
+        val boundary = (1 until words.size).firstOrNull { i ->
+            taskStart.matches(words[i]) || (words[i] == "قرار" && words.getOrNull(i + 1) == "داد")
+        }
+        val roIdx = (1 until words.size).firstOrNull { words[it] == "رو" || words[it] == "را" }
         val end = when {
             boundary != null -> boundary
+            roIdx == 2 -> 1
             words.size == 1 -> 1
-            words.size <= 5 && !Regex("(?:کنم|کن|بخرم|بدم|بزنم|بگیرم|برم|بفرستم|دارم|بذارم|بده|کنیم|بشه)$").containsMatchIn(rest) -> words.size
+            words.size <= 5 && !Regex("(?:کنم|کن|بخرم|بدم|بزنم|بگیرم|برم|بفرستم|دارم|بذارم|بده|کنیم|بشه|میشه|باشه)$").containsMatchIn(rest) -> words.size
             else -> { uncertain = true; 1 }
         }
         val name = words.take(end).joinToString(" ")
@@ -94,10 +106,14 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             val rest = text.drop(h?.value?.length ?: plain?.value?.length ?: 0).trim()
             val project = kind.startsWith("پروژه") || kind == "#" || h == null
             if (project) {
-                val match = prefix(rest,projectNames.keys)
+                val exactMatch = prefix(rest,projectNames.keys)
+                val match = exactMatch ?: if (h != null || plain != null) loosePrefix(rest) else null
                 if (h == null && (match == null || (plain == null && match != rest &&
                         (match in listOf("خرید","کار","خانه","خونه","منزل","شرکت","شخصی","کاری") || text != input.trim())))) break
-                val id = match?.let { projectNames[Persian.key(it)]?.distinct()?.singleOrNull() }
+                val id = match?.let {
+                    if (exactMatch != null) projectNames[Persian.key(it)]?.distinct()?.singleOrNull()
+                    else looseProjectNames[Persian.looseKey(it)]?.distinct()?.singleOrNull()
+                }
                 uncertain = false
                 proposed = if (match == null && h != null) candidate(rest) else null
                 owner = id
@@ -135,12 +151,15 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
 
     fun summarize(value: String): String {
         val clean = value.replace(filler,"").replace(ending,"").trim()
+        val modals = "(?:(?:باید|حتما|لطفا|می[ ‌]?خوام|می[ ‌]?خواهم|لازمه) )*"
         val short = when {
             clean.matches(Regex("با .+ تماس (بگیرم|بگیر|بگیریم)")) -> "تماس با " + clean.removePrefix("با ").substringBeforeLast(" تماس ")
             clean.matches(Regex("به .+ زنگ (بزنم|بزن)")) -> "تماس با " + clean.removePrefix("به ").substringBeforeLast(" زنگ ")
-            clean.endsWith(" بخرم") -> "خرید " + clean.removeSuffix(" بخرم").removeSuffix(" رو")
-            clean.endsWith(" بفرستم") -> "ارسال " + clean.removeSuffix(" بفرستم").removeSuffix(" رو")
-            else -> clean.replace(Regex("^(.+?) (?:رو |را )?(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب) (?:کنم|کنیم|کن)$"),"$2 $1")
+            clean.matches(Regex("^(.+?) (?:رو |را )?${modals}بخرم$")) ->
+                "خرید " + clean.replace(Regex(" (?:رو |را )?${modals}بخرم$"), "")
+            clean.matches(Regex("^(.+?) (?:رو |را )?${modals}بفرستم$")) ->
+                "ارسال " + clean.replace(Regex(" (?:رو |را )?${modals}بفرستم$"), "")
+            else -> clean.replace(Regex("^(.+?) (?:رو |را )?${modals}(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب|تهیه|ثبت|تنظیم|تمدید|ویرایش|اصلاح|تایید|چک|واریز|تحویل|دریافت|شروع|انجام) (?:کنم|کنیم|کن|بدم|بدهم|بدیم|بشه|شود|کنه)$"),"$2 $1")
         }
         return short.replace(Regex("^آماده "),"آماده‌سازی ").ifBlank { value }
     }

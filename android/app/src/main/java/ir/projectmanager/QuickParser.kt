@@ -46,7 +46,7 @@ object QuickParser {
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
-    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|آخر هفته|تا پایان هفته|هفته آینده|ماه آینده|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
     internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
@@ -79,9 +79,12 @@ object QuickParser {
         val body = buildString {
             var cursor = 0
             for (match in matches) {
-                val gap = text.substring(cursor,match.range.first)
+                var gap = text.substring(cursor,match.range.first)
                 if (cursor != 0 && gap.trim() in corrections) active.removeAt(active.lastIndex)
-                else if (cursor == 0 || gap.trim() !in listOf("و","یا")) append(gap)
+                else if (cursor == 0 || gap.trim() !in listOf("و","یا")) {
+                    if (active.isEmpty()) gap = gap.replace(Regex("(?<!\\S)تا\\s+$"), " ")
+                    append(gap)
+                }
                 append(' ')
                 active += match
                 cursor = match.range.last + 1
@@ -115,24 +118,32 @@ object QuickParser {
         "low" to "(?:با )?اولویت پایین(?:ی)?(?: داره)?|کم اهمیت|p4",
         "normal" to "(?:با )?اولویت (?:معمولی|متوسط)|p3"
     ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
-    private val verb = Regex("(?:کنم|بدم|بگیرم|بزنم|بخرم|بفرستم|برم|ببرم|بیارم|بنویسم|دارم|ببینم|بندازم|بشه|بخونم|کن|بده|بخر|بفرست|بزن|بگیر|بذار|بدهم|بگذارم|بپردازم|بپرسم|بگم|بکشم|ببندم|بگیر|بذارم|بدمش|بشم|بشورم|بچینم|فوریه|داره)$")
+    private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|ببرم|ببریم|بیارم|بیاریم|بنویسم|بنویسیم|بنویس|دارم|داریم|داره|ببینم|ببینیم|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بذار|بگذارم|بذارم|بپردازم|بپردازیم|بپرسم|بگم|بگویم|بکشم|ببندم|بدمش|بگیرمش|بفرستمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
+    private val destHeader = Regex("^(?:(?:برای|واسه|توی|تو|در|داخل|بدون) )?(?:پروژه |سکشن |section |#|/)")
+    private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|کار|تسک)(?: |$)")
     private val onlyJoins = Regex("(?:و )*+و")
-    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد)(?!\\S))\\s*")
+    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|بعد از آن|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!هفته )(?<!سال )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد(?! از ))(?!\\S))\\s*")
 
     // A pause from the recognizer after a date or time is not a task boundary.
     private val scheduleOnly = Regex("(?:$relative )?${SpokenClock.expression}")
     private val partOnly = Regex("(?:$relative )?${DayParts.phrase}")
-    private fun schedule(value: String) = datePattern.matches(value) || partOnly.matches(value) ||
-        (scheduleOnly.matches(value) && (value.contains("ساعت ") || value.contains(":")))
+    private fun schedule(value: String): Boolean {
+        val bare = value.removePrefix("تا ").trim()
+        return datePattern.matches(bare) || partOnly.matches(bare) ||
+            (scheduleOnly.matches(bare) && (bare.contains("ساعت ") || bare.contains(":")))
+    }
 
-    private fun split(input: String): List<String> {
+    private fun split(input: String, sectionKeys: Set<String>, probeHeader: (String) -> Discourse.Route): List<String> {
         val parts = mutableListOf<String>()
-        val prepared = input.replace(Regex("بعد[ ‌]*از[ ‌]*ظهر"),"بعدازظهر").replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
-            .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |بخش |قسمت |/[^0-9]))"),"؛$1")
+        val withSections = if (sectionKeys.isEmpty()) input else input.replace(Regex("(?<!\\S)((?:بخش|قسمت) +)(\\S+)")) { m ->
+            if (Persian.key(m.groupValues[2]) in sectionKeys) "؛${m.value}" else m.value
+        }
+        val prepared = withSections.replace(Regex("بعد[ ‌]*از[ ‌]*ظهر"),"بعدازظهر").replace("پروژهٔ","پروژه").replace("پروژه‌ی","پروژه").replace("سکشنِ","سکشن")
+            .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |/[^0-9])|(?:(?:بدون|توی|تو|در|واسه|برای|داخل) )(?:بخش |قسمت ))"),"؛$1")
             .replace(Regex("(?<!\\S)(?:و )?(?:کار|تسک) (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )"),"؛")
-            .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|از اون طرف|به علاوه|کار بعدی|تسک بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
-            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|یادم)\\b)(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|بعد از آن|از اون طرف|به علاوه|کار بعدی|تسک بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|را|یادم|از|توی|تو|در|روی|چون|اگر|وقتی|هفته|ماه|سال|آخر|اخر|پایان)\\b|(?:به|با)\\s+(?!(?:\\S+\\s+){1,3}(?:تماس|زنگ|پیام|ایمیل|صحبت)))(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر")
             .replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
@@ -149,7 +160,14 @@ object QuickParser {
                     weeklyPrefix.containsMatchIn(current.takeLast(96))
                 val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
                     schedule(tail) || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
-                if (current.isNotBlank() && !metadata && (endsAction || newStart.containsMatchIn(tail) || SpokenClock.startsAction(tail))) {
+                val hasNominalTask = current.isNotBlank() && standaloneNominal.containsMatchIn(current)
+                val predicateTail = verb.containsMatchIn(tail) && tail.split(' ').size <= 4 && !standaloneNominal.containsMatchIn(tail)
+                val shouldSplit = current.isNotBlank() && !metadata && (
+                    endsAction ||
+                    destHeader.containsMatchIn(tail) ||
+                    (hasNominalTask && !predicateTail && (newStart.containsMatchIn(tail) || SpokenClock.startsAction(tail)))
+                )
+                if (shouldSplit) {
                     parts += current.toString()
                     current.clear()
                 }
@@ -166,7 +184,25 @@ object QuickParser {
         val joined = mutableListOf<String>()
         for ((i,part) in parts.withIndex()) {
             val previous = joined.lastOrNull()
-            if (previous != null && (schedule(previous) || i == parts.lastIndex && schedule(part))) {
+            val prevNoVerb = previous != null && !verb.containsMatchIn(previous)
+            val hoistDest = prevNoVerb && !destHeader.containsMatchIn(previous!!) &&
+                !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
+                (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
+                 part.startsWith("تو ") || part.startsWith("در ") || part.startsWith("داخل ") ||
+                 verb.containsMatchIn(part) || datePattern.containsMatchIn(part))
+            if (hoistDest) {
+                val route = probeHeader(part)
+                val headerPrefix = if (route.text.isEmpty()) part else part.removeSuffix(route.text).trim()
+                joined[joined.lastIndex] = listOf(headerPrefix, previous, route.text).filter { it.isNotBlank() }.joinToString(" ")
+            } else if (previous != null && (
+                schedule(previous) ||
+                (i == parts.lastIndex && schedule(part)) ||
+                (prevNoVerb && !destHeader.containsMatchIn(part) && (
+                    part.startsWith("رو ") || part.startsWith("را ") || part.startsWith("تا ") ||
+                    part.startsWith("باید ") || part.startsWith("نباید ") || part.startsWith("می خوام ") || part.startsWith("می خواهم ") ||
+                    (verb.containsMatchIn(part) && !standaloneNominal.containsMatchIn(part) && part.split(' ').size <= 4)
+                ))
+            )) {
                 joined[joined.lastIndex] = "$previous $part"
             } else joined += part
         }
@@ -192,6 +228,10 @@ object QuickParser {
         }
         return projects.mapNotNull { p ->
             val names = p.names.mapNotNull { spans[Persian.key(it)] }
+                .ifEmpty {
+                    val looseSpans = spans.entries.associate { (k,v) -> Persian.looseKey(k) to v }
+                    p.names.mapNotNull { looseSpans[Persian.looseKey(it)] }
+                }
             val best = names.maxByOrNull { it.length }
             if (best != null) {
                 val marked = text.contains("#$best") || text.contains("پروژه $best") || text.contains("برای $best")
@@ -217,7 +257,9 @@ object QuickParser {
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")
-        val parts = split(discourse.prepare(corrected))
+        val parts = split(discourse.prepare(corrected), discourse.sectionKeys) { chunk ->
+            Discourse(projects, sections, currentProject, initialSection).route(chunk)
+        }
         var seriesDay: LocalDate? = null
         var seriesOwner: Triple<String?,String?,String?>? = null
         var pending = ""
@@ -388,10 +430,14 @@ object QuickParser {
             val linked = speech.linked(original)
             val summary = if (linked) speech.restore(title) else if (compact) discourse.summarize(title) else title
             if (voice && SpeechText.ghostTask(summary)) return@mapIndexedNotNull null
+            val bareFragment = title.isBlank() ||
+                Regex("^(?:رو|را|تا) ").containsMatchIn(summary) ||
+                Regex("^(?:(?:باید|نباید|حتما|لطفا|می[ ‌]?خوام|می[ ‌]?خواهم|لازمه) )*(?:بفرستم|بدم|بدهم|بگیرم|بزنم|بخرم|کنم|بذارم|بگذارم|برم|ببرم|بیارم|بنویسم|بپردازم|ببینم|بخونم|بپرسم|بگم|بندازم|بشم|بشه|انجام بدم|ارسال کنم)$").matches(summary)
+            if (bareFragment) warnings += "عنوان کار را بررسی کنید"
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted)
+                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted)
         }
     }
 }
