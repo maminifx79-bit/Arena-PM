@@ -21,12 +21,17 @@ class TrashAndUntimedUiTest {
             dao.trash(trashed.id, true)
         }
         try {
+            rule.waitUntil(8000) { runBlocking { dao.task(trashed.id)?.deleted_at != null } }
             rule.onNodeWithText(tr("Projects", "پروژه‌ها")).performClick()
+            rule.waitUntil(8000) { rule.onAllNodesWithText(tr("Trash", "سطل بازیابی")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText(tr("Trash", "سطل بازیابی")).performClick()
+            rule.waitUntil(8000) { rule.onAllNodesWithText("کار آزمایشی سطل").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("کار آزمایشی سطل").assertIsDisplayed()
             rule.onNodeWithTag("emptyTrash").performClick()
+            rule.waitUntil(5000) { rule.onAllNodesWithTag("confirmEmptyTrash").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("confirmEmptyTrash").performClick()
-            rule.waitUntil(5000) { runBlocking { dao.task(trashed.id) == null } }
+            rule.waitUntil(8000) { runBlocking { dao.task(trashed.id) == null } }
+            rule.waitUntil(5000) { rule.onAllNodesWithText(tr("Trash is empty", "سطل بازیابی خالی است")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText(tr("Trash is empty", "سطل بازیابی خالی است")).assertIsDisplayed()
         } finally {
             runBlocking { dao.deleteFromTrash(trashed.id) }

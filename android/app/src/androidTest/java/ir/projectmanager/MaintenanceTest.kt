@@ -23,18 +23,18 @@ class MaintenanceTest {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(),Store::class.java).build()
         try {
             val dao = db.records()
-            val trashedProject = Project(id = "p_old", name = "قدیمی", deleted_at = 100L)
+            val trashedProject = Project(id = "p_old", name = "قدیمی")
             val liveProject = Project(id = "p_live", name = "زنده")
             dao.saveProject(trashedProject, emptyList())
             dao.saveProject(liveProject, emptyList())
 
-            val t1 = Task(id = "t1", title = "حذف اول", project_id = "p_old")
+            val t1 = Task(id = "t1", title = "حذف اول", project_id = "p_old", due_date = "2026-12-13", due_time = "10:00", due_at_utc = 123L)
             val t2 = Task(id = "t2", title = "حذف دوم")
             val t3 = Task(id = "t3", title = "زنده", project_id = "p_live")
             dao.save(t1, listOf(Subtask(task_id = "t1", title = "گام", position = 0)), listOf("تگ"), listOf(0))
             dao.save(t2, emptyList(), emptyList(), emptyList())
             dao.save(t3, emptyList(), emptyList(), emptyList())
-            dao.trash("t1", true)
+            dao.removeProject("p_old", null)
             dao.trash("t2", true)
 
             assertEquals(1, dao.deleteFromTrash("t2"))
