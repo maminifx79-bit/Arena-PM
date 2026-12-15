@@ -350,10 +350,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                             wordsRaw = AdaptiveMemory.learnFromAlignment(wordsRaw, initialVoice, sourceText).first
                         }
                         var projectsRaw = prefs[AdaptiveMemory.KEY_PROJECTS].orEmpty()
-                        for (entry in entries) {
-                            val pid = receipt.projects[entry.project] ?: entry.project
+                        for (savedRow in receipt.rows) {
+                            val pid = savedRow.project
                             if (!pid.isNullOrBlank()) {
-                                projectsRaw = AdaptiveMemory.learnProjectKeywords(projectsRaw, entry.title, pid)
+                                projectsRaw = AdaptiveMemory.learnProjectKeywords(projectsRaw, savedRow.title, pid)
                             }
                         }
                         val updates = buildList {

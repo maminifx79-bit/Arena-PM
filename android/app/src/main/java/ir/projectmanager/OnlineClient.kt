@@ -371,12 +371,12 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             knownTerms = knownTerms,
             adaptiveWords = adaptiveWords,
         )
-        val spaced = NoteLanguage.spacing(resolved, req.prefs)
-        val formatted = SmartNote.format(spaced, req.prefs).ifBlank { spaced }
+        val spaced = NoteLanguage.spacing(resolved)
+        val formatted = SmartNote.suggest(NoteLanguage.quantities(spaced)).ifBlank { spaced }
         val suggestedTitle = if (req.title.isBlank()) {
             formatted.lineSequence()
-                .map { it.trim().removePrefix("#").removePrefix("-").removePrefix("•").trim() }
-                .firstOrNull { it.isNotBlank() }
+                .map { line -> line.trim().removePrefix("#").removePrefix("-").removePrefix("•").trim() }
+                .firstOrNull { line -> line.isNotBlank() }
                 ?.take(48)
         } else null
         val summary = if (req.mode == "summarize" || (req.mode == "dictation" && formatted.length >= 260)) {
