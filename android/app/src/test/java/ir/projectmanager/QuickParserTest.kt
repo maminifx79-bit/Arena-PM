@@ -252,5 +252,46 @@ class QuickParserTest {
             setOf("منابع")
         )
         assertEquals("پروژه منابع قرارداد پرسنل رو تا آخر هفته باید ارسال کنم", contextPick)
+
+        val sectionContext = SpeechContext.choose(
+            "بخش مال فاکتور بفرستم",
+            listOf("بخش مالی فاکتور بفرستم"),
+            setOf("مالی")
+        )
+        assertEquals("بخش مالی فاکتور بفرستم", sectionContext)
+
+        val untilClock = QuickParser.parse("تا ساعت پنج عصر گزارش بفرستم", today, emptyList(), voice = true).single()
+        assertEquals("ارسال گزارش", untilClock.title)
+        assertEquals(java.time.LocalTime.of(17, 0), untilClock.time)
+
+        val nextMonday = QuickParser.parse("دوشنبه آینده جلسه داریم", today, emptyList(), voice = true).single()
+        assertEquals(java.time.LocalDate.of(2026, 12, 21), nextMonday.date)
+
+        val nextWeekSat = QuickParser.parse("شنبه هفته بعد فاکتور بفرستم", today, emptyList(), voice = true).single()
+        assertEquals(java.time.LocalDate.of(2026, 12, 19), nextWeekSat.date)
+
+        val alarmAlert = QuickParser.parse("فردا ساعت ده صبح بیمه رو تمدید کنم نیم ساعت قبلش آلارم بذار", today, emptyList(), voice = true).single()
+        assertEquals("تمدید بیمه", alarmAlert.title)
+        assertEquals(-30, alarmAlert.reminder)
+
+        val fuzzyCommand = LocalCommand.parse("کار خرید نان رو انجام دادم", today)!!
+        assertEquals("complete_task", fuzzyCommand.intent)
+        val tasks = listOf(Task(id = "t1", title = "خرید شیر و نان"), Task(id = "t2", title = "ارسال گزارش"))
+        assertEquals(listOf("t1"), fuzzyCommand.matches(tasks).map { it.id })
+
+        val priorityHigh = LocalCommand.parse("اولویت گزارش رو بذار روی بالا", today)!!
+        assertEquals("update_priority", priorityHigh.intent)
+        assertEquals("high", priorityHigh.priority)
+
+        val queryPlan = LocalCommand.parse("برنامه فردا", today)!!
+        assertEquals("query_tasks", queryPlan.intent)
+        assertEquals(today.plusDays(1), queryPlan.date)
+
+        val learnedVocab = ProjectVocabulary.build(
+            listOf(Project(id = "ins", name = "مالی")),
+            emptyList(),
+            listOf(Task(title = "تمدید بیمه خودرو", project_id = "ins"), Task(title = "تمدید بیمه درمان", project_id = "ins"))
+        ).single()
+        assertTrue("تمدید بیمه" in learnedVocab.inferred)
     }
 }

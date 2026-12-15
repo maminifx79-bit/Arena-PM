@@ -34,9 +34,15 @@ object ProjectVocabulary {
                 .filter { it.isNotBlank() }.filterNot { Persian.key(it) in taken }
             val known = names.map(Persian::key)
             val category = domains.filter { (labels,_) -> labels.any { Persian.key(it) in known } }.flatMap { it.second }
-            val learned = history[p.id].orEmpty().take(150).flatMap { task ->
+            val projectTasks = history[p.id].orEmpty().take(150)
+            val learnedWords = projectTasks.flatMap { task ->
                 Persian.normalize(task.title).split(' ').distinct().filter { word -> word.length >= 4 && word !in generic && word.all(Char::isLetter) }
             }.groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
+            val learnedBigrams = projectTasks.flatMap { task ->
+                val tokens = Persian.normalize(task.title).split(' ').filter { it.length >= 2 && it.all(Char::isLetter) }
+                tokens.zipWithNext { a, b -> if (a !in generic || b !in generic) "$a $b" else null }.filterNotNull().distinct()
+            }.groupingBy { it }.eachCount().filterValues { it >= 2 }.keys
+            val learned = learnedBigrams + learnedWords
             Vocabulary(p.id,names + spoken,terms.filter { it.kind == "keyword" }.map { it.alias },(category + learned).distinct())
         }
     }

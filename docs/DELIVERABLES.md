@@ -62,6 +62,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/SectionsTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SmartReviewTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/SpokenBatchUiTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/TrashAndUntimedUiTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/StoreTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/WorkspaceTest.kt`
 - `android/app/src/main/AndroidManifest.xml`

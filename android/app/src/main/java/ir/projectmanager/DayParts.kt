@@ -7,15 +7,15 @@ import java.time.LocalTime
 internal object DayParts {
     val times = linkedMapOf("default" to "09:00", "early" to "07:00", "morning" to "09:00",
         "noon" to "12:00", "afternoon" to "15:00", "evening" to "18:00", "night" to "21:00")
-    const val phrase = "(?:اول صبح|صبح زود|صبح|قبل از ظهر|ظهر|بعد ?از ?ظهر|عصر|غروب|شب|آخر شب)"
+    const val phrase = "(?:اول صبح|دم صبح|صبح زود|اول وقت|صبح|قبل از ظهر|نزدیک ظهر|ظهر|بعد ?از ?ظهر|عصر|دم غروب|غروب|آخر وقت|سر شب|آخر شب|نیمه[ ‌]?شب|شب)"
     val span = Regex("(?<!\\S)$phrase(?!\\S)")
-    fun key(word: String) = when (word.replace(" ","")) {
-        "اولصبح","صبحزود" -> "early"
+    fun key(word: String) = when (word.replace(" ","").replace("\u200c","")) {
+        "اولصبح","دمصبح","صبحزود","اولوقت" -> "early"
         "صبح","قبلازظهر" -> "morning"
-        "ظهر" -> "noon"
+        "نزدیکظهر","ظهر" -> "noon"
         "بعدازظهر" -> "afternoon"
-        "عصر","غروب" -> "evening"
-        "شب","آخرشب","امشب" -> "night"
+        "عصر","دمغروب","غروب","آخروقت","اخروقت" -> "evening"
+        "شب","سرشب","آخرشب","اخرشب","نیمهشب","امشب" -> "night"
         else -> "default"
     }
     fun clock(prefs: Map<String,String>, key: String): LocalTime {

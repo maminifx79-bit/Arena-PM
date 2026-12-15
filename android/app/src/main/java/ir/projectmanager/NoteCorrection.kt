@@ -23,8 +23,18 @@ internal object NoteCorrection {
 
     // N-best only: accept a spelling seen earlier in this note inside the same
     // two-word context. No generated words. This is a preview, not an autosave.
+    private val phoneticGroup = mapOf(
+        'ا' to 'ا', 'آ' to 'ا', 'أ' to 'ا', 'إ' to 'ا', 'ع' to 'ا',
+        'ت' to 'ت', 'ط' to 'ت',
+        'س' to 'س', 'ص' to 'س', 'ث' to 'س',
+        'ز' to 'ز', 'ذ' to 'ز', 'ض' to 'ز', 'ظ' to 'ز',
+        'ق' to 'ق', 'غ' to 'ق',
+        'ه' to 'ه', 'ح' to 'ه'
+    )
+    private fun compatibleHead(a: Char, b: Char) = a == b || (phoneticGroup[a] != null && phoneticGroup[a] == phoneticGroup[b])
     fun contextual(phrases: List<SpeechPhrase>, prefix: String): List<SpeechPhrase> {
         val vocabulary = HashSet<String>()
+        val looseVocabulary = HashSet<String>()
         val pair = Regex("[\\p{L}‌]+")
         fun index(text: String) {
             var first = ""
@@ -33,7 +43,10 @@ internal object NoteCorrection {
             for (match in pair.findAll(text)) {
                 val word = match.value
                 if (text.substring(end,match.range.first).any { it != ' ' }) { first = ""; prior = "" }
-                if (first.isNotEmpty()) vocabulary += "$first $prior $word"
+                if (first.isNotEmpty()) {
+                    vocabulary += "$first $prior $word"
+                    looseVocabulary += "${Persian.looseKey(first)} ${Persian.looseKey(prior)} ${Persian.looseKey(word)}"
+                }
                 end = match.range.last+1
                 first = prior
                 prior = word
@@ -46,15 +59,22 @@ internal object NoteCorrection {
                 if (old.length < 3 || old.startsWith('ن') || SpokenClock.number(old)!=null) return@mapNotNull null
                 val left = part.text.take(span.first).trimEnd().substringAfterLast(' ')
                 val right = part.text.drop(span.last+1).trimStart().substringBefore(' ')
-                fun known(w: String) = "$left $w $right" in vocabulary
+                fun known(w: String) = "$left $w $right" in vocabulary ||
+                    "${Persian.looseKey(left)} ${Persian.looseKey(w)} ${Persian.looseKey(right)}" in looseVocabulary
                 if (known(old)) return@mapNotNull null
-                val replacement = choices.singleOrNull { candidate -> candidate.length >= 3 &&
-                    pair.matches(candidate) && candidate.first()==old.first() && SpokenClock.number(candidate)==null && known(candidate) }
+                val replacement = choices.singleOrNull { candidate -> candidate.length >= 3 && !candidate.startsWith('ن') &&
+                    pair.matches(candidate) && compatibleHead(candidate.first(),old.first()) &&
+                    SpokenClock.number(candidate)==null && known(candidate) }
                 replacement?.let { span to it }
             }
             if (!part.needsReview) index(part.text)
-            val change = changes.singleOrNull()
-            if (change == null) part else part.copy(text=part.text.replaceRange(change.first,change.second))
+            if (changes.isEmpty()) part else {
+                var updated = part.text
+                for ((span, replacement) in changes.sortedByDescending { it.first.first }) {
+                    updated = updated.replaceRange(span, replacement)
+                }
+                part.copy(text = updated)
+            }
         }
     }
 }

@@ -130,11 +130,16 @@ object SpeechText {
 
     data class Pick(val text: String,val uncertain: Boolean)
     // Rerank only explicit project mentions among near-tied system hypotheses, entirely locally.
-    private fun destinations(text: String,names: Set<String>): List<String?> =
-        Persian.normalize(Communication(text).protect(text)).replace("پروژهٔ ","پروژه ").split("پروژه ").drop(1).map { phrase ->
-            val words = phrase.trim().split(' ').take(10)
-            words.indices.reversed().map { words.take(it+1).joinToString("") }.firstOrNull { it in names }
-        }
+    private fun destinations(text: String,names: Set<String>): List<String?> {
+        val looseNames = names.groupBy { Persian.looseKey(it) }.filterValues { it.distinct().size == 1 }
+        return Persian.normalize(Communication(text).protect(text)).replace("پروژهٔ ","پروژه ").replace("پروژه‌ی ","پروژه ")
+            .split("پروژه ").drop(1).map { phrase ->
+                val words = phrase.trim().split(' ').take(10)
+                words.indices.reversed().map { words.take(it+1).joinToString("") }.firstNotNullOfOrNull { cand ->
+                    if (cand in names) cand else looseNames[Persian.looseKey(cand)]?.firstOrNull()
+                }
+            }
+    }
 
     fun pick(options: List<String>,scores: FloatArray?,task: Boolean,names: Set<String> = emptySet()): Pick {
         var index = options.indices.firstOrNull { clean(options[it],task).isNotEmpty() } ?: return Pick("",true)
@@ -185,8 +190,9 @@ object NoteText {
         "ویر گول" to "،", "نقطه و ویرگول" to "؛", "علامت دو نقطه" to ":", "علامت سه نقطه" to "…",
         "علامت نقل قول باز" to "«", "علامت نقل قول بسته" to "»", "گیومه رو باز کن" to "«", "گیومه رو ببند" to "»",
         "کروشه باز" to "[", "کروشه بسته" to "]", "علامت خط تیره" to "—", "علامت ممیز" to "٫",
-        "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "نقطه برو خط بعد" to ".\n",
-        "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n",
+        "نقطه سر خط" to ".\n", "نقطه سرخط" to ".\n", "سر خط" to "\n", "نقطه خط بعد" to ".\n", "نقطه خط جدید" to ".\n", "نقطه برو خط بعد" to ".\n",
+        "پاراگراف جدید" to "\n\n", "پاراگراف بعدی" to "\n\n", "بند جدید" to "\n\n", "بند بعدی" to "\n\n",
+        "خط تیره" to "—", "آیتم بعدی" to "\n• ",
         "خط بعدی" to "\n", "سطر بعدی" to "\n", "برو خط بعدی" to "\n", "برو سطر بعدی" to "\n",
         "خط جدید" to "\n", "برو خط بعد" to "\n", "برو سطر بعد" to "\n", "سطر جدید" to "\n",
         "علامت پرسش" to "؟", "علامت سئوال" to "؟",
@@ -216,7 +222,7 @@ object NoteText {
     }
     // Conservative typography, never applied to the existing note. Avoid
     // guessing stems of arbitrary words such as «می» in a quoted title.
-    private val verb = Regex("(?<![\\p{L}‌])(ن?می) +((?:کن|شو|خواه|توان|رو|فرست|بین|گفت|کرد|شد|دان|نویس|رس|گیر|ساز|داشت)(?:یم|ید|ند|م|ی|د)?)(?![\\p{L}‌])")
+    private val verb = Regex("(?<![\\p{L}‌])(ن?می) +((?:کن|شو|خواه|توان|رو|فرست|بین|گفت|کرد|شد|دان|نویس|رس|گیر|ساز|داشت|گوی|آی|ده|خوان|خون|دون|مون|خر|بر|شناس|بند|چین|گذار|ذار|ایست|مان|یاب|اندیش)(?:یم|ید|ند|م|ی|د)?)(?![\\p{L}‌])")
     private val plural = Regex("(?<![\\p{L}‌])([آ-ی]{2,40}) +(ها(?:یی|ی|یمان|یتان|یشان)?)(?![\\p{L}‌])")
     private fun typography(text: String) = text.replace(verb,"$1‌$2").replace(plural,"$1‌$2")
 

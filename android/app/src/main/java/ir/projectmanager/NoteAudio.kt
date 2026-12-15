@@ -32,8 +32,17 @@ internal object NoteAudio {
         val selected = if (safe) filtered else original
         return selected.copy(uncertain=true,alternatives=listOf(if (safe) original.words else filtered.words))
     }
+    private val phonetic = mapOf(
+        'ا' to 'ا', 'آ' to 'ا', 'ع' to 'ا',
+        'ت' to 'ت', 'ط' to 'ت',
+        'س' to 'س', 'ص' to 'س', 'ث' to 'س',
+        'ز' to 'ز', 'ذ' to 'ز', 'ض' to 'ز', 'ظ' to 'ز',
+        'ق' to 'ق', 'غ' to 'ق',
+        'ه' to 'ه', 'ح' to 'ه'
+    )
     private fun similar(a: String,b: String): Boolean {
-        if (a.first() != b.first() || a.startsWith('ن') || a.any(Char::isDigit) || b.any(Char::isDigit)) return false
+        val headOk = a.first() == b.first() || (phonetic[a.first()] != null && phonetic[a.first()] == phonetic[b.first()])
+        if (!headOk || a.startsWith('ن') || b.startsWith('ن') || a.any(Char::isDigit) || b.any(Char::isDigit)) return false
         if (SpokenClock.number(a) != null || SpokenClock.number(b) != null) return false
         return a.commonPrefixWith(b).length + a.commonSuffixWith(b).length >= maxOf(a.length,b.length)-1
     }

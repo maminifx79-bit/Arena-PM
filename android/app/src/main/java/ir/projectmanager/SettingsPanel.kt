@@ -27,7 +27,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var profile by remember { mutableStateOf(ctx.alertProfile()) }
     var clocks by remember { mutableStateOf(DayParts.times.mapValues { DayParts.clock(prefs,it.key).toString() }) }
     var alsoDue by remember { mutableStateOf(prefs["alsoDue"] != "false") }
-    var undated by remember { mutableStateOf(prefs["undated"] != "off") }
+    var undated by remember { mutableStateOf(prefs["undated"] == "on") }
     var automatic by remember { mutableStateOf(prefs["automatic"] ?: "0") }
     var snooze by remember { mutableStateOf(prefs["snooze"] ?: "10") }
     var digestHour by remember { mutableStateOf(prefs["digestHour"] ?: "9") }

@@ -12,18 +12,32 @@ internal data class LocalCommand(val intent: String, val target: String = "", va
         if (intent == "query_tasks") return open.filter { it.due_date == date?.toString() }
         if (target.isBlank()) return emptyList()
         val key = Persian.key(target)
-        return open.filter { Persian.key(it.title).contains(key) }.sortedBy { Persian.key(it.title) != key }
+        val loose = Persian.looseKey(target)
+        val exact = open.filter { Persian.key(it.title) == key }
+        if (exact.isNotEmpty()) return exact
+        val sub = open.filter { Persian.key(it.title).contains(key) || Persian.looseKey(it.title).contains(loose) }
+        if (sub.isNotEmpty()) return sub.sortedBy { Persian.looseKey(it.title) != loose }
+        val tokens = target.split(' ').map(Persian::looseKey).filter { it.length >= 2 }
+        if (tokens.size >= 2) {
+            return open.filter { task ->
+                val titleWords = task.title.split(' ').map(Persian::looseKey)
+                val titleLoose = Persian.looseKey(task.title)
+                tokens.all { tok -> titleWords.any { it == tok } || (tok.length >= 3 && titleLoose.contains(tok)) }
+            }
+        }
+        return emptyList()
     }
 
     companion object {
-        private val done = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام شده|تکمیل شده) (?:علامت )?(?:بزن|کن)")
-        private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )حذف کن")
-        private val importance = Regex("(?:کار |تسک )?(.+?) (?:رو |را )(?:با اولویت )?(فوری|مهم|معمولی|کم اهمیت) کن")
-        private val move = Regex("(?:مهلت|موعد|تاریخ) (.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن) (?:به |برای )?(.+)")
-        private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چی|چه کار) دارم")
+        private val done = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام شده|تکمیل شده) (?:علامت )?(?:بزن|کن)|(?:کار |تسک )(.+?) (?:رو |را )?(?:انجام دادم|تکمیل کردم|ببند)|(?:کار |تسک )(.+?) (?:انجام|تکمیل) شد")
+        private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:حذف|پاک) کن|(?:کار |تسک )(.+?) (?:رو |را )?بنداز (?:توی |تو )?سطل")
+        private val importance = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:با اولویت |بذار روی اولویت |ببر روی اولویت |اولویت )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم) (?:کن|بذار|قرار بده)|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(?:بذار روی |ببر روی |تغییر بده به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)")
+        private val move = Regex("(?:مهلت|موعد|تاریخ|زمان|ساعت) (?:کار |تسک )?(.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن|تغییر بده|عوض کن|ببر) (?:به |برای |روی )?(.+)")
+        private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چی|چه کار) دارم|(?:کارهای|برنامه|لیست کارهای) (.+?)(?: رو نشون بده| چیه| چیاست)?")
         private val unnamed = Regex(".*پروژه (?:جدیدم|جدید|نامشخص|نامعلوم) (?:یه |یک )?(?:کار|تسک) (?:ثبت|اضافه) کن")
+        private fun firstNonEmpty(vararg values: String) = values.firstOrNull { it.isNotBlank() }.orEmpty()
         fun parse(input: String,today: LocalDate,prefs: Map<String,String> = emptyMap()): LocalCommand? {
-            val text = Persian.normalize(input).trimEnd('.','!','?').trim().removePrefix("لطفا ")
+            val text = Persian.normalize(input).trimEnd('.','!','?','؟').trim().removePrefix("لطفا ")
             // Reported questions/imperatives belong to the call, not to the task database.
             val delete = deletion.matchEntire(text)
             val priorityEdit = importance.matchEntire(text)
@@ -33,21 +47,25 @@ internal data class LocalCommand(val intent: String, val target: String = "", va
                 speech.protect(input)
                 if (speech.hasContent) return null
             }
-            if (delete != null) return LocalCommand("delete_task",delete.groupValues[1])
+            if (delete != null) return LocalCommand("delete_task",firstNonEmpty(delete.groupValues[1],delete.groupValues[2]))
             if (priorityEdit != null) {
-                val (target,level) = priorityEdit.destructured
+                val target = firstNonEmpty(priorityEdit.groupValues[1],priorityEdit.groupValues[3])
+                val level = firstNonEmpty(priorityEdit.groupValues[2],priorityEdit.groupValues[4])
                 val priority = when(level) {
                     "فوری" -> "urgent"
-                    "مهم" -> "high"
-                    "کم اهمیت" -> "low"
+                    "مهم","بالا" -> "high"
+                    "کم اهمیت","پایین","کم" -> "low"
                     else -> "normal"
                 }
                 return LocalCommand("update_priority",target,priority=priority)
             }
             if (unnamed.matches(text)) return LocalCommand("needs_clarification")
-            done.matchEntire(text)?.let { return LocalCommand("complete_task",it.groupValues[1]) }
+            done.matchEntire(text)?.let {
+                return LocalCommand("complete_task",firstNonEmpty(it.groupValues[1],it.groupValues[2],it.groupValues[3]))
+            }
             val update = move.matchEntire(text)
-            val day = update?.groupValues?.get(2) ?: query.matchEntire(text)?.groupValues?.get(1) ?: return null
+            val qMatch = query.matchEntire(text)
+            val day = update?.groupValues?.get(2) ?: qMatch?.let { firstNonEmpty(it.groupValues[1],it.groupValues[2]) } ?: return null
             if (update != null) {
                 // Keep a date-only move distinct from an explicit new time.
                 val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(day)
@@ -86,13 +104,13 @@ internal suspend fun Store.confirmCommand(command: LocalCommand,selected: Task) 
             val day = requireNotNull(command.date)
             val zone = ZoneId.of(current.timezone)
             val local = java.time.ZonedDateTime.now(zone)
-            val settings = listOf("clock.default","automatic","alsoDue").associateWith { dao.setting(it).orEmpty() }.filterValues(String::isNotBlank)
+            val settings = listOf("clock.default","automatic","alsoDue","undated").associateWith { dao.setting(it).orEmpty() }.filterValues(String::isNotBlank)
             val time = command.time ?: current.due_time?.let(LocalTime::parse)
-                ?: DayParts.fallback(day,local.toLocalDate(),local.toLocalTime(),DayParts.clock(settings,"default"))
-            val utc = day.atTime(time).atZone(zone).toInstant().toEpochMilli()
-            val offsets = if (current.due_time == null || command.time != null && dao.reminders(current.id).isEmpty())
+                ?: if (settings["undated"] == "on") DayParts.fallback(day,local.toLocalDate(),local.toLocalTime(),DayParts.clock(settings,"default")) else null
+            val utc = time?.let { day.atTime(it).atZone(zone).toInstant().toEpochMilli() }
+            val offsets = if (time != null && (current.due_time == null || command.time != null && dao.reminders(current.id).isEmpty()))
                 DayParts.offsets(settings,emptyList()) else null
-            dao.save(current.copy(due_date = day.toString(),due_time = time.toString(),due_at_utc = utc,
+            dao.save(current.copy(due_date = day.toString(),due_time = time?.toString(),due_at_utc = utc,
                 occurrence_date = current.series_id?.let { day.toString() }),dao.steps(current.id),dao.labels(current.id),offsets)
         }
         else -> error("Not an edit")

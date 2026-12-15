@@ -71,4 +71,11 @@ class SmartNoteTest {
         val ambiguous = SpeechPhrase("با علی تماس",listOf("با رضا تماس و با بهار تماس"),doubtful=setOf(1))
         assertTrue(ambiguous.wordChoices().isEmpty())
     }
+    @Test fun smarterNotesPunctuationYearsAndLists() {
+        assertEquals("موضوع دیر شد چرا که ترافیک بود.", draft("موضوع دیر شد چرا که ترافیک بود"))
+        assertEquals("جلسه آماده شد مگه نه؟", draft("جلسه آماده شد مگه نه"))
+        assertEquals("برنامه:\n۱) طراحی\n۲) اجرا", draft("برنامه دو نقطه گام اول طراحی گام دوم اجرا"))
+        assertEquals("قرارداد سال ۱۴۰۵ است.", draft("قرارداد سال هزار و چهارصد و پنج است"))
+        assertEquals("تاریخ سال ۱۳۹۵", draft("تاریخ سال هزار و سیصد و نود و پنج"))
+    }
 }

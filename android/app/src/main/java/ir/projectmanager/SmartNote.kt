@@ -3,9 +3,10 @@ package ir.projectmanager
 /** A reversible suggestion, never a replacement for the saved transcript.
  * Earlier text provides read-only context; only the new tail is returned. */
 internal object SmartNote {
-    private val startsQuestion = Regex("^(?:آیا|چرا|چطور|چگونه|کجا|کی|کدام|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه طور|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|کدوم|کِی|از کجا|تا کی)(?: |$)")
-    private val finish = Regex("(?:^| )(?:است|نیست|بود|شد|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|کردم|کردیم|کردند|گفتیم|گرفتیم|رسیدیم|رسید|باشه|باشد|کنیم|کنم|کنید|بفرستم|بفرستیم|بگیریم|بگیرم|بشه|میشه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم)$")
-    private val ordered = Regex("(?<!\\S)مورد (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
+    private val startsQuestion = Regex("^(?:آیا|چرا(?! که(?: |$))|چطور|چه طور|چگونه|کجا|کی|کی‌ها|کدام|کدوم|کدوم‌ها|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|چه کسی|کِی|از کجا|تا کی)(?: |$)")
+    private val endsTagQuestion = Regex("(?:^| )(?:مگه نه|درسته|اینطور نیست|این‌طور نیست)$")
+    private val finish = Regex("(?:^| )(?:است|نیست|هست|بود|شد|شدیم|شدید|شدم|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|داره|نداره|ندارند|کردم|کردیم|کردند|گفتیم|گفتند|گرفتیم|گرفتند|رسیدیم|رسید|باشه|باشد|باشیم|باشند|کنیم|کنم|کنید|کنند|بفرستم|بفرستیم|بفرستید|بگیریم|بگیرم|بگیرند|بگذاریم|بمانیم|بشه|میشه|می‌شه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم|می‌گویم|می‌گویند|می‌دانم|می‌دانیم|می‌نویسم|می‌نویسیم)$")
+    private val ordered = Regex("(?<!\\S)(?:مورد|نکته|گام|بند) (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
     private val order = "اول دوم سوم چهارم پنجم ششم هفتم هشتم نهم دهم".split(' ')
     private val punctuation = Regex("(?=[،؛؟!…:.)»])")
     private val startsList = Regex("^(?:•|[۰-۹]+[)]) ")
@@ -13,7 +14,7 @@ internal object SmartNote {
         val body = line.trim().replaceFirst(startsList,"")
         if (body.isEmpty() || body.last() in ".،؛!؟:…»)") return line
         val end = when {
-            startsQuestion.containsMatchIn(body) && body.contains(' ') -> "؟"
+            (startsQuestion.containsMatchIn(body) && body.contains(' ')) || endsTagQuestion.containsMatchIn(body) -> "؟"
             finish.containsMatchIn(body) || NoteLanguage.finite(body) -> "."
             else -> return line
         }
@@ -120,6 +121,7 @@ internal object SmartNote {
     }
 
     private val percent = Regex("(?<!\\S)(${SpokenClock.num}|هفتاد|هشتاد|نود|صد|[۰-۹0-9]{1,3}) درصد(?= |$|[،؛.!؟])")
+    private val solarYear = Regex("(?<!\\S)سال هزار و (سیصد|چهارصد)(?: و ((?:هفتاد|هشتاد|نود) و (?:یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه)|هفتاد|هشتاد|نود|${SpokenClock.num}))?(?= |$|[،؛.!؟])")
     private val mobile = Regex("(?<!\\S)(شماره موبایل|شماره همراه|شماره تماس) ((?:صفر|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|[۰-۹0-9])(?: (?:صفر|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|[۰-۹0-9])){10})(?= |$|[،؛.!؟])")
     private fun numericPhrases(line: String): String {
         val contact = mobile.replace(line) { m ->
@@ -128,9 +130,18 @@ internal object SmartNote {
             if (phone.length == 11 && phone.startsWith("09") && value(Persian.normalize(tail)) == null)
                 m.groupValues[1]+" "+digits(phone) else m.value
         }
-        return percent.replace(contact) { m ->
+        val withYears = solarYear.replace(contact) { m ->
+            val base = if (m.groupValues[1] == "سیصد") 1300 else 1400
+            val tail = m.groupValues[2].trim()
+            val extra = if (tail.isEmpty()) 0 else {
+                val parts = tail.split(" و ")
+                parts.sumOf { value(Persian.normalize(it)) ?: -9999 }
+            }
+            if (extra in 0..99) "سال ${digits((base + extra).toString())}" else m.value
+        }
+        return percent.replace(withYears) { m ->
             val amount = value(Persian.normalize(m.groupValues[1]))
-            if (amount != null && amount in 0..100 && !contact.take(m.range.first).endsWith(" و ")) digits(amount.toString())+"٪" else m.value
+            if (amount != null && amount in 0..100 && !withYears.take(m.range.first).endsWith(" و ")) digits(amount.toString())+"٪" else m.value
         }
     }
 

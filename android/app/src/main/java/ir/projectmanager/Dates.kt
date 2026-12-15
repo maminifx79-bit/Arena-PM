@@ -71,13 +71,21 @@ object RelativeDates {
     private fun resolveSupported(phrase: String, recorded: LocalDate, weekend: DayOfWeek): DateHint {
         val key = Persian.key(phrase)
         val solar = SolarDate.from(recorded)
+        val nextWeek = recorded.plusDays(1).with(nextOrSame(DayOfWeek.SATURDAY))
         val weekday = days.indexOfFirst { Persian.key(it) == key }
         if (weekday >= 0) {
             val date = recorded.with(nextOrSame(DayOfWeek.of(weekday + 1)))
             return DateHint(date, question = if (date == recorded) "منظور امروز است؟" else null)
         }
+        val loose = Persian.looseKey(phrase)
+        val nextWeekday = days.indexOfFirst { d ->
+            val dk = Persian.looseKey(d)
+            loose.startsWith(dk) && loose.removePrefix(dk) in setOf("اینده","بعد","بعدی","هفتهبعد","هفتهاینده","هفتهیبعد","هفتهایبعد")
+        }
+        if (nextWeekday >= 0) {
+            return DateHint(nextWeek.with(nextOrSame(DayOfWeek.of(nextWeekday + 1))))
+        }
         fun followingMonth(): SolarDate? = solar.nextMonth().takeIf { SolarDate.supports(it) }?.let { SolarDate.from(it) }
-        val nextWeek = recorded.plusDays(1).with(nextOrSame(DayOfWeek.SATURDAY))
         val hour = Regex("ساعت([0-9]{1,2})(صبح|شب|عصر)?").matchEntire(key)
         if (hour != null) {
             val h = hour.groupValues[1].toInt()

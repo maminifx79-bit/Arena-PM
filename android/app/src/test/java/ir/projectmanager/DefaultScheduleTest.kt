@@ -54,4 +54,31 @@ class DefaultScheduleTest {
         assertEquals("شماره همراه ۰۹۱۲۳۴۵۶۷۸۹",SmartNote.suggest("شماره همراه صفر نه یک دو سه چهار پنج شش هفت هشت نه"))
         assertEquals("شماره همراه صفر نه یک",SmartNote.suggest("شماره همراه صفر نه یک"))
     }
+    @Test fun untimedTasksNeverReceiveSpuriousTimeOrReminder() {
+        val prefs30 = mapOf("automatic" to "-30")
+        val untimed = QuickParser.parse("نان بخرم",today,emptyList(),voice=true,defaultDay=today,now=LocalTime.of(14,20),schedulePrefs=prefs30).single()
+        assertEquals(today,untimed.date)
+        assertNull(untimed.time)
+        assertNull(untimed.reminder)
+        assertTrue(untimed.offsets.isEmpty())
+        assertFalse(untimed.defaultedTime)
+
+        val dateOnly = QuickParser.parse("فردا گزارش بفرستم",today,emptyList(),voice=true,defaultDay=today,now=LocalTime.of(14,20),schedulePrefs=prefs30).single()
+        assertEquals(today.plusDays(1),dateOnly.date)
+        assertEquals("09:00",dateOnly.time.toString())
+        assertNull(dateOnly.reminder)
+        assertTrue(dateOnly.offsets.isEmpty())
+
+        val weeklyUntimed = QuickParser.parse("هر دوشنبه ورزش کنم",today,emptyList(),voice=true,now=LocalTime.of(14,20),schedulePrefs=prefs30).single()
+        assertEquals("FREQ=WEEKLY;BYDAY=MO",weeklyUntimed.repeat)
+        assertNull(weeklyUntimed.time)
+        assertNull(weeklyUntimed.reminder)
+
+        val explicitOptIn = QuickParser.parse("نان بخرم",today,emptyList(),voice=true,defaultDay=today,now=LocalTime.of(14,20),schedulePrefs=mapOf("undated" to "on")).single()
+        assertEquals("14:35",explicitOptIn.time.toString())
+        assertNull(explicitOptIn.reminder)
+
+        assertEquals("18:00",task("فردا دم غروب پیاده‌روی کنم").time.toString())
+        assertEquals("07:00",task("فردا اول وقت گزارش بفرستم").time.toString())
+    }
 }

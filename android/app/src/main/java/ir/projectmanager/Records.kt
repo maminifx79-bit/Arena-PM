@@ -39,8 +39,28 @@ abstract class Records {
     abstract suspend fun setting(name: String): String?
     @Query("DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff")
     abstract suspend fun purgeExpiredTasks(cutoff: Long)
+    @Query("DELETE FROM tasks WHERE id=:id AND deleted_at IS NOT NULL")
+    abstract suspend fun purgeTask(id: String): Int
+    @Query("DELETE FROM tasks WHERE deleted_at IS NOT NULL")
+    abstract suspend fun purgeAllTrashedTasks(): Int
+    @Query("DELETE FROM projects WHERE deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tasks WHERE project_id=projects.id)")
+    abstract suspend fun purgeOrphanProjects()
     @Query("DELETE FROM task_history WHERE task_id NOT IN (SELECT id FROM tasks)")
     abstract suspend fun purgeOrphanHistory()
+    @Transaction
+    open suspend fun emptyTrash(): Int {
+        val removed = purgeAllTrashedTasks()
+        purgeOrphanProjects()
+        purgeOrphanHistory()
+        return removed
+    }
+    @Transaction
+    open suspend fun deleteFromTrash(id: String): Int {
+        val removed = purgeTask(id)
+        purgeOrphanProjects()
+        purgeOrphanHistory()
+        return removed
+    }
     @Query("SELECT COUNT(*) FROM tasks WHERE deleted_at IS NULL AND is_completed=0 AND status!='ARCHIVED' AND due_date < :day AND NOT EXISTS (SELECT 1 FROM sections s WHERE s.id=tasks.section_id AND s.archived=1)")
     abstract suspend fun overdue(day: String): Int
     @Query("UPDATE tasks SET timezone=:zone, updated_at=:now WHERE is_completed=0 AND (due_date IS NULL OR due_time IS NULL) AND timezone!=:zone")

@@ -133,7 +133,8 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
-            if (!overflow && length >= 12000 && (notes || primary.uncertain || "پروژه" in primary.words) && NoteAudio.noisy(buffer,length)) {
+            val hasDestinationMarker = "پروژه" in primary.words || "بخش" in primary.words || "سکشن" in primary.words
+            if (!overflow && length >= 12000 && (notes || primary.uncertain || hasDestinationMarker) && NoteAudio.noisy(buffer,length)) {
                 // A different acoustic view, never an instruction or a generated sentence.
                 val filtered = NoteAudio.filter(buffer,length)
                 try {
@@ -151,7 +152,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                 } finally { filtered.fill(0) }
             }
             if (overflow || length < 3200 || primary.words.isEmpty() ||
-                (!primary.uncertain && !primary.confusableClock() && "پروژه" !in primary.words)) return primary
+                (!primary.uncertain && !primary.confusableClock() && !hasDestinationMarker)) return primary
             val other = (primary.alternatives + Recognizer(model,16000f).use { second ->
                 second.setMaxAlternatives(5)
                 if (notes) second.acceptWaveForm(ShortArray(3200),3200)
@@ -219,7 +220,9 @@ internal object SpeechReplay {
             if (words.size != parts.size || parts.size > 64) continue
             for (i in weak) {
                 if (i !in parts.indices || parts[i] == words[i]) continue
-                if (words.getOrNull(i-1) != parts.getOrNull(i-1) || words.getOrNull(i+1) != parts.getOrNull(i+1)) continue
+                val leftMatch = words.getOrNull(i-1)?.let(Persian::looseKey) == parts.getOrNull(i-1)?.let(Persian::looseKey)
+                val rightMatch = words.getOrNull(i+1)?.let(Persian::looseKey) == parts.getOrNull(i+1)?.let(Persian::looseKey)
+                if (!leftMatch || !rightMatch) continue
                 targeted += parts.toMutableList().also { it[i] = words[i] }.joinToString(" ")
             }
         }

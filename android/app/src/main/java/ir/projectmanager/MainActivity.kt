@@ -210,7 +210,8 @@ fun shortDate(day: LocalDate,today: LocalDate) = when (day) {
 
 @Composable
 fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRequest: Int = 0, consumed: () -> Unit) {
-    val database = androidx.compose.ui.platform.LocalContext.current.db()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val database = ctx.db()
     val sections by remember(dao) { dao.sections() }.collectAsState(emptyList())
     var sectionDraft by remember { mutableStateOf<Pair<Section,Boolean>?>(null) }
     var initial by rememberSaveable { mutableStateOf<String?>(null) }
@@ -240,6 +241,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     var prioritySort by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<Task?>(null) }
+    var trashItem by remember { mutableStateOf<Task?>(null) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf<Project?>(null) }
     var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val project = projects.find { it.id == selected }
@@ -327,6 +330,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
     val menuFocus = remember { FocusRequester() }
     val actions: @Composable () -> Unit = {
+            if (page == Page.TRASH && filtered.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Empty trash", "خالی کردن سطل"), color = colors.error) },onClick = { menu = false; confirmEmptyTrash = true })
             if (project != null && mySections.any { it.archived }) DropdownMenuItem(text = { Text(if (showArchive) tr("Hide archive", "مخفی کردن بایگانی") else tr("Archived sections", "سکشن‌های بایگانی")) },onClick = { showArchive = !showArchive; menu = false })
             DropdownMenuItem(modifier = if (inlineMenu) Modifier.focusRequester(menuFocus) else Modifier,text = { Text(if (showDone) tr("Hide completed", "پنهان کردن انجام‌شده‌ها") else tr("Show completed", "نمایش انجام‌شده‌ها")) },onClick = { showDone = !showDone; menu = false })
             DropdownMenuItem(text = { Text(if (prioritySort) tr("Sort by time", "مرتب‌سازی زمانی") else tr("Sort by priority", "مرتب‌سازی با اولویت")) },onClick = { prioritySort = !prioritySort; menu = false })
@@ -379,6 +383,9 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     }
                 }
                 if (page == Page.FUTURE) IconButton({ calendar = !calendar }) { Icon(if (calendar) Icons.Rounded.List else Icons.Rounded.CalendarMonth,tr("Toggle calendar view", "تغییر نمای تقویم")) }
+                if (page == Page.TRASH && filtered.isNotEmpty()) TextButton({ confirmEmptyTrash = true },Modifier.testTag("emptyTrash")) {
+                    Text(tr("Empty trash", "خالی کردن سطل"),color = colors.error)
+                }
                 if (page == Page.TODAY) IconButton({ alerts = true }) {
                     Icon(if (alarms.isEmpty() && noteAlarms.isEmpty()) Icons.Rounded.NotificationsNone else Icons.Rounded.NotificationsActive,tr("Reminders", "یادآورها"))
                 }
@@ -465,8 +472,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                                 }
                                 item { Header(heading, rows.size) }
                                 items(rows,key = { it.id }) { task ->
-                                    TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,page == Page.TRASH,{ if (page != Page.TRASH) draft = task },{
-                                        if (page == Page.TRASH) scope.launch { dao.trash(task.id,false) } else complete(task)
+                                    TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,page == Page.TRASH,{ if (page == Page.TRASH) trashItem = task else draft = task },{
+                                        if (page == Page.TRASH) scope.launch { dao.trash(task.id,false); ctx.refreshAlerts() } else complete(task)
                                     })
                                 }
                             }
@@ -530,6 +537,53 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                 }
             }
         }
+    }
+    if (confirmEmptyTrash) {
+        val trashedCount = filtered.size
+        AlertDialog(
+            onDismissRequest = { confirmEmptyTrash = false },
+            title = { Text(tr("Empty trash?", "خالی کردن سطل بازیابی؟")) },
+            text = { Text(tr("Permanently delete $trashedCount trashed task(s)? This cannot be undone.", "همهٔ $trashedCount کار داخل سطل بازیابی برای همیشه حذف شوند؟ این کار قابل بازگشت نیست.").faDigits()) },
+            confirmButton = {
+                TextButton({
+                    confirmEmptyTrash = false
+                    scope.launch {
+                        dao.emptyTrash()
+                        ctx.refreshAlerts()
+                        snack.currentSnackbarData?.dismiss()
+                        snack.showSnackbar(tr("Trash emptied", "سطل بازیابی خالی شد"),duration = SnackbarDuration.Short)
+                    }
+                },Modifier.testTag("confirmEmptyTrash")) { Text(tr("Delete permanently", "حذف دائمی"),color = colors.error) }
+            },
+            dismissButton = { TextButton({ confirmEmptyTrash = false }) { Text(tr("Cancel", "انصراف")) } }
+        )
+    }
+    trashItem?.let { item ->
+        AlertDialog(
+            onDismissRequest = { trashItem = null },
+            title = { Text(item.title,maxLines = 2,overflow = TextOverflow.Ellipsis) },
+            text = { Text(tr("Restore this task or delete it permanently?", "این کار بازیابی شود یا برای همیشه حذف شود؟")) },
+            confirmButton = {
+                TextButton({
+                    trashItem = null
+                    scope.launch {
+                        dao.deleteFromTrash(item.id)
+                        ctx.refreshAlerts()
+                        snack.currentSnackbarData?.dismiss()
+                        snack.showSnackbar(tr("Task deleted permanently", "کار برای همیشه حذف شد"),duration = SnackbarDuration.Short)
+                    }
+                },Modifier.testTag("deleteTrashItem")) { Text(tr("Delete permanently", "حذف دائمی"),color = colors.error) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({ trashItem = null }) { Text(tr("Cancel", "انصراف")) }
+                    TextButton({
+                        trashItem = null
+                        scope.launch { dao.trash(item.id,false); ctx.refreshAlerts() }
+                    }) { Text(tr("Restore", "بازیابی")) }
+                }
+            }
+        )
     }
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
     draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }

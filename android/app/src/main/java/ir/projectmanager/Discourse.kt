@@ -20,9 +20,10 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
     private val ending = Regex(" (?:رو هم)?(?:برام )?(?:ثبت کن|اضافه کن|توی لیست بذار)$")
     data class Route(val text: String,val project: String?,val section: String?,val pinned: Boolean,val warning: String,val proposed: String?,val explicit: Boolean)
 
-    private fun prefix(text: String, keys: Set<String>): String? {
+    private fun prefix(text: String, keys: Set<String>, loose: Boolean = false): String? {
         val words = text.split(' ').take(12)
-        return words.indices.reversed().map { words.take(it+1).joinToString(" ") }.firstOrNull { Persian.key(it) in keys }
+        return words.indices.reversed().map { words.take(it+1).joinToString(" ") }
+            .firstOrNull { (if (loose) Persian.looseKey(it) else Persian.key(it)) in keys }
     }
 
     private fun loosePrefix(text: String): String? {
@@ -125,7 +126,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
             } else {
                 val candidates = available.filter { owner == null || it.project_id == owner }
                 val name = prefix(rest,candidates.map { Persian.key(it.name) }.toSet())
-                val found = candidates.singleOrNull { name != null && Persian.key(it.name) == Persian.key(name) }
+                    ?: prefix(rest,candidates.map { Persian.looseKey(it.name) }.toSet(), loose = true)
+                val found = candidates.singleOrNull { name != null && (Persian.key(it.name) == Persian.key(name) || Persian.looseKey(it.name) == Persian.looseKey(name)) }
                 section = null
                 if (found == null || (locked && owner == null)) {
                     problem = "سکشن را انتخاب کنید"
@@ -159,8 +161,8 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                 "خرید " + clean.replace(Regex(" (?:رو |را |و )?${modals}بخرم$"), "")
             clean.matches(Regex("^(?!رو |را |تا )(.+?) (?:رو |را |و )?${modals}بفرستم$")) ->
                 "ارسال " + clean.replace(Regex(" (?:رو |را |و )?${modals}بفرستم$"), "")
-            else -> clean.replace(Regex("^(?!رو |را |تا )(.+?) (?:رو |را |و )?${modals}(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب|تهیه|ثبت|تنظیم|تمدید|ویرایش|اصلاح|تایید|چک|واریز|تحویل|دریافت|شروع|انجام) (?:کنم|کنیم|کن|بدم|بدهم|بدیم|بشه|شود|کنه)$"),"$2 $1")
+            else -> clean.replace(Regex("^(?!رو |را |تا )(.+?) (?:رو |را |و )?${modals}(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب|تهیه|ثبت|تنظیم|تمدید|ویرایش|اصلاح|تایید|تأیید|چک|واریز|تحویل|دریافت|شروع|ادامه|تغییر|چاپ|رزرو|لغو|امضا|به‌روزرسانی|بروزرسانی|آپدیت|انجام) (?:کنم|کنیم|کن|بدم|بدهم|بدیم|بشه|شود|کنه)$"),"$2 $1")
         }
-        return short.replace(Regex("^آماده "),"آماده‌سازی ").ifBlank { value }
+        return short.replace(Regex("^آماده "),"آماده‌سازی ").replace(Regex("^تایید "),"تأیید ").ifBlank { value }
     }
 }

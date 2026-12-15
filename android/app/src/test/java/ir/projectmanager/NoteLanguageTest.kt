@@ -58,4 +58,11 @@ class NoteLanguageTest {
         assertTrue(energy(out,1000..7000)<.7*energy(before,1000..7000))
         assertTrue(energy(out,9000..22000)>.7*energy(before,9000..22000))
     }
+    @Test fun richerPersianMorphologyAndContextualRepair() {
+        assertEquals("زمان‌بندی درست می‌شود، البته فردا بررسی می‌کنیم.",
+            dictation("زمان بندی درست می شود البته فردا بررسی می کنیم"))
+        val p = SpeechPhrase("با ارمان صحبت کردیم", listOf("با آرمان صحبت کردیم"), doubtful = setOf(1))
+        val earlier = "دیروز با آرمان صحبت داشتیم"
+        assertEquals("با آرمان صحبت کردیم.", SmartNote.draft(listOf(p), emptyMap(), earlier))
+    }
 }

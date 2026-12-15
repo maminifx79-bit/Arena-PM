@@ -46,7 +46,7 @@ object QuickParser {
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
-    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:هفته )?(?:[آا]ینده|بعد(?:ی)?))?|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
     internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
@@ -121,7 +121,7 @@ object QuickParser {
     private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|ببرم|ببریم|بیارم|بیاریم|بنویسم|بنویسیم|بنویس|دارم|داریم|داره|ببینم|ببینیم|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بذار|بگذارم|بذارم|بپردازم|بپردازیم|بپرسم|بگم|بگویم|بکشم|ببندم|بدمش|بگیرمش|بفرستمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val destHeader = Regex("^(?:(?:برای|واسه|توی|تو|در|داخل|بدون) )?(?:پروژه |سکشن |section |#|/)")
-    private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|کار|تسک)(?: |$)")
+    private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|تمدید|تایید|تأیید|تحویل|واریز|دریافت|چاپ|امضا|آپدیت|به‌روزرسانی|رزرو|لغو|کار|تسک)(?: |$)")
     private val commToken = Regex("\uE000[0-9]+\uE001")
     private val onlyJoins = Regex("(?:و )*+و")
     private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|بعد از آن|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!هفته )(?<!سال )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد(?! از ))(?!\\S))\\s*")
@@ -320,7 +320,10 @@ object QuickParser {
             if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")
             val timers = countdown.findAll(text).take(2).toList()
             val timer = timers.firstOrNull()
-            if (timer != null) text = text.replaceRange(timer.range," ")
+            if (timer != null) {
+                val head = text.substring(0, timer.range.first).replace(Regex("(?<!\\S)تا\\s+$"), " ")
+                text = head + " " + text.substring(timer.range.last + 1)
+            }
             val dated = extractDate(text,today)
             val scope = Triple(owner,route.proposed,route.section)
             val followUp = seriesOwner == scope && SpokenClock.startsAction(text)
@@ -366,7 +369,10 @@ object QuickParser {
                     if (day == null) warnings += "تاریخ را بررسی کنید"
                 }
                 at = runCatching { LocalTime.of(h,minute) }.getOrNull()
-                if (at != null) text = text.replaceRange(match.range," ") else {
+                if (at != null) {
+                    val head = text.substring(0, match.range.first).replace(Regex("(?<!\\S)تا\\s+$"), " ")
+                    text = head + " " + text.substring(match.range.last + 1)
+                } else {
                     ambiguous = null
                     warnings += "ساعت را بررسی کنید"
                 }
@@ -403,6 +409,8 @@ object QuickParser {
             val checkDate = dated != null && day == null
             var defaulted = false
             var conflict = false
+            var bands = emptyList<String>()
+            val explicitLead = leads.isNotEmpty()
             if (schedulePrefs != null && !checkDate && !checkTimer && !malformed && (match == null || at != null)) {
                 val current = now ?: LocalTime.MIDNIGHT
                 if (at == null) {
@@ -410,11 +418,11 @@ object QuickParser {
                         text.substring(0,m.range.first).trimEnd().substringAfterLast(' ') != "از" &&
                             !text.substring(m.range.last+1).trimStart().startsWith("تا ")
                     }.toList()
-                    val bands = periods.map { DayParts.key(it.value) } + if (dated?.tonight == true) listOf("night") else emptyList()
+                    bands = periods.map { DayParts.key(it.value) } + if (dated?.tonight == true) listOf("night") else emptyList()
                     conflict = bands.distinct().size > 1
                     if (conflict) warnings += "ساعت را بررسی کنید"
                     val key = bands.firstOrNull() ?: "default"
-                    if (!conflict && (bands.isNotEmpty() || leads.isNotEmpty() || schedulePrefs["undated"] != "off" || day != null)) {
+                    if (!conflict && (bands.isNotEmpty() || explicitLead || schedulePrefs["undated"] == "on" || dated != null)) {
                         val preferred = DayParts.clock(schedulePrefs,key)
                         day = day ?: today
                         if (day == today && dated == null && bands.isNotEmpty() && preferred <= current && SolarDate.supports(today.plusDays(1))) day = today.plusDays(1)
@@ -425,7 +433,7 @@ object QuickParser {
                 } else if (dated == null && timer == null && day == today && ambiguous == null && at <= current && SolarDate.supports(today.plusDays(1))) {
                     day = today.plusDays(1)
                 }
-                if (at != null && day != null) {
+                if (at != null && day != null && (!defaulted || bands.isNotEmpty() || explicitLead)) {
                     val offsets = DayParts.offsets(schedulePrefs,leads)
                     leads.clear(); leads.addAll(offsets)
                 }

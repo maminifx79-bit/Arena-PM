@@ -28,9 +28,9 @@ internal class SpeechDictionary(source: String) {
 /** An acoustic alternative may fix a destination only if everything outside
  * that explicit name is identical. Never guess between two known projects. */
 internal object SpeechContext {
-    private val project = Regex("(?:^| )پروژه(?: ی)? ")
+    private val project = Regex("(?:^| )(?:(?:برای|توی|تو|در) )?(?:پروژه(?: ی)?|بخش|سکشن) ")
     fun choose(primary: String, alternatives: List<String>, names: Set<String>): String {
-        if (names.isEmpty() || alternatives.isEmpty() || "پروژه" !in primary) return primary
+        if (names.isEmpty() || alternatives.isEmpty()) return primary
         val text = Persian.normalize(primary)
         val where = project.findAll(text).take(2).toList().singleOrNull() ?: return primary
         val before = text.take(where.range.last+1)

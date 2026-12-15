@@ -540,13 +540,13 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
     var labels by remember { mutableStateOf(row.tags.joinToString(tr(", ", "، "))) }
     var date by remember { mutableStateOf(row.date?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
     var hour by remember { mutableStateOf(row.time?.toString()?.faDigits().orEmpty()) }
+    val initialHour = remember { hour }
     var reminderChosen by remember { mutableStateOf(false) }
     val day = SolarDate.parse(date)
-    LaunchedEffect(day) {
-        if (day != null && hour.isBlank()) hour = DayParts.fallback(day,today,LocalTime.now(zone),DayParts.clock(prefs,"default")).toString().faDigits()
-    }
     LaunchedEffect(hour) {
-        if (hour.isNotBlank() && row.reminder == null && !reminderChosen) {
+        if (hour.isBlank()) {
+            row = row.copy(reminder = null,extraReminders = emptyList())
+        } else if (hour != initialHour && row.reminder == null && !reminderChosen) {
             val defaults = DayParts.offsets(prefs,emptyList())
             row = row.copy(reminder = defaults.firstOrNull(),extraReminders = defaults.drop(1))
         }
