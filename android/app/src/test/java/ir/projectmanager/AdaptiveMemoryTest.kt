@@ -38,9 +38,9 @@ class AdaptiveMemoryTest {
         val adaptiveKeywords = AdaptiveMemory.projectKeywords(prefs, projects.map { it.id }.toSet())
         val vocab = ProjectVocabulary.build(projects, emptyList(), emptyList(), adaptiveKeywords = adaptiveKeywords)
         val parsed = QuickParser.parse(
-            text = "فردا تمدید هاست فروشگاه",
+            input = "فردا تمدید هاست فروشگاه",
             today = LocalDate.of(2026, 12, 13),
-            vocabulary = vocab,
+            projects = vocab,
             currentProject = null,
             defaultDay = null,
             sections = emptyList(),
