@@ -254,7 +254,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     LaunchedEffect(menuRequest) {
         if (menuRequest != handledMenu) {
             handledMenu = menuRequest
-            if (!alerts && capture == null && !settings && draft == null && projectDraft == null &&
+            if (!alerts && capture == null && !settings && !onlineSetup && draft == null && projectDraft == null &&
                 sectionDraft == null && page != Page.NOTES) {
                 if (browse) settings = true else menu = !menu
             }
@@ -292,7 +292,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
     val onlineEnabled = prefs["online.assist"] == "true"
-    val onlineConfigured = remember(vaultVersion, onlineEnabled) { CloudVault.isConfigured(ctx) }
+    var onlineConfigured by remember { mutableStateOf(false) }
+    LaunchedEffect(vaultVersion, onlineEnabled) {
+        onlineConfigured = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CloudVault.isConfigured(ctx)
+        }
+    }
     fun toggleOnline() {
         if (onlineEnabled && onlineConfigured) {
             scope.launch { dao.storeSettings(listOf(Setting("online.assist", "false"))) }
@@ -351,7 +356,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
             DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
-    if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
+    if (capture == null && !onlineSetup) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
         Column {
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
@@ -535,7 +540,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     }
     if (guide) SpeechGuidePanel { guide = false }
     if (settings) SettingsPanel(dao,prefs) { settings = false; vaultVersion++ }
-    if (onlineSetup) OnlineSetupDialog(dao,onlineEnabled && onlineConfigured,{ onlineSetup = false }) { onlineSetup = false; vaultVersion++ }
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
@@ -559,6 +563,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }
+    if (onlineSetup) OnlineSetupDialog(dao,onlineEnabled && onlineConfigured,{ onlineSetup = false }) { onlineSetup = false; vaultVersion++ }
     if (confirmEmptyTrash) {
         val trashedCount = filtered.size
         AlertDialog(

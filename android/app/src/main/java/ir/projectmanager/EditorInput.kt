@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -28,7 +27,6 @@ internal fun EditorInput(
     readOnly: Boolean = false, limit: Int = Int.MAX_VALUE, onePhrase: Boolean = false,
     onOverflow: () -> Unit = {}, textStyle: TextStyle, cursorBrush: SolidColor,
     interactions: MutableInteractionSource? = null,
-    outputTransformation: OutputTransformation? = null,
     decorationBox: @Composable (@Composable () -> Unit) -> Unit
 ) {
     val state = remember { TextFieldState(value) }
@@ -52,7 +50,6 @@ internal fun EditorInput(
         if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
     }
     BasicTextField(state, modifier, readOnly = readOnly, inputTransformation = transform,
-        outputTransformation = outputTransformation,
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines,maxLines),
         interactionSource = interactions, textStyle = textStyle, cursorBrush = cursorBrush,
         decorator = { inner -> decorationBox(inner) })
@@ -67,7 +64,6 @@ internal fun EditorOutline(
     label: (@Composable () -> Unit)? = null, placeholder: (@Composable () -> Unit)? = null,
     supportingText: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null,
-    outputTransformation: OutputTransformation? = null,
     shape: Shape = OutlinedTextFieldDefaults.shape
 ) {
     val interactions = remember { MutableInteractionSource() }
@@ -76,8 +72,7 @@ internal fun EditorOutline(
         .defaultMinSize(minWidth = OutlinedTextFieldDefaults.MinWidth,minHeight = OutlinedTextFieldDefaults.MinHeight),
         singleLine,minLines,maxLines,limit = limit,onePhrase = onePhrase,
         textStyle = LocalTextStyle.current.copy(color = colors.onSurface),
-        cursorBrush = SolidColor(if (isError) colors.error else colors.primary), interactions = interactions,
-        outputTransformation = outputTransformation) { inner ->
+        cursorBrush = SolidColor(if (isError) colors.error else colors.primary), interactions = interactions) { inner ->
         OutlinedTextFieldDefaults.DecorationBox(value,inner,true,singleLine,VisualTransformation.None,interactions,
             isError = isError,label = label,supportingText = supportingText,placeholder = placeholder,leadingIcon = leadingIcon,trailingIcon = trailingIcon,
             container = { OutlinedTextFieldDefaults.Container(true,isError,interactions,shape = shape) })

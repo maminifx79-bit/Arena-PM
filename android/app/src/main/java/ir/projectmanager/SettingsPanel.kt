@@ -36,7 +36,12 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var onlineAssist by remember(prefs["online.assist"]) { mutableStateOf(prefs["online.assist"] == "true") }
     var onlineSetup by remember { mutableStateOf(false) }
     var vaultVersion by remember { mutableIntStateOf(0) }
-    val onlineConfigured = remember(vaultVersion, onlineAssist) { CloudVault.isConfigured(ctx) }
+    var onlineConfigured by remember { mutableStateOf(false) }
+    LaunchedEffect(vaultVersion, onlineAssist) {
+        onlineConfigured = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CloudVault.isConfigured(ctx)
+        }
+    }
     var glossary by remember { mutableStateOf(prefs["speech.dictionary"].orEmpty()) }
     val validGlossary = remember(glossary) { SpeechDictionary(glossary).valid }
     var compact by remember { mutableStateOf(prefs["compact"] != "false") }
@@ -45,7 +50,11 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+        if (onlineSetup) OnlineSetupDialog(dao, onlineAssist && onlineConfigured, { onlineSetup = false }) { enabled ->
+            onlineSetup = false
+            vaultVersion++
+            onlineAssist = enabled
+        } else Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Settings", "تنظیمات"),Modifier.weight(1f),style = MaterialTheme.typography.titleLarge)
@@ -138,10 +147,5 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
         if (guide) SpeechGuidePanel { guide = false }
         if (about) AboutPanel { about = false }
         if (backup) BackupPanel { backup = false }
-        if (onlineSetup) OnlineSetupDialog(dao, onlineAssist && onlineConfigured, { onlineSetup = false }) { enabled ->
-            onlineSetup = false
-            vaultVersion++
-            onlineAssist = enabled
-        }
     }
 }
