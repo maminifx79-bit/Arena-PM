@@ -15,7 +15,7 @@ class TrashAndUntimedUiTest {
 
     @Test fun manualEmptyTrashDeletesAllTrashedTasksPermanently() {
         val dao = rule.activity.store.records()
-        val trashed = Task(title = "کار آزمایشی سطل")
+        val trashed = Task(title = "کار آزمایشی سطل", due_date = "1999-01-01")
         runBlocking {
             dao.save(trashed, emptyList(), emptyList(), emptyList())
             dao.trash(trashed.id, true)
