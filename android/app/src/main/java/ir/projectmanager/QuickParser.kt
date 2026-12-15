@@ -188,7 +188,8 @@ object QuickParser {
         val joined = mutableListOf<String>()
         for ((i,part) in parts.withIndex()) {
             val previous = joined.lastOrNull()
-            val prevNoVerb = previous != null && !verb.containsMatchIn(previous)
+            val prevAction = previous?.replace(commToken, "")?.trim().orEmpty()
+            val prevNoVerb = previous != null && !verb.containsMatchIn(prevAction)
             val hoistDest = prevNoVerb && !destHeader.containsMatchIn(previous!!) &&
                 !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
