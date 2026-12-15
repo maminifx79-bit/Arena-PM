@@ -525,7 +525,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }
     if (guide) SpeechGuidePanel { guide = false }
-    if (settings) SettingsPanel(dao,prefs) { settings = false; vaultVersion++ }
+    if (settings) SettingsPanel(dao,prefs) { settings = false }
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,

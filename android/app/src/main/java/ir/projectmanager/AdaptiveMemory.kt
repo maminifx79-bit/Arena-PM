@@ -56,9 +56,20 @@ object AdaptiveMemory {
         return out
     }
 
+    internal fun cleanText(input: String): String =
+        input.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+
+    internal fun similarity(a: String, b: String): Double {
+        val ak = Persian.key(a)
+        val bk = Persian.key(b)
+        if (ak.isEmpty() && bk.isEmpty()) return 1.0
+        val maxLen = maxOf(ak.length, bk.length, 1)
+        return 1.0 - editDistance(ak, bk).toDouble() / maxLen.toDouble()
+    }
+
     fun learnPair(existingRaw: String?, heard: String, intended: String): String {
-        val h = Persian.clean(heard)
-        val i = Persian.clean(intended)
+        val h = cleanText(heard)
+        val i = cleanText(intended)
         if (h.length < 2 || i.length < 2) return existingRaw.orEmpty()
         if (Persian.key(h) == Persian.key(i) && h == i) return existingRaw.orEmpty()
         if (h.any(Char::isDigit) || i.any(Char::isDigit)) return existingRaw.orEmpty()
@@ -129,13 +140,13 @@ object AdaptiveMemory {
         if (lk in stopWords || rk in stopWords) return false
         // Accept close phonetic/orthographic matches (e.g. ASR substitutions or ZWNJ/spacing fixes)
         if (lk == rk) return true
-        val sim = NoteAudio.similar(left, right)
+        val sim = similarity(left, right)
         val dist = editDistance(lk, rk)
         return sim >= 0.45 || dist <= 2
     }
 
     private fun tokens(raw: String): List<String> =
-        Persian.clean(raw)
+        cleanText(raw)
             .replace(Regex("[،,.؟?!؛:«»()\\[\\]]"), " ")
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }

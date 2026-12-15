@@ -424,7 +424,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
             val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
             val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val sim = NoteAudio.similar(base, bestCloud)
+            val sim = AdaptiveMemory.similarity(base, bestCloud)
             val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
             val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
             if (sim >= 0.45 || cloudKnownHits > baseKnownHits) {
@@ -454,7 +454,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     continue
                 }
                 if (curKey in knownTerms) continue
-                if (NoteAudio.similar(cur, cand) >= 0.45) {
+                if (AdaptiveMemory.similarity(cur, cand) >= 0.45) {
                     val sCur = queryTermScore(cur)
                     val sCand = queryTermScore(cand)
                     queriesLeft--
