@@ -179,7 +179,17 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
              dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
                  val names = remember(projects,aliases) {
-                     (projects.map { it.name } + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
+                     val base = projects.flatMap { p ->
+                         val trimmed = p.name.trim()
+                         val stripped = when {
+                             trimmed.startsWith("پروژهٔ ") -> trimmed.removePrefix("پروژهٔ ").trim()
+                             trimmed.startsWith("پروژه‌ی ") -> trimmed.removePrefix("پروژه‌ی ").trim()
+                             trimmed.startsWith("پروژه ") -> trimmed.removePrefix("پروژه ").trim()
+                             else -> ""
+                         }
+                         listOf(p.name, stripped).filter { it.isNotBlank() }
+                     }
+                     (base + aliases.filter { it.kind == "alias" }.map { it.alias }).map(Persian::key).toSet()
                  }
                  rememberDictation(continuous,dictionary=prefs["speech.dictionary"].orEmpty(),enhanced=prefs["speech.enhanced"] == "true",projectKeys=names,onWords=receive)
              }, saved: (Receipt) -> Unit) {
