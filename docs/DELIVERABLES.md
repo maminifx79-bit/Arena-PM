@@ -20,6 +20,7 @@
 - `.github/workflows/preview.yml`
 - `.github/workflows/publish-preview.yml`
 - `.github/workflows/publish-preview10.yml`
+- `.github/workflows/publish-preview11.yml`
 - `.github/workflows/publish-preview9.yml`
 - `.github/workflows/recheck3.yml`
 - `.github/workflows/recheck6.yml`
@@ -218,6 +219,7 @@
 - `docs/OFFLINE.md`
 - `docs/PRD.md`
 - `docs/PREVIEW_10.md`
+- `docs/PREVIEW_11.md`
 - `docs/PREVIEW_2.md`
 - `docs/PREVIEW_2_AUDIT.md`
 - `docs/PREVIEW_3.md`
