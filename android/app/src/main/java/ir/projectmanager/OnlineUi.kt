@@ -1,25 +1,25 @@
 package ir.projectmanager
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,11 +46,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 @Composable
@@ -75,9 +77,9 @@ fun OnlineSwitchPill(
         ),
     ) {
         Row(
-            Modifier.padding(start = 7.dp, end = 2.dp, top = 1.dp, bottom = 1.dp).height(26.dp),
+            Modifier.padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp).height(24.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
                 if (active) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
@@ -93,11 +95,28 @@ fun OnlineSwitchPill(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            Switch(
-                checked = active,
-                onCheckedChange = null,
-                modifier = Modifier.scale(0.58f).width(34.dp).height(20.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(14.dp)
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(999.dp),
+                    )
+                    .padding(2.dp),
+                contentAlignment = if (active) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(
+                            if (active) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.surface,
+                            CircleShape,
+                        )
+                )
+            }
             if (configured) {
                 IconButton(
                     onClick = onConfigure,

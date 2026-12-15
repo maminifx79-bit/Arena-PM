@@ -292,7 +292,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme
     val onlineEnabled = prefs["online.assist"] == "true"
-    val onlineConfigured = remember(vaultVersion, onlineEnabled, settings) { CloudVault.isConfigured(ctx) }
+    val onlineConfigured = remember(vaultVersion, onlineEnabled) { CloudVault.isConfigured(ctx) }
     fun toggleOnline() {
         if (onlineEnabled && onlineConfigured) {
             scope.launch { dao.storeSettings(listOf(Setting("online.assist", "false"))) }
