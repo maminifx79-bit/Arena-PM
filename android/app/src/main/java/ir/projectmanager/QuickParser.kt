@@ -121,7 +121,8 @@ object QuickParser {
     private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|ببرم|ببریم|بیارم|بیاریم|بنویسم|بنویسیم|بنویس|دارم|داریم|داره|ببینم|ببینیم|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بذار|بگذارم|بذارم|بپردازم|بپردازیم|بپرسم|بگم|بگویم|بکشم|ببندم|بدمش|بگیرمش|بفرستمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val destHeader = Regex("^(?:(?:برای|واسه|توی|تو|در|داخل|بدون) )?(?:پروژه |سکشن |section |#|/)")
-    private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|کار|تسک)(?: |$)")
+    private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|کار|تسک)(?: |$)")
+    private val commToken = Regex("\uE000[0-9]+\uE001")
     private val onlyJoins = Regex("(?:و )*+و")
     private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|بعد از آن|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!هفته )(?<!سال )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد(?! از ))(?!\\S))\\s*")
 
@@ -161,7 +162,8 @@ object QuickParser {
                 val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
                     schedule(tail) || tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری")
                 val hasNominalTask = current.isNotBlank() && standaloneNominal.containsMatchIn(current)
-                val predicateTail = verb.containsMatchIn(tail) && tail.split(' ').size <= 4 && !standaloneNominal.containsMatchIn(tail)
+                val tailAction = tail.replace(commToken, "").trim()
+                val predicateTail = verb.containsMatchIn(tailAction) && tailAction.split(' ').size <= 4 && !standaloneNominal.containsMatchIn(tailAction)
                 val shouldSplit = current.isNotBlank() && !metadata && (
                     endsAction ||
                     destHeader.containsMatchIn(tail) ||
@@ -175,7 +177,7 @@ object QuickParser {
                 // the new clause can determine the suffix of the combined text.
                 if (current.isNotEmpty()) current.append(" و ")
                 current.append(tail)
-                endsAction = verb.containsMatchIn(tail)
+                endsAction = verb.containsMatchIn(tailAction)
             }
             if (parts.isNotEmpty() && (offset.matches(current) || remind.matches(current) || priorityTerms.values.any { it.matches(current) })) {
                 parts[parts.lastIndex] += " $current"

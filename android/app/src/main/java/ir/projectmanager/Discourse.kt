@@ -155,11 +155,11 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
         val short = when {
             clean.matches(Regex("با .+ تماس (بگیرم|بگیر|بگیریم)")) -> "تماس با " + clean.removePrefix("با ").substringBeforeLast(" تماس ")
             clean.matches(Regex("به .+ زنگ (بزنم|بزن)")) -> "تماس با " + clean.removePrefix("به ").substringBeforeLast(" زنگ ")
-            clean.matches(Regex("^(.+?) (?:رو |را )?${modals}بخرم$")) ->
-                "خرید " + clean.replace(Regex(" (?:رو |را )?${modals}بخرم$"), "")
-            clean.matches(Regex("^(.+?) (?:رو |را )?${modals}بفرستم$")) ->
-                "ارسال " + clean.replace(Regex(" (?:رو |را )?${modals}بفرستم$"), "")
-            else -> clean.replace(Regex("^(.+?) (?:رو |را )?${modals}(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب|تهیه|ثبت|تنظیم|تمدید|ویرایش|اصلاح|تایید|چک|واریز|تحویل|دریافت|شروع|انجام) (?:کنم|کنیم|کن|بدم|بدهم|بدیم|بشه|شود|کنه)$"),"$2 $1")
+            clean.matches(Regex("^(.+?) (?:رو |را |و )?${modals}بخرم$")) ->
+                "خرید " + clean.replace(Regex(" (?:رو |را |و )?${modals}بخرم$"), "")
+            clean.matches(Regex("^(.+?) (?:رو |را |و )?${modals}بفرستم$")) ->
+                "ارسال " + clean.replace(Regex(" (?:رو |را |و )?${modals}بفرستم$"), "")
+            else -> clean.replace(Regex("^(.+?) (?:رو |را |و )?${modals}(بررسی|پیگیری|پرداخت|آماده|ارسال|تکمیل|طراحی|هماهنگ|مرتب|تهیه|ثبت|تنظیم|تمدید|ویرایش|اصلاح|تایید|چک|واریز|تحویل|دریافت|شروع|انجام) (?:کنم|کنیم|کن|بدم|بدهم|بدیم|بشه|شود|کنه)$"),"$2 $1")
         }
         return short.replace(Regex("^آماده "),"آماده‌سازی ").ifBlank { value }
     }
