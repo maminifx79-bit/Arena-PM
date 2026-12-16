@@ -1,4 +1,4 @@
-name: Project Manager Preview 15 · Online+ cloud speech + stronger offline NLU
+name: Project Manager Preview 16 · Continuous note mic & smarter Persian speech/NLU
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
