@@ -879,7 +879,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     val changeSummary = buildList {
                         command.newTitle?.let { add(tr("Title: «$it»", "عنوان: «$it»")) }
                         if (command.clearDescription) add(tr("Clear note", "حذف توضیحات"))
-                        else command.appendDescription?.let { add(tr("+Note: «${it.take(30)}»", "+توضیح: «${it.take(30)}»")) }
+                        else if (command.appendDescription != null) add(tr("+Note: «${command.appendDescription.take(30)}»", "+توضیح: «${command.appendDescription.take(30)}»"))
                         else command.newDescription?.let { add(tr("Note: «${it.take(30)}»", "توضیح: «${it.take(30)}»")) }
                         destProjName?.let { add(tr("Project: $it", "پروژه: $it")) }
                         if (command.clearSection) add(tr("Clear section", "بدون بخش"))
@@ -895,7 +895,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         if (command.clearRepeat) add(tr("Clear repeat", "حذف تکرار"))
                         else command.newRepeat?.let { add(Recurrence.describe(it)) }
                         if (command.clearReminders) add(tr("Clear reminders", "حذف یادآور"))
-                        else command.snoozeMinutes?.let { add(tr("Snooze $it min", "تعویق $it دقیقه").faDigits()) }
+                        else if (command.snoozeMinutes != null) add(tr("Snooze ${command.snoozeMinutes} min", "تعویق ${command.snoozeMinutes} دقیقه").faDigits())
                         else command.setReminders?.let { add(tr("Set reminder", "تنظیم یادآور")) }
                         if (command.clearTags) add(tr("Clear tags", "حذف برچسب‌ها"))
                         if (command.addTags.isNotEmpty()) add("+${command.addTags.joinToString(" ") { "@$it" }}")

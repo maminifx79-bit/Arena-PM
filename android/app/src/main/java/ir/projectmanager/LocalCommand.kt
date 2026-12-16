@@ -163,11 +163,14 @@ internal data class LocalCommand(
         return rankProjects(needle, pool, aliases)
     }
 
-    fun matchesSections(sections: List<Section>, projects: List<Project>): List<Section> {
+    fun matchesSections(sections: List<Section>, projects: List<Project>, aliases: List<Alias> = emptyList()): List<Section> {
         if (!isSectionCommand || intent == "create_section") return emptyList()
         val needle = (targetSectionName ?: target).trim()
         if (needle.isBlank()) return emptyList()
         val activeProjectIds = projects.filter { it.deleted_at == null && !it.is_archived }.map { it.id }.toSet()
+        val effectiveProjectId = sectionProjectId ?: sectionProjectName?.let { pName ->
+            rankProjects(pName, projects.filter { it.deleted_at == null && !it.is_archived }, aliases).firstOrNull()?.id
+        }
         val pool = sections.filter { s ->
             s.project_id in activeProjectIds &&
                 when (intent) {
@@ -175,7 +178,7 @@ internal data class LocalCommand(
                     "unarchive_section" -> s.archived
                     else -> true
                 } &&
-                (sectionProjectId == null || s.project_id == sectionProjectId)
+                (effectiveProjectId == null || s.project_id == effectiveProjectId)
         }
         val key = Persian.key(needle)
         val loose = Persian.looseKey(needle)

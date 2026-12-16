@@ -438,7 +438,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         )
         val cleaned = SpeechText.cleanForNote(resolved).ifBlank { resolved }
         val prefsWithAdaptive = req.prefs.toMutableMap().apply {
-            if (adaptiveWords.isNotBlank() && isNullOrEmpty("adaptive.words")) put("adaptive.words", adaptiveWords)
+            if (adaptiveWords.isNotBlank() && get("adaptive.words").isNullOrEmpty()) put("adaptive.words", adaptiveWords)
         }
         val analysis = NoteIntelligence.analyze(
             rawBody = cleaned,
