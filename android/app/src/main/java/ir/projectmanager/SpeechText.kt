@@ -8,7 +8,7 @@ object SpeechText {
     private val correction = Regex("(?<!\\p{L})$date[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=$date(?!\\p{L}))")
     // Consume whole repeated words without one backtracking frame per copy.
     // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
-    private val repeat = Regex("(?<!\\p{L})([\\p{L}‌]{2,30})(?:[،, ]+\\1(?!\\p{L}))++")
+    private val repeat = Regex("(?<![\\p{L}‌])([\\p{L}‌]{2,30})(?:[،, ]+\\1(?![\\p{L}‌]))++")
     private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
     fun clean(raw: String, task: Boolean): String {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
