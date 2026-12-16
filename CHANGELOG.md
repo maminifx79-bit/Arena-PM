@@ -1,5 +1,11 @@
 # تغییرات
 
+## [1.0.0-preview.16] — ۲۰۲۶-۱۲-۱۶
+
+- رفع کامل قطع‌ووصل میکروفون در حالت یادداشت و افتادن کلمات: نگهداشتن میکروفون پیوستهٔ `AudioRecord` + مدل فارسی در یادداشت (`Dictation`، `OfflineSpeech`)، نجات عبارت‌های میانی (`lastPartial`) در `OnlineMicSession`، و رفع ایمنی هم‌زمانی در `NoteEditor`.
+- رفع بازنویسی و ازدست‌رفتن خط‌های جدید در `OnlineClient.resolveAlternatives` (تحلیل خط‌به‌خط، جلوگیری از جایگزینی متن بلند با یک عبارت کوتاه آنلاین و حفظ نشانه‌گذاری انتهای واژه در اصلاح `opensearch`).
+- رفع حذف واژه‌های کوتاه فارسی در `SpeechText` (`repeat` با مرز `ZWNJ` و محافظت واژه‌های مستقل)، پشتیبانی عبارت‌های زمانی بیشتر در `QuickParser`/`Dates`/`LocalCommand`، و درج نام واقعی پروژه و سکشن در خروجی `CSV` (`Backup.csv`).
+
 ## [1.0.0-preview.15] — ۲۰۲۶-۱۲-۱۶
 
 - رفع مشکل دیده‌نشدن سرویس گفتار آنلاین اندروید (`RecognitionService` در `AndroidManifest`) و افزودن `OnlineMicSession` در `OnlineSpeechBridge` و `Dictation` برای استفادهٔ مستقیم از گفتار آنلاین فارسی (API 28–36) با بازگشت خودکار به مدل آفلاین Vosk و نمایش شفاف موتور فعال در `QuickAdd` و `NoteSpace`.
