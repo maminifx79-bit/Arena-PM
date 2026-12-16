@@ -1,5 +1,11 @@
 # تغییرات
 
+## [1.0.0-preview.17] — ۲۰۲۶-۱۲-۱۶
+
+- پوشش کامل فرمان‌های صوتی و متنی برای کارها و پروژه‌ها (`LocalCommand`، `VoiceContract`، `HybridMerger`، `OnlineClient`، `QuickAdd`، `Records`): ویرایش ترکیبی کار موجود (`update_task`)، کپی کار (`copy_task`)، باز کردن مجدد کار تکمیل‌شده (`reopen_task`)، مدیریت پروژه‌ها (`rename_project`، `archive_project`، `unarchive_project`، `delete_project` همراه با گزینهٔ حفظ کارها در ورودی) و تطبیق تقریبی نام‌ها.
+- گفتار بی‌عجله و حفظ یکپارچگی کار در مکث‌ها (`Dictation` تا ۳ دقیقه با پنجرهٔ سکوت بلندتر، `OnlineSpeechBridge`، `SpeechText.stitched`، `QuickParser` و `Communication`) بدون شکستن کار هنگام مکث روی نام پروژه، موضوع تماس یا موعد انتهایی، به‌همراه ایزوله‌سازی `VoiceWaveform` و `CaptureTitle` روی `Canvas` در `QuickAdd`.
+- افزودن حافظهٔ خودآموز عبارتی (`AdaptiveMemory.KEY_PATTERNS`) در `Dictation` و `SettingsPanel`، به‌روزرسانی راهنمای گفتار (`SpeechGuide`) و افزودن آزمون‌های `LocalCommandTest` و `CommandTest`.
+
 ## [1.0.0-preview.16] — ۲۰۲۶-۱۲-۱۶
 
 - رفع کامل قطع‌ووصل میکروفون در حالت یادداشت و افتادن کلمات: نگهداشتن میکروفون پیوستهٔ `AudioRecord` + مدل فارسی در یادداشت (`Dictation`، `OfflineSpeech`)، نجات عبارت‌های میانی (`lastPartial`) در `OnlineMicSession`، و رفع ایمنی هم‌زمانی در `NoteEditor`.
