@@ -129,7 +129,10 @@ object SpeechText {
                 val isMetaOrExt = metadataContinuation.containsMatchIn(start) ||
                     continuation.containsMatchIn(start) ||
                     isPredicateTail(start)
-                val join = inside[offset] || !separate.containsMatchIn(start) && (
+                val isProjectContinuation = isHeaderOnly(start, names, looseNames) &&
+                    start.split(' ', limit = 2).firstOrNull() in setOf("برای", "واسه", "توی", "تو", "در", "داخل") &&
+                    (i + 1 >= normalized.size || metadataContinuation.containsMatchIn(normalized[i + 1]) || normalized[i + 1].startsWith("و "))
+                val join = inside[offset] || isProjectContinuation || !separate.containsMatchIn(start) && (
                     isMetaOrExt ||
                     isHeaderOnly(end, names, looseNames) ||
                     dangling.containsMatchIn(end) ||
