@@ -412,6 +412,6 @@ class QuickParserTest {
             "هر سال بیمه رو تمدید کنم",
             today, emptyList(), voice = true, schedulePrefs = prefs
         ).single()
-        assertEquals("FREQ=YEARLY;X-CAL=SOLAR", yearlyPlain.repeat)
+        assertEquals("FREQ=YEARLY", yearlyPlain.repeat)
     }
 }
