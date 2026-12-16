@@ -387,8 +387,23 @@ internal data class LocalCommand(
         }
 
         fun parse(input: String, today: LocalDate, prefs: Map<String, String> = emptyMap()): LocalCommand? {
+            val zwnjText = input.replace('ي', 'ی').replace('ك', 'ک').replace(Regex("[ \\t]+"), " ").trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ")
             val text = Persian.normalize(input).trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ")
             // Reported questions/imperatives belong to the call, not to the task database.
+            val speechCheckNeeded = !text.startsWith("کار ") && !text.startsWith("تسک ") && !text.startsWith("پروژه ") &&
+                !text.startsWith("اسم پروژه ") && !text.startsWith("نام پروژه ") && !text.startsWith("یه پروژه ") && !text.startsWith("یک پروژه ")
+            if (speechCheckNeeded && Communication.isContact(input)) {
+                val speech = Communication(input)
+                speech.protect(input)
+                if (speech.hasContent) return null
+            }
+
+            // Project lifecycle commands first so "پروژه مالی رو حذف کن" is never swallowed by delete_task
+            parseProjectCommand(zwnjText)?.let { return it }
+
+            // Compound multi-attribute task commands before single-clause regexes (which use greedy .+?)
+            parseCompoundEdit(zwnjText, today, prefs)?.let { return it }
+
             val delete = deletion.matchEntire(text)
             val priorityEdit = importance.matchEntire(text)
             if (delete != null || priorityEdit != null ||
@@ -415,14 +430,8 @@ internal data class LocalCommand(
                 if (target.isNotBlank()) return LocalCommand("reopen_task", target)
             }
 
-            // Project lifecycle commands
-            parseProjectCommand(text)?.let { return it }
-
-            // Compound multi-attribute task command
-            parseCompoundEdit(text, today, prefs)?.let { return it }
-
             // Copy / duplicate task
-            copyTask.matchEntire(text)?.let { m ->
+            copyTask.matchEntire(zwnjText)?.let { m ->
                 val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3], m.groupValues[5]))
                 val tail = firstNonEmpty(m.groupValues[2], m.groupValues[4], m.groupValues[6])
                 if (target.isNotBlank()) {
@@ -456,7 +465,7 @@ internal data class LocalCommand(
             }
 
             // Rename task
-            renameTask.matchEntire(text)?.let { m ->
+            renameTask.matchEntire(zwnjText)?.let { m ->
                 val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
                 val newTitle = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
                 if (target.isNotBlank() && newTitle.isNotBlank()) {
@@ -465,7 +474,7 @@ internal data class LocalCommand(
             }
 
             // Description edit
-            descTask.matchEntire(text)?.let { m ->
+            descTask.matchEntire(zwnjText)?.let { m ->
                 val target = cleanEntityName(m.groupValues[1])
                 val desc = cleanEntityName(m.groupValues[2])
                 if (target.isNotBlank() && desc.isNotBlank()) {

@@ -51,8 +51,9 @@ internal class Communication(input: String, private val destinations: Set<String
         private val metadata = Regex("^(?:اولویت |فوری$edge|مهم$edge|یادم بنداز|یادآوری کن|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر))")
         private val implicitBoundary = Regex("(?:بپرسم) +(?=(?:برای |توی |در )پروژه )|(?:بگیرم|کنم|بزنم|بدم|بذارم|کنه|بفرسته) +(?=(?:(?:برای |توی |در )?پروژه |سکشن |کار بعدی|بعد |با \\S+ تماس |به \\S+ زنگ |فردا |امروز |پس فردا |شنبه ))")
         private val scheduleAfterPurpose = Regex("(?:صحبت کنم|هماهنگ کنم|پیگیری کنم|بگیرم|حرف بزنم) +(?=ساعت )")
-        private val reported = Regex("(?:بیاد|بره|بفرسته|بده|بیاره|کنه|بگیره|بذاره|بگه|بدن|کنن|بفرستن|بزنن|باشه|میشه|چی شد|کی میاد)$edge")
-        private val trailing = Regex(" +(?=(?:اولویت (?:بالا|پایین)|فوری$edge|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر)))")
+        private val reported = Regex("(?:بیاد|بره|بفرسته|بده|بیاره|کنه|بگیره|بذاره|بگه|بدن|کنن|بفرستن|بزنن|باشه|میشه|برگزار|چی شد|کی میاد)$edge")
+        private val trailing = Regex(" +(?=(?:اولویت (?:بالا|پایین)|فوری$edge|مهم$edge|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر)))")
+        private val trailingSchedule = Regex("(?<!جلسه )(?<!قرار ) +(?=(?:امروز|امشب|فردا|پس ?فردا) ساعت (?:[0-9]|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده))")
         private val white = Regex("\\s+")
     }
 
@@ -100,8 +101,9 @@ internal class Communication(input: String, private val destinations: Set<String
                 if (until <= from) break
                 val chunk = text.substring(from,until)
                 val schedule = scheduleAfterPurpose.find(chunk)?.range?.last?.plus(1)
+                val ts = trailingSchedule.find(chunk)?.takeIf { m -> !reported.containsMatchIn(chunk.substring(m.range.first)) }?.range?.first
                 val stop = minOf(schedule ?: chunk.length,implicitBoundary.find(chunk)?.range?.last?.plus(1) ?: chunk.length,
-                    trailing.find(chunk)?.range?.first ?: chunk.length)
+                    trailing.find(chunk)?.range?.first ?: chunk.length, ts ?: chunk.length)
                 val part = Persian.normalize(chunk.take(stop))
                 val postposed = end == start && join == null && recipient.matches(part)
                 if (!postposed && !belongs(part,end != start,complete)) break

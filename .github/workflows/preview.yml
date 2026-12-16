@@ -1,4 +1,4 @@
-name: Project Manager Preview 16 · Continuous note mic & smarter Persian speech/NLU
+name: Project Manager Preview 17 · Full voice task/project commands & non-rushed turn-taking
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
 env:
-  PM_TEST_PACKAGE: ir.projectmanager.preview16
+  PM_TEST_PACKAGE: ir.projectmanager.preview17
 permissions:
   contents: read
 jobs:
@@ -67,7 +67,7 @@ jobs:
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
-          grep -Fq "package: name='ir.projectmanager.preview16' versionCode='10015' versionName='1.0.0-preview.16'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='ir.projectmanager.preview17' versionCode='10016' versionName='1.0.0-preview.17'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           grep -Fq "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/badging.txt"
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -166,7 +166,7 @@ jobs:
             adb install delivery/Project-Manager.apk
             if [ "${{ matrix.api }}" = 28 ]; then scripts/editor_probe.sh; fi
             python scripts/permission_setup.py
-            adb shell pm clear ir.projectmanager.preview16
+            adb shell pm clear ir.projectmanager.preview17
             python scripts/editor_pressure.py
   offline-check:
     needs: build
@@ -274,9 +274,9 @@ jobs:
             scripts/smoke_preview.sh
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview16 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
-            adb uninstall ir.projectmanager.preview16
-            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview16
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview17 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
+            adb uninstall ir.projectmanager.preview17
+            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview17
       - name: Identify failing process
         if: always()
         run: |
@@ -342,7 +342,7 @@ jobs:
             if [ "${{ matrix.api }}" = 35 ]; then adb shell am wait-for-broadcast-idle; fi
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
-            python scripts/pinned_pressure.py ir.projectmanager.preview16 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            python scripts/pinned_pressure.py ir.projectmanager.preview17 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify pinned task failures separately from runner errors
         if: always()
         run: |

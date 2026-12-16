@@ -531,7 +531,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     if (cur.any(Char::isDigit) || cand.any(Char::isDigit)) continue
                     val curKey = Persian.key(cur)
                     val candKey = Persian.key(cand)
-                    if (candKey in knownTerms && curKey !in knownTerms) {
+                    if ((candKey in knownTerms && curKey !in knownTerms) ||
+                        (candKey in commonPersianTokens && curKey !in knownTerms && curKey !in commonPersianTokens && AdaptiveMemory.similarity(cur, cand) >= 0.65)
+                    ) {
                         baseWords[idx] = cand
                         continue
                     }
