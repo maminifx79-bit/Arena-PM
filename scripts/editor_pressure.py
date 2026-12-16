@@ -23,7 +23,7 @@ def check_editor(package, expected):
 
 def run():
     package = os.environ['PM_TEST_PACKAGE']
-    if (package not in ('ir.projectmanager.preview6','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17') or adb('shell','getprop','ro.kernel.qemu') != '1'
+    if (package not in ('ir.projectmanager.preview6','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17','ir.projectmanager.preview18') or adb('shell','getprop','ro.kernel.qemu') != '1'
             or adb('shell','settings','get','global','airplane_mode_on') != '1'):
         raise RuntimeError('Only on an offline preview emulator')
     launch = ['shell','am','start','-W','-n',package + '/ir.projectmanager.MainActivity']
