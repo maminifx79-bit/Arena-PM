@@ -72,7 +72,7 @@ object QuickParser {
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
     private val monthDayInScope = "(?:روز )?(?:${PersianOrdinals.dayOrLastPattern}) (?:این ماه|ماه(?: (?:بعد|[آا]ینده|دیگه|دیگر))?)"
     private val relative = "(?:$daysAhead|$weeksAhead|$monthsAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:(?:هفته(?: ی)? )?(?:[آا]ینده|بعد(?:ی)?|دیگه|دیگر)|این هفته))?|اول ماه بعد|بیست و ?پنجم ماه|$monthDayInScope|(?:تا )?(?:پایان|[آا]خر) (?:این )?(?:هفته|ماه)|هفته (?:[آا]ینده|(?:ی )?(?:بعد|دیگه|دیگر))|ماه (?:[آا]ینده|بعد|دیگه|دیگر)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
-    private val namedMonth = "(${PersianOrdinals.namedMonthDayPattern}) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
+    private val namedMonth = "(${PersianOrdinals.namedMonthDayPattern}|$num) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
 
     private val solarDayWords = "(?:${PersianOrdinals.wordPattern}|[0-9]{1,2} ?(?:ام|م)|آخرش|اخرش|آخر|اخر|پایان)"

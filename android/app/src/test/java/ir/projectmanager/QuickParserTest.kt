@@ -405,7 +405,13 @@ class QuickParserTest {
             "هر سال اول فروردین تبریک بگم",
             today, emptyList(), voice = true, schedulePrefs = prefs
         ).single()
-        assertEquals("FREQ=YEARLY;X-CAL=SOLAR", yearlySolar.repeat)
+        assertEquals("FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1;X-CAL=SOLAR", yearlySolar.repeat)
         assertEquals(LocalDate.of(2027, 3, 21), yearlySolar.date)
+
+        val yearlyPlain = QuickParser.parse(
+            "هر سال بیمه رو تمدید کنم",
+            today, emptyList(), voice = true, schedulePrefs = prefs
+        ).single()
+        assertEquals("FREQ=YEARLY;X-CAL=SOLAR", yearlyPlain.repeat)
     }
 }

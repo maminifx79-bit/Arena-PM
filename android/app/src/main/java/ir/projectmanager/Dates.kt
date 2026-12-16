@@ -87,6 +87,7 @@ internal object PersianOrdinals {
         if (suffixed != null) return suffixed.groupValues[1].toIntOrNull()?.takeIf { it in 1..31 }
         if (allowBareNumber) {
             return norm.toIntOrNull()?.takeIf { it in 1..31 }
+                ?: SpokenClock.number(norm)?.takeIf { it in 1..31 }
         }
         return null
     }
