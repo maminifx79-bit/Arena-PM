@@ -391,6 +391,9 @@ object QuickParser {
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
                  part.startsWith("تو ") || part.startsWith("در ") || part.startsWith("داخل ") ||
                  verb.containsMatchIn(part) || datePattern.containsMatchIn(part) || repeatSpan.containsMatchIn(part))))
+            val afterSection = part.replace(Regex("^(?:(?:در|توی|تو|داخل|برای) )?(?:سکشن|بخش|قسمت|section) +\\S+\\s*"), "").trim()
+            val isSectionAndVerbTail = previous != null && prevNoVerb && afterSection != part &&
+                (afterSection.isEmpty() || (verb.containsMatchIn(afterSection) && afterSection.split(' ').size <= 3))
             if (hoistDest && previous != null) {
                 val route = routeForTail ?: probeHeader(part)
                 val rawPrefix = (if (route.text.isEmpty()) part else part.removeSuffix(route.text)).trim()
@@ -402,6 +405,7 @@ object QuickParser {
                 schedule(previous) ||
                 (i == parts.lastIndex && schedule(part)) ||
                 laterSuppliesVerb ||
+                isSectionAndVerbTail ||
                 (prevNoVerb && !destHeader.containsMatchIn(part) && (
                     part.startsWith("رو ") || part.startsWith("را ") || part.startsWith("تا ") ||
                     part.startsWith("باید ") || part.startsWith("نباید ") || part.startsWith("می خوام ") || part.startsWith("می خواهم ") ||
