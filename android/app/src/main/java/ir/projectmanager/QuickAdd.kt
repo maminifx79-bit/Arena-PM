@@ -398,6 +398,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     req = req,
                     wav = wav,
                     cloudAlternatives = cloudAlts,
+                    usedCloudMic = speech.activeEngine == "online_cloud",
                     adaptiveWords = wordsPref,
                     adaptiveProjects = adaptiveProjects,
                     currentProject = current,
@@ -462,7 +463,18 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     Surface(Modifier.fillMaxSize(),color = colors.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (speech.preparing) tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…") else if (speech.listening) tr("Listening…  ${speech.elapsed} s", "گوش می‌دهم…  ${speech.elapsed} ثانیه").faDigits() else if (fromVoice) tr("Voice capture", "ثبت با صدا") else tr("Quick add", "افزودن سریع"),Modifier.weight(1f),fontWeight = FontWeight.Bold,fontSize = 19.sp)
+                val cloudActive = speech.activeEngine == "online_cloud"
+                Text(
+                    when {
+                        speech.preparing && cloudActive -> tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
+                        speech.preparing -> tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…")
+                        speech.listening && cloudActive -> tr("Listening (Online)…  ${speech.elapsed} s", "گوش می‌دهم (آنلاین)…  ${speech.elapsed} ثانیه").faDigits()
+                        speech.listening -> tr("Listening (Offline)…  ${speech.elapsed} s", "گوش می‌دهم (آفلاین)…  ${speech.elapsed} ثانیه").faDigits()
+                        fromVoice -> tr("Voice capture", "ثبت با صدا")
+                        else -> tr("Quick add", "افزودن سریع")
+                    },
+                    Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp
+                )
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,tr("Close", "بستن")) }
             }
             if (draftConflict && input.isNotBlank() && !speech.listening) {
@@ -519,6 +531,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
+            if (speech.statusHint.isNotBlank()) Text(speech.statusHint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error,style = MaterialTheme.typography.bodyMedium)
             if (onlineTasks && !speech.listening) {
                 if (onlineAnalyzing) {

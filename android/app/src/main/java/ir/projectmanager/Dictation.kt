@@ -34,6 +34,8 @@ class Dictation {
     var recordedWav by mutableStateOf<ByteArray?>(null)
     var audioTruncated by mutableStateOf(false)
     var cloudAlternatives by mutableStateOf<List<String>>(emptyList())
+    var activeEngine by mutableStateOf("")
+    var statusHint by mutableStateOf("")
 }
 
 // Drain the microphone independently of decoding. Bound queued PCM to 10 seconds;
@@ -101,6 +103,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         voice.recordedWav = null
         voice.audioTruncated = false
         voice.cloudAlternatives = emptyList()
+        voice.activeEngine = ""
+        voice.statusHint = ""
         voice.preparing = true
         voice.listening = true
         scope.launch {
@@ -133,60 +137,106 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 if (words.isBlank()) return
                 received = true
                 if (segment.uncertain || corrected != segment.words || (!notes && segment.confusableClock())) voice.uncertain = true
-                val alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock()) emptyList()
+                val alternatives = if (!segment.uncertain && corrected == segment.words && !segment.confusableClock() && segment.alternatives.isEmpty()) emptyList()
                 else (listOf(segment.words) + segment.choices()).map { if (notes) it else SpeechText.taskSegment(it) }
-                    .filter { it.isNotBlank() && it != words }.distinct().take(if (enhanced) 5 else 3)
+                    .filter { it.isNotBlank() && it != words }.distinct().take(if (enhanced || segment.alternatives.isNotEmpty()) 5 else 3)
                 voice.phrases.add(SpeechPhrase(words,alternatives,alternatives.isNotEmpty() || segment.uncertain ||
                     corrected != segment.words || (!notes && segment.confusableClock()),
                     doubtful=if (words == segment.words) segment.weak else emptySet()))
                 receive(words)
             }
             try {
-                PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
-                    if (stop.get()) return@session
-                    if (useOnlineSpeech) {
-                        cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
-                    }
-                    var frames = 0
-                    var lastText = 0
-                    var hasWords = false
-                    capture(stop, ready = { withContext(Dispatchers.Main) { voice.preparing = false } }) { chunk ->
-                        appendPcm(chunk)
-                        cloudBridge?.feed(chunk)
-                        val result = decoder.feed(chunk)
-                        val useful = result != null && result.words.isNotBlank() && (notes || !SpeechText.ghostTask(result.words))
-                        frames++
-                        if (result != null || frames % 3 == 0) {
-                            val partial = if (result == null) decoder.partial().takeUnless { !notes && SpeechText.ghostTask(it) }.orEmpty() else ""
-                            if (useful || partial.isNotBlank()) lastText = frames
-                            if (useful) {
-                                hasWords = true
-                                if (!keepGoing) stop.set(true)
+                val customAudioStt = useOnlineSpeech && captureAudio && withContext(Dispatchers.IO) {
+                    CloudVault.hasCustomProvider(ctx.applicationContext) && CloudVault.load(ctx.applicationContext).sendAudio
+                }
+                val tryDirectOnlineMic = useOnlineSpeech && !customAudioStt &&
+                    CloudVault.hasNetwork(ctx.applicationContext) &&
+                    OnlineMicSession.hasRecognizer(ctx.applicationContext)
+
+                var needVosk = !tryDirectOnlineMic
+                if (tryDirectOnlineMic) {
+                    voice.activeEngine = "online_cloud"
+                    val cloudCollected = mutableListOf<String>()
+                    val outcome = OnlineMicSession.run(
+                        context = ctx.applicationContext,
+                        continuous = keepGoing,
+                        notes = notes,
+                        maxSeconds = maxSeconds,
+                        stop = stop,
+                        onReady = { voice.preparing = false },
+                        onRms = { rms -> voice.level = rms },
+                        onPartial = { p -> voice.partial = p },
+                        onWords = { hypotheses ->
+                            val primary = hypotheses.firstOrNull().orEmpty()
+                            val rest = hypotheses.drop(1)
+                            if (primary.isNotBlank()) {
+                                cloudCollected.addAll(hypotheses)
+                                voice.cloudAlternatives = cloudCollected.distinctBy(Persian::key)
+                                deliver(Transcript(primary, uncertain = false, alternatives = rest))
                             }
-                            if (!notes && frames-lastText >= (if (hasWords) 50 else 120)) stop.set(true)
-                            val peak = chunk.maxOf { abs(it.toInt()) }
-                            withContext(Dispatchers.Main) {
-                                voice.level = (peak/8000f).coerceIn(0f,1f)
-                                if (result != null) deliver(result) else voice.partial = partial
+                        },
+                    )
+                    if (outcome.fallbackToOffline && !stop.get()) {
+                        needVosk = true
+                        voice.preparing = true
+                        voice.activeEngine = "offline_fallback"
+                        voice.statusHint = tr(
+                            "Online speech unavailable — switched to offline model",
+                            "گفتار آنلاین در دسترس نبود — مدل آفلاین فعال شد"
+                        )
+                    }
+                }
+
+                if (needVosk && !stop.get()) {
+                    if (voice.activeEngine.isBlank()) {
+                        voice.activeEngine = if (customAudioStt) "custom_ai" else "offline_vosk"
+                    }
+                    PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
+                        if (stop.get()) return@session
+                        if (useOnlineSpeech && customAudioStt) {
+                            cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
+                        }
+                        var frames = 0
+                        var lastText = 0
+                        var hasWords = false
+                        capture(stop, ready = { withContext(Dispatchers.Main) { voice.preparing = false } }) { chunk ->
+                            appendPcm(chunk)
+                            cloudBridge?.feed(chunk)
+                            val result = decoder.feed(chunk)
+                            val useful = result != null && result.words.isNotBlank() && (notes || !SpeechText.ghostTask(result.words))
+                            frames++
+                            if (result != null || frames % 3 == 0) {
+                                val partial = if (result == null) decoder.partial().takeUnless { !notes && SpeechText.ghostTask(it) }.orEmpty() else ""
+                                if (useful || partial.isNotBlank()) lastText = frames
+                                if (useful) {
+                                    hasWords = true
+                                    if (!keepGoing) stop.set(true)
+                                }
+                                if (!notes && frames-lastText >= (if (hasWords) 50 else 120)) stop.set(true)
+                                val peak = chunk.maxOf { abs(it.toInt()) }
+                                withContext(Dispatchers.Main) {
+                                    voice.level = (peak/8000f).coerceIn(0f,1f)
+                                    if (result != null) deliver(result) else voice.partial = partial
+                                }
                             }
                         }
-                    }
-                    val tail = decoder.finish()
-                    val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
-                    cloudBridge = null
-                    val wavBytes = pcmStream?.takeIf { it.size() >= 3200 }?.let { out ->
-                        val pcm = out.toByteArray()
-                        val header = Wav.header(pcm.size)
-                        ByteArray(header.size + pcm.size).also {
-                            header.copyInto(it, 0)
-                            pcm.copyInto(it, header.size)
+                        val tail = decoder.finish()
+                        val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
+                        cloudBridge = null
+                        val wavBytes = pcmStream?.takeIf { it.size() >= 3200 }?.let { out ->
+                            val pcm = out.toByteArray()
+                            val header = Wav.header(pcm.size)
+                            ByteArray(header.size + pcm.size).also {
+                                header.copyInto(it, 0)
+                                pcm.copyInto(it, header.size)
+                            }
                         }
-                    }
-                    withContext(Dispatchers.Main) {
-                        deliver(tail)
-                        voice.cloudAlternatives = cloudAlts
-                        voice.recordedWav = wavBytes
-                        voice.audioTruncated = truncated
+                        withContext(Dispatchers.Main) {
+                            voice.cloudAlternatives = (voice.cloudAlternatives + cloudAlts).distinctBy(Persian::key)
+                            deliver(tail)
+                            voice.recordedWav = wavBytes
+                            voice.audioTruncated = truncated
+                        }
                     }
                 }
                 if (!received && !voice.preparing) voice.error = tr("No speech detected. Try again or type.", "صدایی تشخیص داده نشد. دوباره بگویید یا تایپ کنید.")
@@ -198,7 +248,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 cloudBridge?.abort()
                 if (e !is Exception && e !is LinkageError && e !is OutOfMemoryError) throw e
                 voice.uncertain = true
-                voice.error = if (voice.preparing) tr("Could not prepare offline speech. Check storage and microphone access, or type.", "گفتار آفلاین آماده نشد. فضای خالی و دسترسی میکروفون را بررسی کنید یا تایپ کنید.")
+                voice.error = if (voice.preparing) tr("Could not prepare speech recognition. Check storage and microphone access, or type.", "گفتار آماده نشد. فضای خالی، اینترنت و دسترسی میکروفون را بررسی کنید یا تایپ کنید.")
                     else tr("Dictation stopped. Review the text and try again.", "دیکته متوقف شد. متن را بررسی کنید و دوباره بگویید.")
                 if (voice.partial.isNotBlank()) deliver(Transcript(voice.partial,true))
             } finally {

@@ -28,6 +28,22 @@ object SpeechText {
     fun ghostTask(raw: String) = ghost.matches(Persian.normalize(raw).trim(' ','.',',','!',';','?'))
     fun taskSegment(raw: String): String = clean(raw,true).takeUnless(::ghostTask).orEmpty()
 
+    private val approxClock = Regex("(?<!\\S)(?:حدود|حوالی|نزدیکای|رأس|راس) (?=ساعت )")
+    private val spokenPlurals = mapOf(
+        "فایلا" to "فایل‌ها", "کارا" to "کارها", "قبضا" to "قبض‌ها",
+        "خریدا" to "خریدها", "ایمیلا" to "ایمیل‌ها", "مدارکا" to "مدارک",
+        "عکسا" to "عکس‌ها", "فیلما" to "فیلم‌ها", "نامه‌ها" to "نامه‌ها",
+    )
+    private val spokenPluralRegex = Regex("(?<!\\S)(${spokenPlurals.keys.joinToString("|")})(?= (?:رو|را)\\b|$)")
+    fun normalizeColloquial(raw: String): String {
+        if (raw.isBlank()) return raw
+        return raw.replace('ي', 'ی').replace('ك', 'ک')
+            .replace(approxClock, "")
+            .replace(spokenPluralRegex) { spokenPlurals[it.value] ?: it.value }
+            .replace(Regex("[ \\t]+"), " ")
+            .trim()
+    }
+
     private val speechIntro = Regex("^(?:خب |لطفا )?(?:من )?(?:می[ ‌]?خوام |می[ ‌]?خواهم )?(?=(?:برای |توی |در )?پروژه )")
     private val listIntro = Regex("(?<!\\S)(?:و )?(?:(?:یه|یک) کار دیگه(?: هم)?|(?:دو|سه|چهار|پنج|چند|[۲-۹2-9]) تا کار) دارم(?=\\s|$)")
     private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")

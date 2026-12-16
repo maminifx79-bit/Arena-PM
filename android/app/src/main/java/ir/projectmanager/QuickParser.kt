@@ -42,11 +42,12 @@ object QuickParser {
     private val num = SpokenClock.num
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
     private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
+    private val weeksAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) هفته (?:دیگه|دیگر|بعد)"
     private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))? (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
-    private val relative = "(?:$daysAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:هفته )?(?:[آا]ینده|بعد(?:ی)?))?|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val relative = "(?:$daysAhead|$weeksAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:هفته )?(?:[آا]ینده|بعد(?:ی)?))?|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
     internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
@@ -57,6 +58,10 @@ object QuickParser {
         if (" روز " in match.value) {
             val days = number(match.value.substringBefore(" روز ")) ?: return DateHint()
             return DateHint(today.plusDays(days.toLong()).takeIf { SolarDate.supports(it) })
+        }
+        if (" هفته " in match.value && (match.value.endsWith(" دیگه") || match.value.endsWith(" دیگر") || match.value.endsWith(" بعد"))) {
+            val weeks = number(match.value.substringBefore(" هفته ")) ?: return DateHint()
+            return DateHint(today.plusWeeks(weeks.toLong()).takeIf { SolarDate.supports(it) })
         }
         if (match.groupValues[1].isEmpty()) return RelativeDates.resolve(match.value,today)
         val (day,month,year) = match.destructured
@@ -270,7 +275,8 @@ object QuickParser {
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null, schedulePrefs: Map<String,String>? = null): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val transcript = (if (voice) SpeechText.taskBatch(input,discourse.destinationKeys) else input).replace(dashed,"$1/$2/$3")
+        val rawInput = if (voice) SpeechText.normalizeColloquial(input) else input
+        val transcript = (if (voice) SpeechText.taskBatch(rawInput,discourse.destinationKeys) else rawInput).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")
@@ -449,7 +455,9 @@ object QuickParser {
                 else -> "FREQ=WEEKLY;" + (if (freq.startsWith("دو هفته")) "INTERVAL=2;" else "") + "BYDAY=${Recurrence.weekday(day ?: today)}"
             }
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
-            val title = text.replace(Regex("\\s+")," ").trim().removePrefix("یادم باشه ").removePrefix("لطفا ").removePrefix("که ")
+            val title = text.replace(Regex("\\s+")," ").trim()
+                .removePrefix("یادم باشه ").removePrefix("یادم نره ").removePrefix("فراموش نکنم ")
+                .removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.isEmpty() && original.isBlank()) return@mapIndexedNotNull null
             val linked = speech.linked(original)

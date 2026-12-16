@@ -296,6 +296,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         defaultDay: LocalDate? = null,
         initialSection: String? = null,
         compact: Boolean = true,
+        usedCloudMic: Boolean = false,
     ): HybridTaskOutcome = withContext(Dispatchers.IO) {
         if (config != null && config.isValid()) {
             val raw = analyzeTasks(config, req, wav)
@@ -319,12 +320,14 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             req.aliases.forEach { add(Persian.key(it.alias)) }
             req.sections.filterNot { it.archived }.forEach { add(Persian.key(it.name)) }
         }
-        val resolved = resolveAlternatives(
-            transcript = req.transcript,
-            offlineAlternatives = req.offlineAlternatives,
-            cloudAlternatives = cloudAlternatives,
-            knownTerms = knownTerms,
-            adaptiveWords = adaptiveWords,
+        val resolved = SpeechText.normalizeColloquial(
+            resolveAlternatives(
+                transcript = req.transcript,
+                offlineAlternatives = req.offlineAlternatives,
+                cloudAlternatives = cloudAlternatives,
+                knownTerms = knownTerms,
+                adaptiveWords = adaptiveWords,
+            )
         )
         val today = req.now.toLocalDate()
         val action = LocalCommand.parse(resolved, today, req.schedulePrefs)
@@ -333,7 +336,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 transcript = resolved,
                 command = action,
                 commandTargets = action.matches(req.openTasks),
-                usedAudioStt = cloudAlternatives.isNotEmpty(),
+                usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
             )
         }
         val vocab = ProjectVocabulary.build(req.projects, req.aliases, req.openTasks, adaptiveKeywords = adaptiveProjects)
@@ -344,7 +347,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         HybridTaskOutcome(
             transcript = resolved,
             suggestions = parsed,
-            usedAudioStt = cloudAlternatives.isNotEmpty(),
+            usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
         )
     }
 
@@ -355,6 +358,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         cloudAlternatives: List<String> = emptyList(),
         adaptiveWords: String = "",
         adaptiveProjects: Map<String, List<String>> = emptyMap(),
+        usedCloudMic: Boolean = false,
     ): OnlineNoteOutcome = withContext(Dispatchers.IO) {
         if (config != null && config.isValid()) {
             return@withContext enhanceNote(config, req, wav)
@@ -371,7 +375,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             knownTerms = knownTerms,
             adaptiveWords = adaptiveWords,
         )
-        val spaced = NoteLanguage.spacing(resolved)
+        val cleaned = SpeechText.clean(resolved, false).ifBlank { resolved }
+        val spaced = NoteLanguage.spacing(cleaned)
         val formatted = SmartNote.suggest(NoteLanguage.quantities(spaced)).ifBlank { spaced }
         val suggestedTitle = if (req.title.isBlank()) {
             formatted.lineSequence()
@@ -387,7 +392,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             val vocab = ProjectVocabulary.build(req.projects, emptyList(), emptyList(), adaptiveKeywords = adaptiveProjects)
             val clauses = formatted.split('\n', '؛', '.', '؟')
                 .map { it.trim().removePrefix("-").removePrefix("•").trim() }
-                .filter { it.length >= 4 }
+                .filter { it.length >= 4 && !isPastNarrativeClause(it) }
                 .take(20)
             clauses.flatMap { clause ->
                 QuickParser.parse(
@@ -403,8 +408,15 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             formattedBody = formatted,
             summary = summary,
             extractedTasks = extracted,
-            usedAudioStt = cloudAlternatives.isNotEmpty(),
+            usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
         )
+    }
+
+    private fun isPastNarrativeClause(clause: String): Boolean {
+        val norm = Persian.normalize(clause)
+        val hasActionCue = Regex("(?:^| )(?:فردا|پس فردا|امشب|باید|لازمه|می ?خوام|می ?خواهم|قرار شد|قراره|ساعت|بخرم|بفرستم|بگیرم|تماس|زنگ|ارسال|پرداخت|بررسی)(?: |$)").containsMatchIn(norm)
+        if (hasActionCue) return false
+        return Regex("(?:^| )(?:بود|بودم|بودیم|بودند|شد|شدم|شدیم|شدند|داشتم|داشتیم|داشتند|رفتم|رفتیم|کردم|کردیم|خریدیم|فرستادیم|گفتم|گفتیم|دیدم|دیدیم)$").containsMatchIn(norm)
     }
 
     internal fun resolveAlternatives(
@@ -414,29 +426,40 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         knownTerms: Set<String>,
         adaptiveWords: String,
     ): String {
-        var base = AdaptiveMemory.applyWords(transcript, adaptiveWords).trim()
+        var base = AdaptiveMemory.applyWords(transcript.replace('ي', 'ی').replace('ك', 'ک'), adaptiveWords).trim()
         if (base.isBlank()) return base
 
-        // 1. Prefer cloud ASR hypothesis when it aligns well with offline tokens and hits known/attested words
-        val bestCloud = cloudAlternatives.firstOrNull { it.isNotBlank() }?.let { rawCloud ->
-            AdaptiveMemory.applyWords(rawCloud.replace('ي', 'ی').replace('ك', 'ک').trim(), adaptiveWords)
-        }
-        if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
+        // 1. Prefer cloud ASR hypothesis when available — do NOT reject Google Cloud ASR just because
+        //    Vosk small produced very different/garbled words (sim < 0.45).
+        val cleanedCloud = cloudAlternatives
+            .map { AdaptiveMemory.applyWords(it.replace('ي', 'ی').replace('ك', 'ک').trim(), adaptiveWords) }
+            .filter { it.isNotBlank() }
+        if (cleanedCloud.isNotEmpty()) {
             val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val sim = AdaptiveMemory.similarity(base, bestCloud)
-            val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
             val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
-            if (sim >= 0.45 || cloudKnownHits > baseKnownHits) {
-                base = bestCloud
+            val bestCloud = cleanedCloud.maxByOrNull { cand ->
+                val tokens = cand.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val hits = tokens.count { Persian.key(it) in knownTerms }
+                val primaryBonus = if (Persian.key(cand) == Persian.key(cleanedCloud.first())) 3 else 0
+                hits * 10 + primaryBonus + minOf(tokens.size, 8)
+            }
+            if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
+                val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
+                val reasonableLength = cloudTokens.size >= 2 || baseTokens.size <= 2
+                if (cloudKnownHits > baseKnownHits || (cloudKnownHits == baseKnownHits && reasonableLength)) {
+                    base = bestCloud
+                }
             }
         }
 
-        // 2. Disambiguate uncertain token pairs from offlineAlternatives via local vocab + HTTPS Persian lookup
-        val altCandidates = (offlineAlternatives + cloudAlternatives).distinct().filter { it.isNotBlank() && it != base }
-        if (altCandidates.isEmpty()) return base
+        // 2. Repair common split Persian compound words locally first, then check attested compounds
+        base = repairLocalCompounds(base)
+
+        // 3. Disambiguate uncertain token pairs from alternatives via local vocab + HTTPS Persian lookup
+        val altCandidates = (offlineAlternatives + cleanedCloud).distinct().filter { it.isNotBlank() && it != base }
         val baseWords = base.split(Regex("\\s+")).toMutableList()
-        var queriesLeft = 3
+        var queriesLeft = 4
         for (alt in altCandidates) {
             if (queriesLeft <= 0) break
             val altWords = alt.split(Regex("\\s+"))
@@ -457,14 +480,70 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 if (AdaptiveMemory.similarity(cur, cand) >= 0.45) {
                     val sCur = queryTermScore(cur)
                     val sCand = queryTermScore(cand)
-                    queriesLeft--
+                    queriesLeft -= 2
                     if (sCand > sCur * 2 && sCand >= 5) {
                         baseWords[idx] = cand
                     }
                 }
             }
         }
+
+        // 4. Online opensearch spellcheck for single suspicious content words (zero score on Wikipedia)
+        if (queriesLeft > 0) {
+            for (idx in baseWords.indices) {
+                if (queriesLeft <= 0) break
+                val word = baseWords[idx].trim('،', '.', '؟', '!', '؛', ':')
+                if (word.length < 4 || word.any(Char::isDigit)) continue
+                val key = Persian.key(word)
+                if (key in knownTerms || key in commonPersianTokens) continue
+                if (queryTermScore(word) == 0) {
+                    queriesLeft--
+                    val suggestion = suggestOpenSearchTerm(word)
+                    if (suggestion != null && suggestion != word && AdaptiveMemory.similarity(word, suggestion) >= 0.78) {
+                        baseWords[idx] = suggestion
+                    }
+                }
+            }
+        }
         return baseWords.joinToString(" ")
+    }
+
+    private fun repairLocalCompounds(text: String): String {
+        var out = text
+        for ((splitForm, joinedForm) in compoundFixes) {
+            out = out.replace(Regex("(?<![\\p{L}‌])${Regex.escape(splitForm)}(?![\\p{L}‌])"), joinedForm)
+        }
+        return out
+    }
+
+    internal fun suggestOpenSearchTerm(term: String): String? {
+        val clean = term.trim().trim('،', '.', '؟', '!', '؛', ':')
+        if (clean.length < 4) return null
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://fa.wikipedia.org/w/api.php?action=opensearch&limit=3&format=json&utf8=1&search=$encoded"
+        return runCatching {
+            val resp = transport.execute(
+                OnlineHttpRequest(
+                    method = "GET",
+                    url = url,
+                    headers = mapOf("Accept" to "application/json", "User-Agent" to "ProjectManagerAndroid/1.0"),
+                    connectTimeoutMs = 2000,
+                    readTimeoutMs = 2500,
+                )
+            )
+            if (resp.code !in 200..299) return@runCatching null
+            val trimmed = resp.body.trim()
+            if (!trimmed.startsWith("[")) return@runCatching null
+            val arr = JSONArray(trimmed)
+            val titles = arr.optJSONArray(1) ?: return@runCatching null
+            for (i in 0 until titles.length()) {
+                val cand = titles.optString(i).trim()
+                if (cand.isNotBlank() && ' ' !in cand && cand.length >= 4) {
+                    if (AdaptiveMemory.similarity(clean, cand) >= 0.78) return@runCatching cand
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     internal fun queryTermScore(term: String): Int {
@@ -670,6 +749,46 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
 
     companion object {
         private val termScoreCache = ConcurrentHashMap<String, Int>()
+        private val compoundFixes = listOf(
+            "قرار داد" to "قرارداد",
+            "فروش گاه" to "فروشگاه",
+            "کتاب خانه" to "کتابخانه",
+            "آزمایش گاه" to "آزمایشگاه",
+            "بیمار ستان" to "بیمارستان",
+            "دانش گاه" to "دانشگاه",
+            "ثبت نام" to "ثبت‌نام",
+            "برنامه ریزی" to "برنامه‌ریزی",
+            "پشتیبان گیری" to "پشتیبان‌گیری",
+            "تعمیر گاه" to "تعمیرگاه",
+            "خواب گاه" to "خوابگاه",
+            "درمان گاه" to "درمانگاه",
+            "نمایش گاه" to "نمایشگاه",
+            "ایست گاه" to "ایستگاه",
+            "گذر نامه" to "گذرنامه",
+            "شناس نامه" to "شناسنامه",
+            "گواهی نامه" to "گواهینامه",
+            "نرم افزار" to "نرم‌افزار",
+            "سخت افزار" to "سخت‌افزار",
+            "به روز رسانی" to "به‌روزرسانی",
+            "صورت جلسه" to "صورت‌جلسه",
+            "نتیجه گیری" to "نتیجه‌گیری",
+            "تصمیم گیری" to "تصمیم‌گیری",
+            "زمان بندی" to "زمان‌بندی",
+            "اولویت بندی" to "اولویت‌بندی",
+            "دست بند" to "دستبند",
+            "سر رسید" to "سررسید",
+            "پیش نویس" to "پیش‌نویس",
+            "پیش فاکتور" to "پیش‌فاکتور",
+        )
+        private val commonPersianTokens = setOf(
+            "امروز", "فردا", "پسفردا", "امشب", "دیروز", "ساعت", "دقیقه", "پروژه", "سکشن",
+            "شنبه", "یکشنبه", "دوشنبه", "سهشنبه", "چهارشنبه", "پنجشنبه", "جمعه",
+            "گزارش", "فاکتور", "قرارداد", "پوستر", "لوگو", "تماس", "جلسه", "خرید", "پرداخت",
+            "ارسال", "بررسی", "تمدید", "پیگیری", "هماهنگی", "بفرستم", "بخرم", "بگیرم", "بزنم",
+            "بدم", "کنم", "دارم", "انجام", "ثبت", "تکمیل", "حذف", "فوری", "مهم", "اولویت",
+            "یادآوری", "یادم", "بنداز", "میخوام", "میخواهم", "باید", "لطفا", "سلام",
+            "قبض", "برق", "تلفن", "اینترنت", "نان", "شیر", "دکتر", "پزشک", "دارو", "باشگاه",
+        )
         private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
 انتخاب intent از میان: create_tasks, update_task, complete_task, delete_task, query_tasks, needs_clarification, unsupported.
 اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها و بخش‌ها استفاده کن.

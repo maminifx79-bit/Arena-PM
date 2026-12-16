@@ -293,5 +293,23 @@ class QuickParserTest {
             listOf(Task(title = "تمدید بیمه خودرو", project_id = "ins"), Task(title = "تمدید بیمه درمان", project_id = "ins"))
         ).single()
         assertTrue("تمدید بیمه" in learnedVocab.inferred)
+
+        val spokenApprox = QuickParser.parse("یادم نره فردا حوالی ساعت سه عصر به دکتر زنگ بزنم", today, projects, voice = true).single()
+        assertEquals(today.plusDays(1), spokenApprox.date)
+        assertEquals(LocalTime.of(15, 0), spokenApprox.time)
+        assertFalse(spokenApprox.title.contains("یادم نره"))
+
+        val oneWeekOut = QuickParser.parse("یه هفته دیگه قبض برق رو پرداخت کنم", today, projects, voice = true).single()
+        assertEquals(today.plusWeeks(1), oneWeekOut.date)
+        assertEquals("home", oneWeekOut.project)
+
+        val shopVocab = ProjectVocabulary.build(listOf(Project(id = "shop", name = "خرید")), emptyList(), emptyList())
+        val shopTask = QuickParser.parse("فردا شیر و تخم مرغ بخرم", today, shopVocab, voice = true).single()
+        assertEquals("shop", shopTask.project)
+
+        assertEquals("complete_task", LocalCommand.parse("تیک کار قبض برق رو بزن", today)?.intent)
+        assertEquals("delete_task", LocalCommand.parse("کار قبض برق رو کنسل کن", today)?.intent)
+        assertEquals("update_task", LocalCommand.parse("کار گزارش رو ببر به فردا", today)?.intent)
+        assertNull(LocalCommand.parse("به وحید زنگ بزنم و سفارش دیروز رو لغو کنم", today))
     }
 }

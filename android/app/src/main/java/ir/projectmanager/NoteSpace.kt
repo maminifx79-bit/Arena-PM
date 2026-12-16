@@ -288,6 +288,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     req = req,
                     wav = wav,
                     cloudAlternatives = cloudAlts,
+                    usedCloudMic = speech.activeEngine == "online_cloud",
                     adaptiveWords = wordsPref,
                     adaptiveProjects = adaptiveProjects,
                 )
@@ -425,7 +426,14 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت")
                     }
                 }
-                if (speech.preparing) Text(tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),color = colors.primary)
+                if (speech.preparing) Text(
+                    if (speech.activeEngine == "online_cloud") tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
+                    else tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),
+                    color = colors.primary
+                ) else if (speech.listening && speech.activeEngine == "online_cloud") {
+                    Text(tr("Listening with online speech…", "گوش می‌دهم (گفتار آنلاین)…"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                }
+                if (speech.statusHint.isNotBlank()) Text(speech.statusHint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 if (speech.partial.isNotBlank()) Text(speech.partial.takeLast(180),color = colors.primary,maxLines = 4)
                 if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
                 if (error.isNotBlank()) Text(error,color = colors.error)

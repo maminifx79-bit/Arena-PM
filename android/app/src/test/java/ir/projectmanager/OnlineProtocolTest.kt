@@ -253,4 +253,98 @@ class OnlineProtocolTest {
         val sumOut = client.enhanceNoteAuto(config = null, req = noteReq.copy(mode = "summarize"), wav = null)
         assertFalse(sumOut.summary.isNullOrBlank())
     }
+
+    @Test fun keylessAutoAcceptsFullCloudTranscriptWithDifferentLengthAndRepairsCompounds() = runBlocking {
+        val client = OnlineClient { req ->
+            when {
+                req.url.contains("action=opensearch") -> OnlineHttpResponse(
+                    200,
+                    """["پایتون",["پایتون"],[""],["https://fa.wikipedia.org/wiki/%D9%BE%D8%A7%DB%8C%D8%AA%D9%88%D9%86"]]"""
+                )
+                else -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":2500},"search":[{"title":"گزارش"}]}}"""
+                )
+            }
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا ساعت سه بعد از ظهر برم سوپر مارکت",
+            offlineTranscript = "فردا سه ظهر",
+            offlineAlternatives = emptyList(),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val out = client.analyzeTasksAuto(
+            config = null,
+            req = req,
+            wav = null,
+            cloudAlternatives = listOf("فردا ساعت سه بعد از ظهر برم سوپر مارکت شیر بخرم"),
+            usedCloudMic = true,
+        )
+        assertTrue(out.usedAudioStt)
+        assertTrue(out.transcript.contains("سوپرمارکت"))
+        assertTrue(out.transcript.contains("شیر"))
+        assertEquals(1, out.suggestions.size)
+        assertEquals(java.time.LocalTime.of(15, 0), out.suggestions.first().time)
+    }
+
+    @Test fun keylessAutoUsesOpenSearchRepairForNearMissWords() = runBlocking {
+        val client = OnlineClient { req ->
+            when {
+                req.url.contains("action=opensearch") -> OnlineHttpResponse(
+                    200,
+                    """["تلگرام",["تلگرام"],[""],["https://fa.wikipedia.org/wiki/%D8%AA%D9%84%DA%AF%D8%B1%D8%A7%D9%85"]]"""
+                )
+                req.url.contains("list=search") && req.url.contains("srsearch=%D8%AA%D9%84%DA%AF%D8%B1%D8%A7%D9%85") -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":900},"search":[{"title":"تلگرام"}]}}"""
+                )
+                req.url.contains("list=search") -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":0},"search":[]}}"""
+                )
+                else -> OnlineHttpResponse(200, "{}")
+            }
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا پیام در تلکرام بفرستم",
+            offlineTranscript = "فردا پیام در تلکرام بفرستم",
+            offlineAlternatives = emptyList(),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val out = client.analyzeTasksAuto(config = null, req = req, wav = null)
+        assertTrue(out.transcript.contains("تلگرام"), "Expected opensearch fix in ${out.transcript}")
+    }
+
+    @Test fun keylessNoteExtractTasksSkipsPastNarrative() = runBlocking {
+        val client = OnlineClient { throw java.io.IOException("offline") }
+        val noteReq = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "extract_tasks",
+            transcript = "امروز با تیم فنی جلسه داشتیم و صحبت کردیم.\nفردا گزارش نهایی را ارسال کنم.",
+            offlineTranscript = "امروز با تیم فنی جلسه داشتیم و صحبت کردیم.\nفردا گزارش نهایی را ارسال کنم.",
+            title = "",
+            notebook = "کار",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = projects,
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        val out = client.enhanceNoteAuto(config = null, req = noteReq, wav = null)
+        assertEquals(1, out.extractedTasks.size)
+        assertTrue(out.extractedTasks.first().title.contains("گزارش"))
+    }
 }
