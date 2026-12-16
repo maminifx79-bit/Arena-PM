@@ -53,7 +53,7 @@ class SpeechTextTest {
         assertEquals("خط خطی", SpeechText.clean("خط خطی", true))
         assertEquals("بار باران", SpeechText.clean("بار باران", true))
         assertEquals("بخش بخشنامه", SpeechText.clean("بخش بخشنامه", true))
-        assertEquals("کم کم شروع کنیم", SpeechText.clean("کم کم شروع کنیم", true))
+        assertEquals("کم کمک کنیم", SpeechText.clean("کم کمک کنیم", true))
         assertEquals("چک چک‌لیست", SpeechText.clean("چک چک‌لیست", true))
         assertEquals("تماس بگیرم", SpeechText.clean("تما تماس بگیرم", true))
     }
