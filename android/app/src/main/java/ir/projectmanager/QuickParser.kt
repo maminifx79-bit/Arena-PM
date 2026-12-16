@@ -216,12 +216,12 @@ object QuickParser {
                 val afterNoSched = after.replace(clock, "").replace(datePattern, "").trim()
                 if (after.isEmpty() || (r.text.startsWith("و ") && (afterNoSched.isEmpty() || verb.matches(afterNoSched)))) r else null
             } else null
-            val hoistDest = routeForTail != null || (prevNoVerb && !destHeader.containsMatchIn(previous!!) &&
+            val hoistDest = previous != null && (routeForTail != null || (prevNoVerb && !destHeader.containsMatchIn(previous) &&
                 !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
                  part.startsWith("تو ") || part.startsWith("در ") || part.startsWith("داخل ") ||
-                 verb.containsMatchIn(part) || datePattern.containsMatchIn(part)))
-            if (hoistDest) {
+                 verb.containsMatchIn(part) || datePattern.containsMatchIn(part))))
+            if (hoistDest && previous != null) {
                 val route = routeForTail ?: probeHeader(part)
                 val headerPrefix = if (route.text.isEmpty()) part else part.removeSuffix(route.text).trim()
                 joined[joined.lastIndex] = listOf(headerPrefix, previous, route.text).filter { it.isNotBlank() }.joinToString(" ")
