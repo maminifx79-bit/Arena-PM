@@ -28,6 +28,7 @@
 - `.github/workflows/publish-preview16.yml`
 - `.github/workflows/publish-preview17.yml`
 - `.github/workflows/publish-preview18.yml`
+- `.github/workflows/publish-preview19.yml`
 - `.github/workflows/publish-preview9.yml`
 - `.github/workflows/recheck3.yml`
 - `.github/workflows/recheck6.yml`
