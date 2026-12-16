@@ -43,6 +43,7 @@ object QuickParser {
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
     private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
     private val weeksAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) هفته (?:دیگه|دیگر|بعد)"
+    private val weeksAheadRegex = Regex("^$weeksAhead$")
     private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))? (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
@@ -59,7 +60,7 @@ object QuickParser {
             val days = number(match.value.substringBefore(" روز ")) ?: return DateHint()
             return DateHint(today.plusDays(days.toLong()).takeIf { SolarDate.supports(it) })
         }
-        if (" هفته " in match.value && (match.value.endsWith(" دیگه") || match.value.endsWith(" دیگر") || match.value.endsWith(" بعد"))) {
+        if (weeksAheadRegex.matches(match.value)) {
             val weeks = number(match.value.substringBefore(" هفته ")) ?: return DateHint()
             return DateHint(today.plusWeeks(weeks.toLong()).takeIf { SolarDate.supports(it) })
         }

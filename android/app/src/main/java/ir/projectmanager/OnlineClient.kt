@@ -750,6 +750,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     companion object {
         private val termScoreCache = ConcurrentHashMap<String, Int>()
         private val compoundFixes = listOf(
+            "سوپر مارکت" to "سوپرمارکت",
+            "دارو خانه" to "داروخانه",
+            "دندان پزشکی" to "دندان‌پزشکی",
             "قرار داد" to "قرارداد",
             "فروش گاه" to "فروشگاه",
             "کتاب خانه" to "کتابخانه",
