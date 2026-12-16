@@ -63,6 +63,273 @@
           ],
           "default": null,
           "title": "Due Date"
+        },
+        "due_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Due Time"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "append_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Append Description"
+        },
+        "clear_description": {
+          "default": false,
+          "title": "Clear Description",
+          "type": "boolean"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Id"
+        },
+        "section_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Name"
+        },
+        "clear_date": {
+          "default": false,
+          "title": "Clear Date",
+          "type": "boolean"
+        },
+        "clear_time": {
+          "default": false,
+          "title": "Clear Time",
+          "type": "boolean"
+        },
+        "clear_project": {
+          "default": false,
+          "title": "Clear Project",
+          "type": "boolean"
+        },
+        "clear_section": {
+          "default": false,
+          "title": "Clear Section",
+          "type": "boolean"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "INBOX",
+                "NEXT",
+                "IN_PROGRESS",
+                "WAITING",
+                "COMPLETED",
+                "ARCHIVED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        },
+        "recurrence_rule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recurrence Rule"
+        },
+        "clear_repeat": {
+          "default": false,
+          "title": "Clear Repeat",
+          "type": "boolean"
+        },
+        "reminder_offsets_minutes": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reminder Offsets Minutes"
+        },
+        "clear_reminders": {
+          "default": false,
+          "title": "Clear Reminders",
+          "type": "boolean"
+        },
+        "snooze_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snooze Minutes"
+        },
+        "add_tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Add Tags",
+          "type": "array"
+        },
+        "remove_tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Remove Tags",
+          "type": "array"
+        },
+        "clear_tags": {
+          "default": false,
+          "title": "Clear Tags",
+          "type": "boolean"
+        },
+        "add_subtasks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Add Subtasks",
+          "type": "array"
+        },
+        "complete_subtask": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Complete Subtask"
+        },
+        "reopen_subtask": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reopen Subtask"
+        },
+        "remove_subtask": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remove Subtask"
+        },
+        "rename_subtask_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rename Subtask From"
+        },
+        "rename_subtask_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rename Subtask To"
+        },
+        "shift_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shift Days"
+        },
+        "shift_minutes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shift Minutes"
         }
       },
       "title": "Changes",
@@ -74,7 +341,9 @@
           "enum": [
             "update",
             "complete",
+            "reopen",
             "delete",
+            "copy",
             "query"
           ],
           "title": "Action",
@@ -97,7 +366,34 @@
           "default": {
             "title": null,
             "priority": null,
-            "due_date": null
+            "due_date": null,
+            "due_time": null,
+            "description": null,
+            "append_description": null,
+            "clear_description": false,
+            "project_id": null,
+            "section_name": null,
+            "clear_date": false,
+            "clear_time": false,
+            "clear_project": false,
+            "clear_section": false,
+            "status": null,
+            "recurrence_rule": null,
+            "clear_repeat": false,
+            "reminder_offsets_minutes": null,
+            "clear_reminders": false,
+            "snooze_minutes": null,
+            "add_tags": [],
+            "remove_tags": [],
+            "clear_tags": false,
+            "add_subtasks": [],
+            "complete_subtask": null,
+            "reopen_subtask": null,
+            "remove_subtask": null,
+            "rename_subtask_from": null,
+            "rename_subtask_to": null,
+            "shift_days": null,
+            "shift_minutes": null
           }
         },
         "period": {
@@ -376,7 +672,9 @@
       "enum": [
         "create_tasks",
         "update_task",
+        "copy_task",
         "complete_task",
+        "reopen_task",
         "delete_task",
         "query_tasks",
         "unsupported",

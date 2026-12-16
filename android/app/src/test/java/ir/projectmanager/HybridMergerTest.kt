@@ -212,4 +212,37 @@ class HybridMergerTest {
         assertEquals(LocalTime.of(8, 0), row.time)
         assertEquals(0, row.reminder)
     }
+
+    @Test fun mergesSubtasksAndSectionCommands() {
+        val createJson = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "1")
+                    .put("title", "آماده‌سازی گزارش")
+                    .put("source_span", "آماده‌سازی گزارش با زیرکارهای جمع‌آوری داده و ارسال")
+                    .put("confidence", 0.95)
+                    .put("subtasks", JSONArray().put("جمع‌آوری داده").put("ارسال"))
+            ))
+        val created = HybridTaskMerger.merge(
+            OnlineTaskRawResult("آماده‌سازی گزارش با زیرکارهای جمع‌آوری داده و ارسال", JSONObject(), createJson, false),
+            projects, emptyList(), sections, tasks, today, zone, null, null, null, true, emptyMap()
+        )
+        assertEquals(listOf("جمع‌آوری داده", "ارسال"), created.suggestions.single().subtasks)
+
+        val secJson = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "rename_section")
+            .put("tasks", JSONArray())
+            .put("command", JSONObject().put("action", "rename_section").put("target_section_id", "s1").put("new_section_name", "گزارش‌های ماهانه"))
+        val secOutcome = HybridTaskMerger.merge(
+            OnlineTaskRawResult("تغییر نام بخش", JSONObject(), secJson, false),
+            projects, emptyList(), sections, tasks, today, zone, null, null, null, true, emptyMap()
+        )
+        assertEquals("rename_section", secOutcome.command?.intent)
+        assertEquals(listOf("s1"), secOutcome.sectionTargets.map { it.id })
+        assertEquals("گزارش‌های ماهانه", secOutcome.command?.newSectionName)
+    }
 }

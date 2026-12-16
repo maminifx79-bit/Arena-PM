@@ -7,8 +7,13 @@ from .schema import Ambiguity, Match, Option, Question, Request, Result
 
 DAY = r"(?:MO|TU|WE|TH|FR|SA|SU)"
 RULE = re.compile(
-    rf"FREQ=(?:DAILY|YEARLY|WEEKLY;(?:INTERVAL=2;)?BYDAY={DAY}(?:,{DAY})*|MONTHLY;BYMONTHDAY=(?:[1-9]|[12]\d|3[01]))"
-    r"(?:;COUNT=[1-9][0-9]*|;UNTIL=[0-9]{8})?"
+    rf"FREQ=(?:"
+    rf"DAILY(?:;INTERVAL=[1-9][0-9]*)?"
+    rf"|WEEKLY(?:;INTERVAL=[1-9][0-9]*)?;BYDAY={DAY}(?:,{DAY})*"
+    rf"|MONTHLY(?:;INTERVAL=[1-9][0-9]*)?;BYMONTHDAY=(?:-1|[1-9]|[12]\d|3[01])"
+    rf"|YEARLY(?:;INTERVAL=[1-9][0-9]*)?(?:;BYMONTH=(?:[1-9]|1[0-2]))?(?:;BYMONTHDAY=(?:-1|[1-9]|[12]\d|3[01]))?"
+    rf")"
+    r"(?:;COUNT=[1-9][0-9]*|;UNTIL=[0-9]{8})?(?:;X-CAL=SOLAR)?"
 )
 
 
@@ -42,7 +47,9 @@ def validate(raw: str, data: Request) -> Result:
     ids = {p.id for p in data.projects}
     actions = {
         "update_task": "update",
+        "copy_task": "copy",
         "complete_task": "complete",
+        "reopen_task": "reopen",
         "delete_task": "delete",
         "query_tasks": "query",
     }
@@ -65,6 +72,17 @@ def validate(raw: str, data: Request) -> Result:
                     ],
                 )
             )
+        elif command.changes is not None:
+            if command.changes.project_id is not None and command.changes.project_id not in ids:
+                command.changes.project_id = None
+            if command.changes.due_time is not None and not re.fullmatch(
+                r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", command.changes.due_time
+            ):
+                command.changes.due_time = None
+            if command.changes.recurrence_rule is not None and not RULE.fullmatch(
+                command.changes.recurrence_rule
+            ):
+                command.changes.recurrence_rule = None
     else:
         result.command = None
     if result.intent != "create_tasks":
@@ -94,6 +112,7 @@ def validate(raw: str, data: Request) -> Result:
         if task.client_temp_id in seen:
             raise ValueError("duplicate client_temp_id")
         seen.add(task.client_temp_id)
+        task.subtasks = [s.strip() for s in task.subtasks if s.strip()]
         kept.append(task)
 
         def flag(field, reason):

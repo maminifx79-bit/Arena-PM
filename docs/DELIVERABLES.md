@@ -104,6 +104,7 @@
 - `android/app/src/main/java/ir/projectmanager/NoteAlerts.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteAudio.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteCorrection.kt`
+- `android/app/src/main/java/ir/projectmanager/NoteIntelligence.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteLanguage.kt`
 - `android/app/src/main/java/ir/projectmanager/NoteSpace.kt`
 - `android/app/src/main/java/ir/projectmanager/Notes.kt`
@@ -168,6 +169,7 @@
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/projectmanager/HybridMergerTest.kt`
 - `android/app/src/test/java/ir/projectmanager/LocalCommandTest.kt`
+- `android/app/src/test/java/ir/projectmanager/NoteIntelligenceTest.kt`
 - `android/app/src/test/java/ir/projectmanager/NoteLanguageTest.kt`
 - `android/app/src/test/java/ir/projectmanager/OnlineProtocolTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PermissionSetupTest.kt`

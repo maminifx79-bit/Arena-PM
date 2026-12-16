@@ -132,7 +132,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 val options = segment.choices()
                 val candidate = if (!notes && (segment.uncertain || options.isNotEmpty()))
                     SpeechContext.choose(segment.words,options,names) else segment.words
-                val baseCorrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
+                val noteCleaned = if (notes) SpeechText.cleanForNote(candidate) else candidate
+                val baseCorrected = if (notes) personal.apply(glossary.apply(noteCleaned)) else glossary.apply(noteCleaned)
                 val wordFixed = AdaptiveMemory.applyWords(baseCorrected, learnedRaw)
                 val corrected = if (notes) wordFixed else AdaptiveMemory.applyPatterns(wordFixed, learnedPatternsRaw)
                 val words = if (notes) corrected else SpeechText.taskSegment(corrected)
@@ -198,7 +199,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                     }
                     PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
                         if (stop.get()) return@session
-                        if (useOnlineSpeech && customAudioStt) {
+                        if (useOnlineSpeech) {
                             cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
                         }
                         var frames = 0

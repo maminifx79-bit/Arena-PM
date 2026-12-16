@@ -3,6 +3,7 @@ package ir.projectmanager
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class HybridTaskOutcome(
@@ -10,6 +11,7 @@ internal data class HybridTaskOutcome(
     val command: LocalCommand? = null,
     val commandTargets: List<Task> = emptyList(),
     val projectTargets: List<Project> = emptyList(),
+    val sectionTargets: List<Section> = emptyList(),
     val suggestions: List<Suggestion> = emptyList(),
     val usedAudioStt: Boolean = false,
 )
@@ -24,6 +26,20 @@ data class OnlineNoteOutcome(
 )
 
 internal object HybridTaskMerger {
+    private fun stringList(arr: JSONArray?): List<String> = buildList {
+        if (arr != null) for (j in 0 until arr.length()) {
+            val s = arr.optString(j).trim()
+            if (s.isNotBlank()) add(s)
+        }
+    }.distinct()
+
+    private fun intList(arr: JSONArray?): List<Int> = buildList {
+        if (arr != null) for (j in 0 until arr.length()) {
+            val v = arr.optInt(j, Int.MIN_VALUE)
+            if (v in -525600..525600) add(v)
+        }
+    }.distinct()
+
     fun merge(
         raw: OnlineTaskRawResult,
         projects: List<Project>,
@@ -45,11 +61,16 @@ internal object HybridTaskMerger {
         val validProjects = projects.filter { it.deleted_at == null && !it.is_archived }.associateBy { it.id }
         val sectionByProject = sections.filterNot { it.archived }.groupBy { it.project_id }
 
-        if (intent in setOf("create_project", "rename_project", "archive_project", "unarchive_project", "delete_project")) {
+        if (intent in setOf("create_project", "rename_project", "update_project", "archive_project", "unarchive_project", "delete_project")) {
             val cmd = resp.getJSONObject("command")
             val targetId = cmd.optString("target_project_id").takeIf { it.isNotBlank() && !cmd.isNull("target_project_id") }
             val newName = cmd.optString("new_project_name").takeIf { it.isNotBlank() && !cmd.isNull("new_project_name") }?.trim()
             val keepTasks = cmd.optBoolean("keep_tasks", true)
+            val moveToId = cmd.optString("move_to_project_id").takeIf { it.isNotBlank() && !cmd.isNull("move_to_project_id") && it in validProjects }
+            val desc = cmd.optString("description").takeIf { it.isNotBlank() && !cmd.isNull("description") }?.trim()
+            val clearDesc = cmd.optBoolean("clear_description", false)
+            val colorIdx = if (cmd.has("color_index") && !cmd.isNull("color_index")) cmd.optInt("color_index").takeIf { it in 0..4 } else null
+            val isDefault = if (cmd.has("is_default") && !cmd.isNull("is_default")) cmd.optBoolean("is_default") else null
             val matchedProjects = if (intent == "create_project") emptyList()
             else projects.filter { it.id == targetId && it.deleted_at == null }
             val local = LocalCommand(
@@ -57,7 +78,17 @@ internal object HybridTaskMerger {
                 target = matchedProjects.firstOrNull()?.name.orEmpty(),
                 projectTarget = matchedProjects.firstOrNull()?.name,
                 newProjectName = newName,
-                keepTasksOnDelete = keepTasks,
+                keepTasksOnDelete = keepTasks && moveToId == null,
+                projectDescription = desc,
+                clearProjectDescription = clearDesc,
+                projectColor = colorIdx,
+                setDefaultProject = isDefault,
+                addProjectAliases = stringList(cmd.optJSONArray("add_aliases")),
+                removeProjectAliases = stringList(cmd.optJSONArray("remove_aliases")),
+                addProjectKeywords = stringList(cmd.optJSONArray("add_keywords")),
+                removeProjectKeywords = stringList(cmd.optJSONArray("remove_keywords")),
+                deleteProjectMoveTo = moveToId?.let { validProjects[it]?.name },
+                deleteProjectMoveToId = moveToId,
             )
             return HybridTaskOutcome(
                 transcript = transcript,
@@ -67,13 +98,52 @@ internal object HybridTaskMerger {
             )
         }
 
-        if (intent in setOf("update_task", "complete_task", "reopen_task", "delete_task", "copy_task", "query_tasks")) {
+        if (intent in setOf("create_section", "rename_section", "move_section", "duplicate_section", "archive_section", "unarchive_section", "reorder_section", "delete_section")) {
+            val cmd = resp.getJSONObject("command")
+            val targetSecId = cmd.optString("target_section_id").takeIf { it.isNotBlank() && !cmd.isNull("target_section_id") }
+            val targetSecName = cmd.optString("target_section_name").takeIf { it.isNotBlank() && !cmd.isNull("target_section_name") }?.trim()
+            val projId = cmd.optString("project_id").takeIf { it.isNotBlank() && !cmd.isNull("project_id") && it in validProjects }
+                ?: cmd.optString("destination_project_id").takeIf { it.isNotBlank() && !cmd.isNull("destination_project_id") && it in validProjects }
+            val newName = cmd.optString("new_section_name").takeIf { it.isNotBlank() && !cmd.isNull("new_section_name") }?.trim()
+            val delta = if (cmd.has("reorder_delta") && !cmd.isNull("reorder_delta")) cmd.optInt("reorder_delta") else null
+            val matchedSections = when {
+                intent == "create_section" -> emptyList()
+                targetSecId != null -> sections.filter { it.id == targetSecId }
+                targetSecName != null -> {
+                    val pool = if (intent == "unarchive_section") sections.filter { it.archived } else sections.filterNot { it.archived }
+                    val k = Persian.looseKey(targetSecName)
+                    val scoped = if (projId != null) pool.filter { it.project_id == projId } else pool
+                    scoped.filter { Persian.looseKey(it.name) == k }
+                }
+                else -> emptyList()
+            }
+            val local = LocalCommand(
+                intent = intent,
+                targetSectionName = matchedSections.firstOrNull()?.name ?: targetSecName,
+                targetSectionId = matchedSections.firstOrNull()?.id ?: targetSecId,
+                newSectionName = newName,
+                sectionProjectName = projId?.let { validProjects[it]?.name },
+                sectionProjectId = projId,
+                destinationProject = projId?.let { validProjects[it]?.name },
+                destinationProjectId = projId,
+                reorderDelta = delta,
+            )
+            return HybridTaskOutcome(
+                transcript = transcript,
+                command = local,
+                sectionTargets = matchedSections,
+                usedAudioStt = raw.usedAudioStt,
+            )
+        }
+
+        if (intent in setOf("update_task", "complete_task", "reopen_task", "delete_task", "restore_task", "purge_task", "empty_trash", "copy_task", "query_tasks")) {
             val cmd = resp.getJSONObject("command")
             val targetId = cmd.optString("target_task_id").takeIf { it.isNotBlank() && !cmd.isNull("target_task_id") }
             val changes = cmd.optJSONObject("changes")
+            val period = cmd.optString("period").takeIf { it.isNotBlank() && !cmd.isNull("period") }
             val nextDate = changes?.optString("due_date")?.takeIf { it.isNotBlank() && !changes.isNull("due_date") }
                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                ?: when (cmd.optString("period")) {
+                ?: when (period) {
                     "today" -> today
                     "tomorrow" -> today.plusDays(1)
                     else -> null
@@ -83,37 +153,83 @@ internal object HybridTaskMerger {
             val nextPriority = changes?.optString("priority")?.takeIf { it in setOf("none", "low", "normal", "high", "urgent") }
             val nextTitle = changes?.optString("title")?.takeIf { it.isNotBlank() && !changes.isNull("title") }?.trim()
             val nextDesc = changes?.optString("description")?.takeIf { !changes.isNull("description") }?.trim()
+            val appendDesc = changes?.optString("append_description")?.takeIf { it.isNotBlank() && !changes.isNull("append_description") }?.trim()
+            val clearDesc = changes?.optBoolean("clear_description", false) == true
             val nextProjId = changes?.optString("project_id")?.takeIf { it.isNotBlank() && !changes.isNull("project_id") && it in validProjects }
             val nextSecName = changes?.optString("section_name")?.takeIf { it.isNotBlank() && !changes.isNull("section_name") }?.trim()
             val clearProj = changes?.optBoolean("clear_project", false) == true
+            val clearSec = changes?.optBoolean("clear_section", false) == true
             val clearDate = changes?.optBoolean("clear_date", false) == true
             val clearTime = changes?.optBoolean("clear_time", false) == true
+            val newStatus = changes?.optString("status")?.takeIf { it in setOf("INBOX", "NEXT", "IN_PROGRESS", "WAITING", "COMPLETED", "ARCHIVED") }
+            val newRepeat = changes?.optString("recurrence_rule")?.takeIf { it.startsWith("FREQ=") }
+            val clearRepeat = changes?.optBoolean("clear_repeat", false) == true
+            val setReminders = if (changes?.has("reminder_offsets_minutes") == true && !changes.isNull("reminder_offsets_minutes")) {
+                intList(changes.optJSONArray("reminder_offsets_minutes"))
+            } else null
+            val clearReminders = changes?.optBoolean("clear_reminders", false) == true
+            val snoozeMin = if (changes?.has("snooze_minutes") == true && !changes.isNull("snooze_minutes")) {
+                changes.optInt("snooze_minutes").takeIf { it in 1..525600 }
+            } else null
+            val shiftDays = if (changes?.has("shift_days") == true && !changes.isNull("shift_days")) changes.optInt("shift_days") else null
+            val shiftMinutes = if (changes?.has("shift_minutes") == true && !changes.isNull("shift_minutes")) changes.optInt("shift_minutes") else null
 
-            val matched = if (targetId != null) {
-                tasks.filter {
-                    it.id == targetId && it.deleted_at == null &&
-                        (if (intent == "reopen_task") it.is_completed else !it.is_completed)
-                }
-            } else {
-                LocalCommand(intent, date = nextDate, priority = nextPriority).matches(tasks)
+            val queryFilter = when (period) {
+                "week" -> "week"
+                "overdue" -> "overdue"
+                else -> cmd.optString("filter").takeIf { it.isNotBlank() && !cmd.isNull("filter") }
             }
-            val resolvedSecId = resolveSection(nextProjId ?: matched.firstOrNull()?.project_id, nextSecName.orEmpty(), sectionByProject)
+
+            val resolvedSecId = resolveSection(nextProjId ?: tasks.firstOrNull { it.id == targetId }?.project_id, nextSecName.orEmpty(), sectionByProject)
             val local = LocalCommand(
                 intent = intent,
-                target = matched.firstOrNull()?.title.orEmpty(),
+                target = tasks.firstOrNull { it.id == targetId }?.title.orEmpty(),
                 date = nextDate,
                 priority = nextPriority,
                 time = nextTime,
                 newTitle = nextTitle,
                 newDescription = nextDesc,
+                appendDescription = appendDesc,
+                clearDescription = clearDesc,
                 destinationProject = nextProjId?.let { validProjects[it]?.name },
                 destinationSection = nextSecName,
                 clearProject = clearProj,
+                clearSection = clearSec,
                 clearDate = clearDate,
                 clearTime = clearTime,
                 destinationProjectId = nextProjId,
                 destinationSectionId = resolvedSecId,
+                shiftDays = shiftDays,
+                shiftMinutes = shiftMinutes,
+                newStatus = newStatus,
+                newRepeat = newRepeat,
+                clearRepeat = clearRepeat,
+                setReminders = setReminders,
+                clearReminders = clearReminders,
+                snoozeMinutes = snoozeMin,
+                addTags = stringList(changes?.optJSONArray("add_tags")),
+                removeTags = stringList(changes?.optJSONArray("remove_tags")),
+                clearTags = changes?.optBoolean("clear_tags", false) == true,
+                addSubtasks = stringList(changes?.optJSONArray("add_subtasks")),
+                completeSubtask = changes?.optString("complete_subtask")?.takeIf { it.isNotBlank() && !changes.isNull("complete_subtask") }?.trim(),
+                reopenSubtask = changes?.optString("reopen_subtask")?.takeIf { it.isNotBlank() && !changes.isNull("reopen_subtask") }?.trim(),
+                removeSubtask = changes?.optString("remove_subtask")?.takeIf { it.isNotBlank() && !changes.isNull("remove_subtask") }?.trim(),
+                renameSubtaskFrom = changes?.optString("rename_subtask_from")?.takeIf { it.isNotBlank() && !changes.isNull("rename_subtask_from") }?.trim(),
+                renameSubtaskTo = changes?.optString("rename_subtask_to")?.takeIf { it.isNotBlank() && !changes.isNull("rename_subtask_to") }?.trim(),
+                queryFilter = queryFilter,
             )
+
+            val matched = when {
+                intent == "empty_trash" -> emptyList()
+                targetId != null -> tasks.filter {
+                    it.id == targetId && when (intent) {
+                        "restore_task", "purge_task" -> it.deleted_at != null
+                        "reopen_task" -> it.deleted_at == null && it.is_completed
+                        else -> it.deleted_at == null && !it.is_completed
+                    }
+                }
+                else -> local.matches(tasks, today)
+            }
             return HybridTaskOutcome(transcript, command = local, commandTargets = matched, usedAudioStt = raw.usedAudioStt)
         }
 
@@ -178,13 +294,7 @@ internal object HybridTaskMerger {
                 hint != null -> DayParts.clock(schedulePrefs, hint)
                 else -> null
             }
-            val rawOffsets = buildList {
-                val arr = item.optJSONArray("reminder_offsets_minutes")
-                if (arr != null) for (j in 0 until arr.length()) {
-                    val v = arr.optInt(j, Int.MIN_VALUE)
-                    if (v in -525600..525600) add(v)
-                }
-            }.distinct()
+            val rawOffsets = intList(item.optJSONArray("reminder_offsets_minutes"))
             val offlineOffsets = offlineMatch?.let { listOfNotNull(it.reminder) + it.extraReminders }.orEmpty()
             val offsets = if (date != null && resolvedTime != null) {
                 when {
@@ -203,6 +313,9 @@ internal object HybridTaskMerger {
                     if (tag.isNotBlank()) add(tag)
                 }
             }.distinct()
+            val subtasks = stringList(item.optJSONArray("subtasks"))
+                .ifEmpty { offlineMatch?.subtasks.orEmpty() }
+                .distinct()
             val ambiguities = item.optJSONArray("ambiguities")
             val needsReview = (ambiguities != null && ambiguities.length() > 0) ||
                 item.optDouble("confidence", 1.0) < 0.65
@@ -222,6 +335,7 @@ internal object HybridTaskMerger {
                 repeat = repeat,
                 tags = tags,
                 needsReview = needsReview,
+                subtasks = subtasks,
             )
         }
         return HybridTaskOutcome(transcript, suggestions = out, usedAudioStt = raw.usedAudioStt)

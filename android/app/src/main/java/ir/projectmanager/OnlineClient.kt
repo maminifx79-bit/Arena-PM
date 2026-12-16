@@ -214,17 +214,29 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 completedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
             }
             if (completedArr.length() > 0) put("completed_tasks_for_commands", completedArr)
+            val trashedArr = JSONArray()
+            for (t in req.openTasks.filter { it.deleted_at != null }.take(40)) {
+                trashedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
+            }
+            if (trashedArr.length() > 0) put("trashed_tasks_for_commands", trashedArr)
             val archivedArr = JSONArray()
             for (p in req.projects.filter { it.is_archived && it.deleted_at == null }.take(40)) {
                 archivedArr.put(JSONObject().put("id", p.id).put("name", p.name))
             }
             if (archivedArr.length() > 0) put("archived_projects", archivedArr)
+            val sectionsArr = JSONArray()
+            for (s in req.sections.take(120)) {
+                sectionsArr.put(JSONObject().put("id", s.id).put("project_id", s.project_id).put("name", s.name).put("archived", s.archived))
+            }
+            if (sectionsArr.length() > 0) put("sections", sectionsArr)
         }
         val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
         val parsed = JSONObject(stripFences(content))
         val verifyReq = JSONObject(requestJson.toString()).apply {
             userPayload.optJSONArray("completed_tasks_for_commands")?.let { put("completed_tasks_for_commands", it) }
+            userPayload.optJSONArray("trashed_tasks_for_commands")?.let { put("trashed_tasks_for_commands", it) }
             userPayload.optJSONArray("archived_projects")?.let { put("archived_projects", it) }
+            userPayload.optJSONArray("sections")?.let { put("sections", it) }
         }
         VoiceContract.verify(parsed, verifyReq)
         OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
@@ -331,7 +343,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 schedulePrefs = req.schedulePrefs,
                 adaptiveProjects = adaptiveProjects,
             )
-            // If backend schema returned unsupported/needs_clarification for a project/copy/reopen command,
+            // If backend schema returned unsupported/needs_clarification for a project/section/trash/extended command,
             // handle it cleanly on the cloud-corrected transcript.
             if (merged.command == null && merged.suggestions.isEmpty() && config.mode == OnlineMode.BACKEND) {
                 val localCmd = LocalCommand.parse(SpeechText.normalizeColloquial(merged.transcript), today, req.schedulePrefs)
@@ -340,8 +352,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     return@withContext HybridTaskOutcome(
                         transcript = merged.transcript,
                         command = localCmd,
-                        commandTargets = if (localCmd.isProjectCommand) emptyList() else localCmd.matches(req.openTasks),
+                        commandTargets = if (localCmd.isProjectCommand || localCmd.isSectionCommand) emptyList() else localCmd.matches(req.openTasks, today),
                         projectTargets = if (localCmd.isProjectCommand) localCmd.matchesProjects(req.projects, req.aliases) else emptyList(),
+                        sectionTargets = if (localCmd.isSectionCommand) localCmd.matchesSections(req.sections, req.projects, req.aliases) else emptyList(),
                         usedAudioStt = merged.usedAudioStt,
                     )
                 }
@@ -381,8 +394,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             return@withContext HybridTaskOutcome(
                 transcript = resolved,
                 command = action,
-                commandTargets = if (action.isProjectCommand) emptyList() else action.matches(req.openTasks),
+                commandTargets = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(req.openTasks, today),
                 projectTargets = if (action.isProjectCommand) action.matchesProjects(req.projects, req.aliases) else emptyList(),
+                sectionTargets = if (action.isSectionCommand) action.matchesSections(req.sections, req.projects, req.aliases) else emptyList(),
                 usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
             )
         }
@@ -422,48 +436,35 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             knownTerms = knownTerms,
             adaptiveWords = adaptiveWords,
         )
-        val cleaned = SpeechText.clean(resolved, false).ifBlank { resolved }
-        val spaced = NoteLanguage.spacing(cleaned)
-        val formatted = SmartNote.suggest(NoteLanguage.quantities(spaced)).ifBlank { spaced }
-        val suggestedTitle = if (req.title.isBlank()) {
-            formatted.lineSequence()
-                .map { line -> line.trim().removePrefix("#").removePrefix("-").removePrefix("•").trim() }
-                .firstOrNull { line -> line.isNotBlank() }
-                ?.take(48)
-        } else null
+        val cleaned = SpeechText.cleanForNote(resolved).ifBlank { resolved }
+        val prefsWithAdaptive = req.prefs.toMutableMap().apply {
+            if (adaptiveWords.isNotBlank() && isNullOrEmpty("adaptive.words")) put("adaptive.words", adaptiveWords)
+        }
+        val analysis = NoteIntelligence.analyze(
+            rawBody = cleaned,
+            title = req.title,
+            notebookName = req.notebook,
+            today = req.now.toLocalDate(),
+            projects = req.projects,
+            aliases = emptyList(),
+            sections = req.sections,
+            prefs = prefsWithAdaptive,
+            prefix = req.precedingContext,
+        )
+        val formatted = analysis.formattedBody.ifBlank { NoteLanguage.spacing(cleaned) }
+        val suggestedTitle = if (req.title.isBlank()) analysis.suggestedTitle else null
         val summary = if (req.mode == "summarize" || (req.mode == "dictation" && formatted.length >= 260)) {
-            buildExtractiveSummary(formatted)
+            analysis.summary ?: buildExtractiveSummary(formatted)
         } else null
-        val extracted = if (req.mode == "extract_tasks") {
-            val today = req.now.toLocalDate()
-            val vocab = ProjectVocabulary.build(req.projects, emptyList(), emptyList(), adaptiveKeywords = adaptiveProjects)
-            val clauses = formatted.split('\n', '؛', '.', '؟')
-                .map { it.trim().removePrefix("-").removePrefix("•").trim() }
-                .filter { it.length >= 4 && !isPastNarrativeClause(it) }
-                .take(20)
-            clauses.flatMap { clause ->
-                QuickParser.parse(
-                    clause, today, vocab, null, null, req.sections, null,
-                    compact = true, voice = false, now = req.now.toLocalTime(),
-                    schedulePrefs = req.prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic", "undated", "alsoDue") }
-                )
-            }.distinctBy { Persian.key(it.title) to it.date }.take(15)
-        } else emptyList()
+        val extracted = if (req.mode == "extract_tasks") analysis.extractedTasks else emptyList()
         OnlineNoteOutcome(
-            correctedTranscript = resolved,
+            correctedTranscript = cleaned,
             suggestedTitle = suggestedTitle,
             formattedBody = formatted,
             summary = summary,
             extractedTasks = extracted,
             usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
         )
-    }
-
-    private fun isPastNarrativeClause(clause: String): Boolean {
-        val norm = Persian.normalize(clause)
-        val hasActionCue = Regex("(?:^| )(?:فردا|پس فردا|امشب|باید|لازمه|می ?خوام|می ?خواهم|قرار شد|قراره|ساعت|بخرم|بفرستم|بگیرم|تماس|زنگ|ارسال|پرداخت|بررسی)(?: |$)").containsMatchIn(norm)
-        if (hasActionCue) return false
-        return Regex("(?:^| )(?:بود|بودم|بودیم|بودند|شد|شدم|شدیم|شدند|داشتم|داشتیم|داشتند|رفتم|رفتیم|کردم|کردیم|خریدیم|فرستادیم|گفتم|گفتیم|دیدم|دیدیم)$").containsMatchIn(norm)
     }
 
     internal fun resolveAlternatives(
@@ -970,6 +971,14 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             "اس ام اس" to "پیامک",
             "هم اهنگ" to "هماهنگ",
             "یاد آوری" to "یادآوری",
+            "زیر کار" to "زیرکار",
+            "پیش فرض" to "پیش‌فرض",
+            "پس فردا" to "پس‌فردا",
+            "یک شنبه" to "یک‌شنبه",
+            "سه شنبه" to "سه‌شنبه",
+            "پنج شنبه" to "پنج‌شنبه",
+            "در حال انجام" to "در حال انجام",
+            "بی زحمت" to "بی‌زحمت",
         )
         private val commonPersianTokens = setOf(
             "امروز", "فردا", "پسفردا", "امشب", "دیروز", "ساعت", "دقیقه", "پروژه", "سکشن", "بخش",
@@ -977,27 +986,33 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             "گزارش", "فاکتور", "قرارداد", "پوستر", "لوگو", "تماس", "جلسه", "خرید", "پرداخت",
             "ارسال", "بررسی", "تمدید", "پیگیری", "هماهنگی", "بفرستم", "بخرم", "بگیرم", "بزنم",
             "بدم", "کنم", "دارم", "انجام", "ثبت", "تکمیل", "حذف", "فوری", "مهم", "اولویت",
-            "یادآوری", "یادم", "بنداز", "میخوام", "میخواهم", "باید", "لطفا", "سلام",
+            "یادآوری", "یادم", "بنداز", "میخوام", "میخواهم", "میخام", "باید", "لطفا", "سلام",
             "قبض", "برق", "تلفن", "اینترنت", "نان", "شیر", "دکتر", "پزشک", "دارو", "باشگاه",
             "بایگانی", "آرشیو", "کپی", "منتقل", "جابجا", "جابهجا", "ویرایش", "عنوان", "ورودی",
+            "سطل", "زباله", "بازیابی", "برگردان", "برگردون", "خالی", "دوباره", "تکرار", "یادآور",
+            "اسنوز", "تعویق", "زیرکار", "تگ", "برچسب", "وضعیت", "انتظار", "توضیحات", "رنگ", "پیشفرض",
+            "بذار", "بگذار", "ببر", "عوض", "بکن", "بده", "بزن", "بردار", "بساز", "بگیر",
             "هرماه", "ماهانه", "هفتگی", "روزانه", "سالانه", "یکم", "اول", "آخر", "دوازدهم", "پانزدهم",
             "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
         )
         private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
 انتخاب intent از میان:
-create_tasks, update_task, copy_task, complete_task, reopen_task, delete_task, query_tasks,
-create_project, rename_project, archive_project, unarchive_project, delete_project, needs_clarification, unsupported.
+create_tasks, update_task, copy_task, complete_task, reopen_task, delete_task, restore_task, purge_task, empty_trash, query_tasks,
+create_project, rename_project, update_project, archive_project, unarchive_project, delete_project,
+create_section, rename_section, move_section, duplicate_section, archive_section, unarchive_section, reorder_section, delete_section,
+needs_clarification, unsupported.
 اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود استفاده کن.
 قوانین مهم:
-۱. فقط شناسه‌های projects، archived_projects، open_tasks_for_commands و completed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
+۱. فقط شناسه‌های projects، archived_projects، sections، open_tasks_for_commands، completed_tasks_for_commands و trashed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
 ۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی).
 ۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده.
 ۴. اگر کار تکرارشونده است (مثل هر روز، هر هفته، هر ماه یکم، آخر هر ماه، هر سه ماه، هر سال) recurrence_rule را با فرمت RRULE بنویس؛ برای تکرارهای ماهانه یا سالانهٔ تقویم شمسی حتماً `;X-CAL=SOLAR` در انتهای آن بیاور (مثل `FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR` یا `FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR`) و due_date را اولین رخداد از now_local به بعد بگذار.
-۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار.
-۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
-۷. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project) و tasks=[] باشد.
-۸. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands باشد.
-۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ archive_project/delete_project با target_project_id از projects؛ unarchive_project با target_project_id از archived_projects و tasks=[]."""
+۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار. اگر در گفتار زیرکار یا چک‌لیست («با زیرکارهای ...»، «شامل مراحل ...») آمده، آرایه subtasks را پر کن.
+۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags، subtasks و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
+۷. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, append_description, clear_description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project, clear_section, status, recurrence_rule, clear_repeat, reminder_offsets_minutes, clear_reminders, snooze_minutes, add_tags, remove_tags, clear_tags, add_subtasks, complete_subtask, reopen_subtask, remove_subtask, rename_subtask_from, rename_subtask_to, shift_days, shift_minutes) و tasks=[] باشد.
+۸. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands؛ برای بازیابی یا حذف همیشگی از سطل (restore_task, purge_task): target_task_id از trashed_tasks_for_commands؛ برای empty_trash فقط action="empty_trash" باشد.
+۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ update_project با target_project_id و فیلدهای تغییریافته (new_project_name, description, clear_description, color_index 0..4, is_default, add_aliases, remove_aliases, add_keywords, remove_keywords)؛ archive_project/delete_project با target_project_id از projects (و در delete_project اختیاری keep_tasks یا move_to_project_id)؛ unarchive_project با target_project_id از archived_projects.
+۱۰. برای مدیریت بخش (section): create_section با new_section_name و project_id؛ سایر دستورات بخش با target_section_id از sections (یا target_section_name) و فیلد مربوطه (new_section_name، destination_project_id، reorder_delta) و tasks=[]."""
 
         private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل و ویرایش هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
 {

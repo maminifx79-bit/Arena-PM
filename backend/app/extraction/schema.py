@@ -5,6 +5,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 Priority = Literal["none", "low", "normal", "high", "urgent"]
+TaskStatus = Literal[
+    "INBOX", "NEXT", "IN_PROGRESS", "WAITING", "COMPLETED", "ARCHIVED"
+]
 
 
 class Project(BaseModel):
@@ -98,10 +101,37 @@ class Changes(BaseModel):
     title: str | None = None
     priority: Priority | None = None
     due_date: date | None = None
+    due_time: str | None = None
+    description: str | None = None
+    append_description: str | None = None
+    clear_description: bool = False
+    project_id: str | None = None
+    section_name: str | None = None
+    clear_date: bool = False
+    clear_time: bool = False
+    clear_project: bool = False
+    clear_section: bool = False
+    status: TaskStatus | None = None
+    recurrence_rule: str | None = None
+    clear_repeat: bool = False
+    reminder_offsets_minutes: list[int] | None = None
+    clear_reminders: bool = False
+    snooze_minutes: int | None = None
+    add_tags: list[str] = []
+    remove_tags: list[str] = []
+    clear_tags: bool = False
+    add_subtasks: list[str] = []
+    complete_subtask: str | None = None
+    reopen_subtask: str | None = None
+    remove_subtask: str | None = None
+    rename_subtask_from: str | None = None
+    rename_subtask_to: str | None = None
+    shift_days: int | None = None
+    shift_minutes: int | None = None
 
 
 class Command(BaseModel):
-    action: Literal["update", "complete", "delete", "query"]
+    action: Literal["update", "complete", "reopen", "delete", "copy", "query"]
     target_task_id: str | None = None
     changes: Changes = Changes()
     period: Literal["today", "tomorrow", "week", "overdue"] | None = None
@@ -112,7 +142,9 @@ class Result(BaseModel):
     intent: Literal[
         "create_tasks",
         "update_task",
+        "copy_task",
         "complete_task",
+        "reopen_task",
         "delete_task",
         "query_tasks",
         "unsupported",

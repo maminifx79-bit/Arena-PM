@@ -25,6 +25,7 @@ data class Suggestion(
     val namedProject: Boolean = false,
     val extraReminders: List<Int> = emptyList(),
     val defaultedTime: Boolean = false,
+    val subtasks: List<String> = emptyList(),
 ) {
     // Quick-add rules use the chosen due day, not the recording day.
     fun repeatFor(day: LocalDate?): String? {
@@ -279,6 +280,8 @@ object QuickParser {
         }
 
     private val clock = SpokenClock.clock
+    private val timeRangeSpan = Regex("(?<!\\S)(?:از|بین) (ساعت (?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?) تا (?:ساعت )?(?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?(?!\\S)")
+    private val subtaskClause = Regex("(?:^| )(?:با|دارای) زیرکار(?:های|هاش)? ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور )")
     private val malformedTime = Regex("(?<!\\S)[0-9]+:[0-9]+(?!\\S)")
     private val offset = SpokenAlert.offset
     private val remind = SpokenAlert.remind
@@ -509,6 +512,21 @@ object QuickParser {
             if (route.warning.isNotEmpty()) warnings += route.warning
             val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toList()
             text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
+            val extractedSubtasks = mutableListOf<String>()
+            subtaskClause.find(text)?.let { sm ->
+                val rawSubs = sm.groupValues[1].trim()
+                extractedSubtasks += rawSubs.split(Regex("(?:\\s+و\\s+|\\s*[،,]\\s*)"))
+                    .map { it.trim() }.filter { it.isNotBlank() }
+                text = text.removeRange(sm.range).replace(Regex("\\s+"), " ").trim()
+            }
+            // Handle natural time ranges like «از ساعت ۳ تا ۵ عصر» by keeping start time cleanly
+            text = timeRangeSpan.replace(text) { rm ->
+                val rangeTailPeriod = Regex("(صبح|ظهر|عصر|شب|بعدازظهر|بامداد)$").find(rm.value)?.groupValues?.get(1)
+                val startPart = rm.groupValues[1].trim()
+                if (rangeTailPeriod != null && !Regex("(صبح|ظهر|عصر|شب|بعدازظهر|بامداد)").containsMatchIn(startPart)) {
+                    "$startPart $rangeTailPeriod"
+                } else startPart
+            }
             val priority = priorityTerms.entries.firstOrNull { it.value.containsMatchIn(text) }
             if (priority != null) text = text.replace(priority.value," ")
             val leads = offset.findAll(text).map { SpokenAlert.minutes(it) }.distinct().toMutableList()
@@ -670,6 +688,7 @@ object QuickParser {
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
             var title = text.replace(Regex("\\s+")," ").trim()
                 .removePrefix("یادم باشه ").removePrefix("یادم نره ").removePrefix("فراموش نکنم ")
+                .removePrefix("برام ثبت کن ").removePrefix("بهم یادآوری کن ").removePrefix("یادم بنداز ")
                 .removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.startsWith("باید ") && title.removePrefix("باید ").trim().contains(' ')) {
@@ -687,7 +706,7 @@ object QuickParser {
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted)
+                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted,extractedSubtasks)
         }
     }
 }

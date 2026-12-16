@@ -220,8 +220,8 @@ fun OnlineSetupDialog(
                 }
                 Text(
                     tr(
-                        "When ON, even without an API key, the app uses Android online Persian speech recognition (when available) + online lexical repair and adaptive memory. Adding an API key or PM server below enables full Whisper + LLM analysis. When OFF, the app stays 100% offline.",
-                        "وقتی روشن باشد، حتی بدون کلید API از تشخیص گفتار آنلاین اندروید (در صورت پشتیبانی دستگاه)، اصلاح آنلاین عبارات و حافظهٔ تطبیقی استفاده می‌شود. افزودن کلید یا سرور زیر هم Whisper و مدل زبانی کامل را فعال می‌کند. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین است."
+                        "When ON, even without an API key, the app uses Android online Persian speech recognition (when available) + online lexical repair and adaptive memory. Adding an API key or PM server below enables full Whisper + LLM analysis. When OFF, the app stays 100% offline with local smart formatting, summarization, task extraction, and full Persian voice commands.",
+                        "وقتی روشن باشد، حتی بدون کلید API از تشخیص گفتار آنلاین اندروید (در صورت پشتیبانی دستگاه)، اصلاح آنلاین عبارات و حافظهٔ تطبیقی استفاده می‌شود. افزودن کلید یا سرور زیر هم Whisper و مدل زبانی کامل را فعال می‌کند. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین با ویرایش هوشمند، خلاصه‌سازی، استخراج کار و فرمان‌های صوتی کامل کار می‌کند."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -529,7 +529,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     capture?.let { spoken ->
         val suggestionDay = when { page == Page.TODAY || (page == Page.FUTURE && calendar) -> day; page == Page.FUTURE -> today.plusDays(1); else -> null }
         QuickAdd(spoken,today,zone,suggestionDay,project?.id ?: projects.find { it.is_default && page != Page.INBOX }?.id,
-            projects.filterNot { it.is_archived },aliases,active,sections,initial,prefs,{ capture = null; initial = null }, allProjects = projects) { receipt ->
+            projects.filterNot { it.is_archived },aliases,active,sections,initial,prefs,{ capture = null; initial = null }, allProjects = projects, allTasks = all) { receipt ->
             val saved = receipt.rows
             capture = null
             initial = null

@@ -216,3 +216,43 @@ def test_thirty_one_warn_without_silent_loss(setup):
     with make() as api:
         result = api.post(url, json=body).json()
         assert len(result["tasks"]) == 31 and result["clarification_questions"]
+
+
+def test_solar_recurrence_subtasks_and_extended_commands(setup):
+    make, ai = setup
+    ai.result = {
+        "schema_version": "2.0",
+        "intent": "create_tasks",
+        "tasks": [
+            {
+                "client_temp_id": "1",
+                "title": "ارسال صورت وضعیت",
+                "source_span": "خرید و تماس",
+                "confidence": 0.9,
+                "recurrence_rule": "FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR",
+                "subtasks": ["جمع‌آوری ارقام", "  ", "ارسال فایل"],
+            }
+        ],
+    }
+    with make() as api:
+        result = api.post(url, json=body).json()
+        task = result["tasks"][0]
+        assert task["recurrence_rule"] == "FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR"
+        assert task["subtasks"] == ["جمع‌آوری ارقام", "ارسال فایل"]
+
+        ai.result = {
+            "schema_version": "2.0",
+            "intent": "copy_task",
+            "tasks": [],
+            "command": {
+                "action": "copy",
+                "target_task_id": "t1",
+                "changes": {"status": "IN_PROGRESS", "add_tags": ["فوری"]},
+            },
+        }
+        copied = api.post(
+            url,
+            json={**body, "open_tasks_for_commands": [{"id": "t1", "title": "گزارش"}]},
+        ).json()
+        assert copied["intent"] == "copy_task"
+        assert copied["command"]["changes"]["status"] == "IN_PROGRESS"

@@ -414,4 +414,28 @@ class QuickParserTest {
         ).single()
         assertEquals("FREQ=YEARLY", yearlyPlain.repeat)
     }
+
+    @Test fun extractsSubtasksTimeRangesAndFillerPrefixes() {
+        val today = LocalDate.of(2026, 12, 13)
+        val rangeTask = QuickParser.parse(
+            "فردا از ساعت ۳ تا ۵ عصر جلسه تیم رو بذار",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(LocalDate.of(2026, 12, 14), rangeTask.date)
+        assertEquals(LocalTime.of(15, 0), rangeTask.time)
+
+        val subtasked = QuickParser.parse(
+            "فردا خرید خانه با زیرکارهای خرید نان و شیر",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(listOf("خرید نان", "شیر"), subtasked.subtasks)
+        assertEquals(LocalDate.of(2026, 12, 14), subtasked.date)
+
+        val fillerLead = QuickParser.parse(
+            "برام ثبت کن فردا قبض برق رو پرداخت کنم",
+            today, emptyList(), voice = true
+        ).single()
+        assertFalse(fillerLead.title.contains("ثبت"), fillerLead.title)
+        assertTrue(fillerLead.title.contains("قبض برق"), fillerLead.title)
+    }
 }

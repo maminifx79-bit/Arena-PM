@@ -223,4 +223,78 @@ class LocalCommandTest {
         assertEquals(LocalDate.of(2026, 12, 22), rescheduleSolar.date)
         assertEquals(LocalTime.of(10, 0), rescheduleSolar.time)
     }
+
+    @Test fun extendedTaskProjectSectionAndTrashCommands() {
+        val statusCmd = LocalCommand.parse("وضعیت کار ارسال گزارش فروش رو بذار روی در حال انجام", today)!!
+        assertEquals("update_task", statusCmd.intent)
+        assertEquals("IN_PROGRESS", statusCmd.newStatus)
+        assertEquals(listOf("t1"), statusCmd.matches(tasks, today).map { it.id })
+
+        val repeatCmd = LocalCommand.parse("تکرار کار پرداخت فاکتور برق رو بذار هر ماه یکم", today)!!
+        assertEquals("update_task", repeatCmd.intent)
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR", repeatCmd.newRepeat)
+
+        val snoozeCmd = LocalCommand.parse("یادآور کار ارسال گزارش فروش رو ۱۵ دقیقه عقب بنداز", today)!!
+        assertEquals("update_task", snoozeCmd.intent)
+        assertEquals(15, snoozeCmd.snoozeMinutes)
+
+        val tagCmd = LocalCommand.parse("به کار ارسال گزارش فروش برچسب فوری و مالی اضافه کن", today)!!
+        assertEquals("update_task", tagCmd.intent)
+        assertEquals(listOf("فوری", "مالی"), tagCmd.addTags)
+
+        val subAdd = LocalCommand.parse("به کار ارسال گزارش فروش زیرکارهای بررسی ارقام و امضا اضافه کن", today)!!
+        assertEquals("update_task", subAdd.intent)
+        assertEquals(listOf("بررسی ارقام", "امضا"), subAdd.addSubtasks)
+
+        val subDone = LocalCommand.parse("زیرکار امضا از کار ارسال گزارش فروش رو تیک بزن", today)!!
+        assertEquals("update_task", subDone.intent)
+        assertEquals("امضا", subDone.completeSubtask)
+
+        val shiftCmd = LocalCommand.parse("کار ارسال گزارش فروش رو ۲ روز بنداز عقب", today)!!
+        assertEquals("update_task", shiftCmd.intent)
+        assertEquals(2, shiftCmd.shiftDays)
+
+        val bareCompound = LocalCommand.parse("ارسال گزارش فروش رو ببر به پروژه مالی و اولویتش رو فوری کن", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("update_task", bareCompound.intent)
+        assertEquals("p2", bareCompound.destinationProjectId)
+        assertEquals("urgent", bareCompound.priority)
+
+        val projColor = LocalCommand.parse("رنگ پروژه کاری رو بذار آبی", today)!!
+        assertEquals("update_project", projColor.intent)
+        assertEquals(3, projColor.projectColor)
+        assertEquals(listOf("p1"), projColor.matchesProjects(projects).map { it.id })
+
+        val projMoveDelete = LocalCommand.parse("پروژه کاری رو حذف کن و کارهاش رو ببر به پروژه مالی", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("delete_project", projMoveDelete.intent)
+        assertEquals("p2", projMoveDelete.deleteProjectMoveToId)
+
+        val createSec = LocalCommand.parse("توی پروژه کاری سکشن پیگیری بساز", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("create_section", createSec.intent)
+        assertEquals("پیگیری", createSec.newSectionName)
+        assertEquals("p1", createSec.sectionProjectId)
+
+        val renameSec = LocalCommand.parse("اسم سکشن حسابرسی رو عوض کن به ممیزی", today)!!
+        assertEquals("rename_section", renameSec.intent)
+        assertEquals("ممیزی", renameSec.newSectionName)
+        assertEquals(listOf("s1"), renameSec.matchesSections(sections, projects).map { it.id })
+
+        val archiveSec = LocalCommand.parse("سکشن فوری رو بایگانی کن", today)!!
+        assertEquals("archive_section", archiveSec.intent)
+        assertEquals(listOf("s2"), archiveSec.matchesSections(sections, projects).map { it.id })
+
+        val trashedList = tasks + Task(id = "t4", title = "قرارداد قدیمی", deleted_at = 1000L)
+        val restoreCmd = LocalCommand.parse("کار قرارداد قدیمی رو از سطل برگردون", today)!!
+        assertEquals("restore_task", restoreCmd.intent)
+        assertEquals(listOf("t4"), restoreCmd.matches(trashedList, today).map { it.id })
+
+        val emptyTrashCmd = LocalCommand.parse("سطل بازیابی رو خالی کن", today)!!
+        assertEquals("empty_trash", emptyTrashCmd.intent)
+
+        val queryOverdue = LocalCommand.parse("کارهای عقب افتاده رو نشون بده", today)!!
+        assertEquals("query_tasks", queryOverdue.intent)
+        assertEquals("overdue", queryOverdue.queryFilter)
+    }
 }

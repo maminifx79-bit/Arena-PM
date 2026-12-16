@@ -57,4 +57,13 @@ class SpeechTextTest {
         assertEquals("چک چک‌لیست", SpeechText.clean("چک چک‌لیست", true))
         assertEquals("تماس بگیرم", SpeechText.clean("تما تماس بگیرم", true))
     }
+
+    @Test fun clockPrioritySelfCorrectionsAndColloquialNormalization() {
+        assertEquals("فردا ساعت ده گزارش بفرستم", SpeechText.clean("فردا ساعت نه نه ببخشید ساعت ده گزارش بفرستم", true))
+        assertEquals("اولویت فوری خرید شیر", SpeechText.clean("اولویت معمولی نه ببخشید اولویت فوری خرید شیر", true))
+        val norm = SpeechText.normalizeColloquial("می خوام برم خونه و گزارش رو بنویسم")
+        assertTrue(norm.contains("می‌خوام"), norm)
+        val noteClean = SpeechText.cleanForNote("اممم دیروز یه جلسه‌ی خوب داشتیم")
+        assertFalse(noteClean.contains("اممم"), noteClean)
+    }
 }

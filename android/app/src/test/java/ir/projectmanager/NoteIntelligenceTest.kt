@@ -1,0 +1,74 @@
+package ir.projectmanager
+
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class NoteIntelligenceTest {
+    private val today = LocalDate.of(2026, 12, 13)
+    private val projects = listOf(
+        Project(id = "p1", name = "کاری"),
+        Project(id = "p2", name = "مالی"),
+    )
+    private val sections = listOf(
+        Section(id = "s1", project_id = "p2", name = "حسابرسی"),
+    )
+
+    @Test fun formatsSpokenEnumeratedListsAndTopicTransitions() {
+        val raw = "موضوعات جلسه اول اینکه بودجه سه ماهه بررسی بشه، دوم اینکه گزارش فروش آماده بشه، سوم اینکه با تیم فنی هماهنگ کنیم. جمع‌بندی جلسه با مدیرعامل مطرح می‌شود."
+        val formatted = NoteIntelligence.structureParagraphs(NoteLanguage.spacing(raw))
+        assertTrue(formatted.contains("۱) "), formatted)
+        assertTrue(formatted.contains("۲) "), formatted)
+        assertTrue(formatted.contains("۳) "), formatted)
+        assertTrue(formatted.contains("\n\nجمع‌بندی"), formatted)
+    }
+
+    @Test fun refinesColloquialTextAndSuggestsCleanTitle() {
+        val raw = "اممم امروز درباره برنامه ریزی پروژه کاری و بودجه مالی صحبت کردیم. فردا حتما گزارش فروش را ارسال کنم."
+        val analysis = NoteIntelligence.analyze(
+            rawBody = raw,
+            title = "",
+            notebookName = "کاری",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        assertTrue(analysis.formattedBody.contains("برنامه‌ریزی"), analysis.formattedBody)
+        assertFalse(analysis.formattedBody.contains("اممم"), analysis.formattedBody)
+        assertFalse(analysis.suggestedTitle.isNullOrBlank())
+        assertFalse(analysis.suggestedTitle!!.startsWith("امروز"))
+    }
+
+    @Test fun summarizesLongNotesAndExtractsOnlyActionableTasks() {
+        val note = """
+            دیروز جلسه با تیم فروش خیلی خوب بود و درباره گزارش قبلی صحبت کردیم.
+            قرار شد فردا ساعت ده صبح گزارش فصلی برای پروژه مالی بخش حسابرسی ارسال کنم.
+            همچنین باید پس‌فردا با علی تماس بگیرم.
+            هوا هم دیروز بارانی بود.
+        """.trimIndent()
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "یادداشت جلسه",
+            notebookName = "",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = emptyMap(),
+        )
+        assertNull(analysis.suggestedTitle)
+        assertFalse(analysis.summary.isNullOrBlank())
+        val titles = analysis.extractedTasks.map { it.title }
+        assertTrue(titles.any { it.contains("گزارش") }, titles.toString())
+        assertTrue(titles.any { it.contains("علی") }, titles.toString())
+        assertFalse(titles.any { it.contains("بارانی") || it.contains("خیلی خوب") }, titles.toString())
+        val reportTask = analysis.extractedTasks.first { it.title.contains("گزارش") }
+        assertEquals("p2", reportTask.project)
+        assertEquals("s1", reportTask.section)
+        assertEquals(LocalDate.of(2026, 12, 14), reportTask.date)
+        assertEquals(LocalTime.of(10, 0), reportTask.time)
+    }
+}

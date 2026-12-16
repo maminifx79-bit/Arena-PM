@@ -12,6 +12,10 @@ object SpeechText {
     // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
     private val repeat = Regex("(?<![\\p{L}‌])([\\p{L}‌]{2,30})(?:[،, ]+\\1(?![\\p{L}‌]))++")
     private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
+    private val clockExpr = "(?:ساعت )?(?:[0-9۰-۹]{1,2}(?::[0-9۰-۹]{1,2})?|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?: و (?:نیم|ربع|[0-9۰-۹]{1,2} دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بعد از ظهر|بامداد))?"
+    private val priorityCorrectionExpr = "(?:خیلی فوری|فوری|خیلی مهم|مهم|اولویت بالا|اولویت پایین|اولویت معمولی|اولویت متوسط|کم اهمیت)"
+    private val clockCorrection = Regex("(?<!\\p{L})$clockExpr[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم|اشتباه گفتم))?[،, ]+(?=$clockExpr(?!\\p{L}))")
+    private val priorityCorrection = Regex("(?<!\\p{L})$priorityCorrectionExpr[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم|اشتباه گفتم))?[،, ]+(?=$priorityCorrectionExpr(?!\\p{L}))")
     fun clean(raw: String, task: Boolean): String {
         var text = raw.replace(marker," ").replace(hesitation," ").replace(Regex("[ \\t]+")," ").trim()
         if (task) text = text.replace(fragments) { m ->
@@ -26,9 +30,21 @@ object SpeechText {
             if (m.groupValues[1] == "نه" && text.substring(0,m.range.first).trimEnd().endsWith("ساعت")) m.value else m.groupValues[1]
         }
             .replace(correction,"")
-            .replace(Regex("پروژه [^،,؛\\n]{1,35}?[،, ]+نه[،, ]+(?:ببخشید |منظورم )?(?=پروژه )"),"")
+            .replace(clockCorrection,"")
+            .replace(priorityCorrection,"")
+            .replace(Regex("پروژه [^،,؛\\n]{1,35}?[،, ]+نه[،, ]+(?:ببخشید |منظورم |اشتباه گفتم )?(?=پروژه )"),"")
             .replace(Regex("(?:^| )((?:با|به|برای|ساعت|پروژه) [^ ،,]+) \\1(?= |$)")," $1")
         return text.trim(' ','،',',','؛').takeIf { it.any(Char::isLetterOrDigit) }.orEmpty()
+    }
+    /** Safe cleanup for dictated notes: drops noise/hesitation tags and live self-repairs without altering prose. */
+    fun cleanForNote(raw: String): String {
+        if (raw.isBlank()) return raw
+        return raw.replace(marker, " ")
+            .replace(hesitation, " ")
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(correction, "")
+            .replace(clockCorrection, "")
+            .trim()
     }
     // The offline decoder sometimes emits a standalone «ما» at an endpoint.
     // Never delete the pronoun from real text, typed tasks or note dictation.
@@ -39,11 +55,30 @@ object SpeechText {
     private val approxClock = Regex("(?<!\\S)(?:حدود|حوالی|نزدیکای|رأس|راس) (?=ساعت )")
     private val joinedRepeat = Regex("(?<!\\S)هر(دو ?هفته|دو ?ماه|دو ?سال|دو ?روز|روز|هفته|ماه|سال|فصل|صبح|ظهر|عصر|شب|شنبه|یکشنبه|دوشنبه|سه ?شنبه|چهارشنبه|پنجشنبه|جمعه)(?!\\S)")
     private val spokenPlurals = mapOf(
-        "فایلا" to "فایل‌ها", "کارا" to "کارها", "قبضا" to "قبض‌ها",
+        "فایلا" to "فایل‌ها", "کارا" to "کارها", "کارای" to "کارهای", "قبضا" to "قبض‌ها",
         "خریدا" to "خریدها", "ایمیلا" to "ایمیل‌ها", "مدارکا" to "مدارک",
         "عکسا" to "عکس‌ها", "فیلما" to "فیلم‌ها", "نامه‌ها" to "نامه‌ها",
+        "فاکتورا" to "فاکتورها", "گزارشا" to "گزارش‌ها", "پیاما" to "پیام‌ها",
+        "جلسه‌ها" to "جلسه‌ها", "جلسه ها" to "جلسه‌ها", "برنامه ها" to "برنامه‌ها",
+        "برنامه‌ها" to "برنامه‌ها", "پروژه ها" to "پروژه‌ها", "تسکا" to "تسک‌ها",
+        "زیرکارا" to "زیرکارها", "برچسبا" to "برچسب‌ها", "سفارشا" to "سفارش‌ها",
+        "شماره ها" to "شماره‌ها", "کلمه ها" to "کلمه‌ها",
     )
-    private val spokenPluralRegex = Regex("(?<!\\S)(${spokenPlurals.keys.joinToString("|")})(?= (?:رو|را)\\b|$)")
+    private val spokenPluralRegex = Regex("(?<!\\S)(${spokenPlurals.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }})(?= (?:رو|را|توی|در|از|به)\\b|$)")
+    private val colloquialStems = mapOf(
+        "می خوام" to "می‌خوام", "میخوام" to "می‌خوام", "نمی خوام" to "نمی‌خوام",
+        "می خواهم" to "می‌خواهم", "نمی خواهم" to "نمی‌خواهم",
+        "می شه" to "می‌شه", "میشه" to "می‌شه", "نمی شه" to "نمی‌شه", "نمیشه" to "نمی‌شه",
+        "می تونم" to "می‌تونم", "میتونم" to "می‌تونم", "نمی تونم" to "نمی‌تونم",
+        "می دونم" to "می‌دونم", "میدونم" to "می‌دونم", "نمی دونم" to "نمی‌دونم",
+        "می رم" to "می‌رم", "می گم" to "می‌گم", "می دم" to "می‌دم", "می ذارم" to "می‌ذارم",
+        "می برم" to "می‌برم", "می خرم" to "می‌خرم", "می فرستم" to "می‌فرستم",
+        "می نویسم" to "می‌نویسم", "می بینم" to "می‌بینم", "می گیرم" to "می‌گیرم",
+        "میاد" to "می‌آد", "نمیاد" to "نمی‌آد",
+        "تایم" to "ساعت", "ریمایندر" to "یادآور", "ریمایندرش" to "یادآورش",
+        "اینباکس" to "ورودی", "این باکس" to "ورودی", "اپدیت" to "آپدیت",
+    )
+    private val colloquialVerbRegex = Regex("(?<![\\p{L}‌])(${colloquialStems.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }})(?![\\p{L}‌])")
     fun normalizeCompounds(raw: String): String {
         if (raw.isBlank()) return raw
         return raw.replace('ي', 'ی').replace('ك', 'ک')
@@ -65,6 +100,7 @@ object SpeechText {
         if (raw.isBlank()) return raw
         return normalizeCompounds(raw)
             .replace(approxClock, "")
+            .replace(colloquialVerbRegex) { colloquialStems[it.value] ?: it.value }
             .replace(spokenPluralRegex) { spokenPlurals[it.value] ?: it.value }
             .replace(Regex("[ \\t]+"), " ")
             .trim()
