@@ -38,12 +38,12 @@ class Dictation {
     var statusHint by mutableStateOf("")
 }
 
-// Drain the microphone independently of decoding. Bound queued PCM to 10 seconds;
+// Drain the microphone independently of decoding. Bound queued PCM to 30 seconds;
 // on overload fail visibly instead of silently dropping words and filing a task.
 @SuppressLint("MissingPermission") // permission checked immediately before starting a session
 private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
                             decode: suspend (ShortArray) -> Unit) = coroutineScope {
-    val chunks = Channel<ShortArray>(100)
+    val chunks = Channel<ShortArray>(300)
     val reader = launch(Dispatchers.IO) {
         val channel = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -149,7 +149,9 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 val customAudioStt = useOnlineSpeech && captureAudio && withContext(Dispatchers.IO) {
                     CloudVault.hasCustomProvider(ctx.applicationContext) && CloudVault.load(ctx.applicationContext).sendAudio
                 }
-                val tryDirectOnlineMic = useOnlineSpeech && !customAudioStt &&
+                // Note mode requires continuous AudioRecord + Vosk with zero SpeechRecognizer restart gaps/beeps;
+                // Online+ enhances notes after dictation (and via custom audio STT when configured).
+                val tryDirectOnlineMic = useOnlineSpeech && !notes && !customAudioStt &&
                     CloudVault.hasNetwork(ctx.applicationContext) &&
                     OnlineMicSession.hasRecognizer(ctx.applicationContext)
 

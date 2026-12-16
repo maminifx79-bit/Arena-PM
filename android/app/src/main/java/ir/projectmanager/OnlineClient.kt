@@ -426,86 +426,104 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         knownTerms: Set<String>,
         adaptiveWords: String,
     ): String {
-        var base = AdaptiveMemory.applyWords(transcript.replace('ي', 'ی').replace('ك', 'ک'), adaptiveWords).trim()
-        if (base.isBlank()) return base
+        val raw = AdaptiveMemory.applyWords(transcript.replace('ي', 'ی').replace('ك', 'ک'), adaptiveWords).trim()
+        if (raw.isBlank()) return raw
 
-        // 1. Prefer cloud ASR hypothesis when available — do NOT reject Google Cloud ASR just because
-        //    Vosk small produced very different/garbled words (sim < 0.45).
         val cleanedCloud = cloudAlternatives
             .map { AdaptiveMemory.applyWords(it.replace('ي', 'ی').replace('ك', 'ک').trim(), adaptiveWords) }
             .filter { it.isNotBlank() }
-        if (cleanedCloud.isNotEmpty()) {
-            val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
-            val bestCloud = cleanedCloud.maxByOrNull { cand ->
-                val tokens = cand.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val hits = tokens.count { Persian.key(it) in knownTerms }
-                val primaryBonus = if (Persian.key(cand) == Persian.key(cleanedCloud.first())) 3 else 0
-                hits * 10 + primaryBonus + minOf(tokens.size, 8)
-            }
-            if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
-                val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
-                val reasonableLength = cloudTokens.size >= 2 || baseTokens.size <= 2
-                if (cloudKnownHits > baseKnownHits || (cloudKnownHits == baseKnownHits && reasonableLength)) {
-                    base = bestCloud
+
+        val allowWholeLineCloudReplace = '\n' !in raw
+        var queriesLeft = if ('\n' in raw) 6 else 4
+
+        fun resolveLine(initialLine: String): String {
+            var base = initialLine.trim()
+            if (base.isBlank()) return ""
+
+            // 1. Prefer cloud ASR hypothesis for single-utterance input when it does not truncate the transcript.
+            if (allowWholeLineCloudReplace && cleanedCloud.isNotEmpty()) {
+                val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
+                val bestCloud = cleanedCloud.maxByOrNull { cand ->
+                    val tokens = cand.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val hits = tokens.count { Persian.key(it) in knownTerms }
+                    val primaryBonus = if (Persian.key(cand) == Persian.key(cleanedCloud.first())) 3 else 0
+                    hits * 10 + primaryBonus + minOf(tokens.size, 8)
+                }
+                if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
+                    val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
+                    val nonTruncating = cloudTokens.size >= (baseTokens.size * 2) / 3 || baseTokens.size <= 3
+                    val reasonableLength = (cloudTokens.size >= 2 || baseTokens.size <= 2) && nonTruncating
+                    if ((cloudKnownHits > baseKnownHits && nonTruncating) ||
+                        (cloudKnownHits == baseKnownHits && reasonableLength)
+                    ) {
+                        base = bestCloud
+                    }
                 }
             }
-        }
 
-        // 2. Repair common split Persian compound words locally first, then check attested compounds
-        base = repairLocalCompounds(base)
+            // 2. Repair common split Persian compound words locally first
+            base = repairLocalCompounds(base)
 
-        // 3. Disambiguate uncertain token pairs from alternatives via local vocab + HTTPS Persian lookup
-        val altCandidates = (offlineAlternatives + cleanedCloud).distinct().filter { it.isNotBlank() && it != base }
-        val baseWords = base.split(Regex("\\s+")).toMutableList()
-        var queriesLeft = 4
-        for (alt in altCandidates) {
-            if (queriesLeft <= 0) break
-            val altWords = alt.split(Regex("\\s+"))
-            if (altWords.size != baseWords.size) continue
-            for (idx in baseWords.indices) {
+            // 3. Disambiguate uncertain token pairs from alternatives via local vocab + HTTPS Persian lookup
+            val altCandidates = (offlineAlternatives + cleanedCloud).distinct().filter { it.isNotBlank() && it != base }
+            val baseWords = base.split(Regex("[ \\t]+")).filter { it.isNotEmpty() }.toMutableList()
+            for (alt in altCandidates) {
                 if (queriesLeft <= 0) break
-                val cur = baseWords[idx]
-                val cand = altWords[idx]
-                if (cur == cand || cur.length < 2 || cand.length < 2) continue
-                if (cur.any(Char::isDigit) || cand.any(Char::isDigit)) continue
-                val curKey = Persian.key(cur)
-                val candKey = Persian.key(cand)
-                if (candKey in knownTerms && curKey !in knownTerms) {
-                    baseWords[idx] = cand
-                    continue
-                }
-                if (curKey in knownTerms) continue
-                if (AdaptiveMemory.similarity(cur, cand) >= 0.45) {
-                    val sCur = queryTermScore(cur)
-                    val sCand = queryTermScore(cand)
-                    queriesLeft -= 2
-                    if (sCand > sCur * 2 && sCand >= 5) {
+                val altWords = alt.split(Regex("[ \\t]+")).filter { it.isNotEmpty() }
+                if (altWords.size != baseWords.size) continue
+                for (idx in baseWords.indices) {
+                    if (queriesLeft <= 0) break
+                    val cur = baseWords[idx]
+                    val cand = altWords[idx]
+                    if (cur == cand || cur.length < 2 || cand.length < 2) continue
+                    if (cur.any(Char::isDigit) || cand.any(Char::isDigit)) continue
+                    val curKey = Persian.key(cur)
+                    val candKey = Persian.key(cand)
+                    if (candKey in knownTerms && curKey !in knownTerms) {
                         baseWords[idx] = cand
+                        continue
+                    }
+                    if (curKey in knownTerms) continue
+                    if (AdaptiveMemory.similarity(cur, cand) >= 0.45) {
+                        val sCur = queryTermScore(cur)
+                        val sCand = queryTermScore(cand)
+                        queriesLeft -= 2
+                        if (sCand > sCur * 2 && sCand >= 5) {
+                            baseWords[idx] = cand
+                        }
                     }
                 }
             }
+
+            // 4. Online opensearch spellcheck for single suspicious content words (zero score on Wikipedia)
+            if (queriesLeft > 0) {
+                val punct = "،.؟!؛:()«»"
+                for (idx in baseWords.indices) {
+                    if (queriesLeft <= 0) break
+                    val rawWord = baseWords[idx]
+                    val prefix = rawWord.takeWhile { it in punct }
+                    val suffix = rawWord.drop(prefix.length).takeLastWhile { it in punct }
+                    val word = rawWord.substring(prefix.length, rawWord.length - suffix.length)
+                    if (word.length < 4 || word.any(Char::isDigit)) continue
+                    val key = Persian.key(word)
+                    if (key in knownTerms || key in commonPersianTokens) continue
+                    if (queryTermScore(word) == 0) {
+                        queriesLeft--
+                        val suggestion = suggestOpenSearchTerm(word)
+                        if (suggestion != null && suggestion != word && AdaptiveMemory.similarity(word, suggestion) >= 0.78) {
+                            baseWords[idx] = prefix + suggestion + suffix
+                        }
+                    }
+                }
+            }
+            return baseWords.joinToString(" ")
         }
 
-        // 4. Online opensearch spellcheck for single suspicious content words (zero score on Wikipedia)
-        if (queriesLeft > 0) {
-            for (idx in baseWords.indices) {
-                if (queriesLeft <= 0) break
-                val word = baseWords[idx].trim('،', '.', '؟', '!', '؛', ':')
-                if (word.length < 4 || word.any(Char::isDigit)) continue
-                val key = Persian.key(word)
-                if (key in knownTerms || key in commonPersianTokens) continue
-                if (queryTermScore(word) == 0) {
-                    queriesLeft--
-                    val suggestion = suggestOpenSearchTerm(word)
-                    if (suggestion != null && suggestion != word && AdaptiveMemory.similarity(word, suggestion) >= 0.78) {
-                        baseWords[idx] = suggestion
-                    }
-                }
-            }
+        return raw.split('\n').joinToString("\n") { line ->
+            if (line.isBlank()) "" else resolveLine(line)
         }
-        return baseWords.joinToString(" ")
     }
 
     private fun repairLocalCompounds(text: String): String {
@@ -519,9 +537,10 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     internal fun suggestOpenSearchTerm(term: String): String? {
         val clean = term.trim().trim('،', '.', '؟', '!', '؛', ':')
         if (clean.length < 4) return null
+        openSearchCache[clean]?.let { return it.ifEmpty { null } }
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = "https://fa.wikipedia.org/w/api.php?action=opensearch&limit=3&format=json&utf8=1&search=$encoded"
-        return runCatching {
+        val found = runCatching {
             val resp = transport.execute(
                 OnlineHttpRequest(
                     method = "GET",
@@ -544,6 +563,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             }
             null
         }.getOrNull()
+        if (openSearchCache.size < 256) openSearchCache[clean] = found.orEmpty()
+        return found
     }
 
     internal fun queryTermScore(term: String): Int {
@@ -749,6 +770,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
 
     companion object {
         private val termScoreCache = ConcurrentHashMap<String, Int>()
+        private val openSearchCache = ConcurrentHashMap<String, String>()
         private val compoundFixes = listOf(
             "سوپر مارکت" to "سوپرمارکت",
             "دارو خانه" to "داروخانه",
@@ -767,11 +789,22 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             "درمان گاه" to "درمانگاه",
             "نمایش گاه" to "نمایشگاه",
             "ایست گاه" to "ایستگاه",
+            "فرود گاه" to "فرودگاه",
+            "کار خانه" to "کارخانه",
+            "دفتر خانه" to "دفترخانه",
+            "آشپز خانه" to "آشپزخانه",
+            "چاپ خانه" to "چاپخانه",
+            "آرایش گاه" to "آرایشگاه",
+            "باش گاه" to "باشگاه",
+            "آموزش گاه" to "آموزشگاه",
+            "پژوهش گاه" to "پژوهشگاه",
             "گذر نامه" to "گذرنامه",
             "شناس نامه" to "شناسنامه",
             "گواهی نامه" to "گواهینامه",
             "نرم افزار" to "نرم‌افزار",
             "سخت افزار" to "سخت‌افزار",
+            "وب سایت" to "وب‌سایت",
+            "چک لیست" to "چک‌لیست",
             "به روز رسانی" to "به‌روزرسانی",
             "صورت جلسه" to "صورت‌جلسه",
             "نتیجه گیری" to "نتیجه‌گیری",

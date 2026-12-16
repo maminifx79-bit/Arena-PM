@@ -311,5 +311,23 @@ class QuickParserTest {
         assertEquals("delete_task", LocalCommand.parse("کار قبض برق رو کنسل کن", today)?.intent)
         assertEquals("update_task", LocalCommand.parse("کار گزارش رو ببر به فردا", today)?.intent)
         assertNull(LocalCommand.parse("به وحید زنگ بزنم و سفارش دیروز رو لغو کنم", today))
+
+        val nextWeekOther = QuickParser.parse("شنبه هفته دیگه گزارش بفرستم", today, emptyList(), voice = true).single()
+        assertEquals(java.time.LocalDate.of(2026, 12, 19), nextWeekOther.date)
+        assertEquals("ارسال گزارش", nextWeekOther.title)
+
+        val thisWeekDay = QuickParser.parse("سه‌شنبه این هفته با سارا تماس بگیرم", today, emptyList(), voice = true).single()
+        assertEquals(java.time.LocalDate.of(2026, 12, 15), thisWeekDay.date)
+
+        val endOfThisWeek = QuickParser.parse("تا آخر این هفته قبض برق رو پرداخت کنم", today, emptyList(), voice = true).single()
+        assertEquals(java.time.LocalDate.of(2026, 12, 18), endOfThisWeek.date)
+
+        val queryList = LocalCommand.parse("فهرست کارهای فردا چیه", today)!!
+        assertEquals("query_tasks", queryList.intent)
+        assertEquals(today.plusDays(1), queryList.date)
+
+        val querySingle = LocalCommand.parse("فردا چه کاری دارم", today)!!
+        assertEquals("query_tasks", querySingle.intent)
+        assertEquals(today.plusDays(1), querySingle.date)
     }
 }

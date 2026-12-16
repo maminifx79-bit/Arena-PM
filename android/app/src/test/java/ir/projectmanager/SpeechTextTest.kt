@@ -48,4 +48,13 @@ class SpeechTextTest {
             listOf(Vocabulary("a",listOf("خانه")),Vocabulary("b",listOf("دفتر"))))
         assertEquals(listOf("a","b"),rows.map { it.project })
     }
+
+    @Test fun standaloneShortWordsAreNotDeletedAsStutters() {
+        assertEquals("خط خطی", SpeechText.clean("خط خطی", true))
+        assertEquals("بار باران", SpeechText.clean("بار باران", true))
+        assertEquals("بخش بخشنامه", SpeechText.clean("بخش بخشنامه", true))
+        assertEquals("کم کم شروع کنیم", SpeechText.clean("کم کم شروع کنیم", true))
+        assertEquals("چک چک‌لیست", SpeechText.clean("چک چک‌لیست", true))
+        assertEquals("تماس بگیرم", SpeechText.clean("تما تماس بگیرم", true))
+    }
 }

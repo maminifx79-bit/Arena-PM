@@ -216,7 +216,22 @@ object Backup {
             val safe = if (escaped.trimStart().firstOrNull() in listOf('=', '+', '-', '@')) "'$escaped" else escaped
             return "\"$safe\""
         }
-        val items = rows(db.openHelper.readableDatabase, if (projects) "projects" else "tasks")
+        val readable = db.openHelper.readableDatabase
+        val items = rows(readable, if (projects) "projects" else "tasks")
+        val projectNames = if (projects) emptyMap() else buildMap {
+            val allProjects = rows(readable, "projects")
+            for (i in 0 until allProjects.length()) {
+                val p = allProjects.getJSONObject(i)
+                put(p.getString("id"), p.optString("name"))
+            }
+        }
+        val sectionNames = if (projects) emptyMap() else buildMap {
+            val allSections = rows(readable, "sections")
+            for (i in 0 until allSections.length()) {
+                val s = allSections.getJSONObject(i)
+                put(s.getString("id"), s.optString("name"))
+            }
+        }
         output.bufferedWriter(Charsets.UTF_8).use { out ->
             out.write("\uFEFF")
             out.write(if (projects) tr("Name,Description,Created,Solar Hijri date\r\n", "نام,توضیحات,تاریخ ایجاد,تاریخ شمسی\r\n") else tr("Title,Project,Section,Status,Priority,Gregorian date,Solar Hijri date,Time\r\n", "عنوان,پروژه,سکشن,وضعیت,اولویت,تاریخ میلادی,تاریخ شمسی,ساعت\r\n"))
@@ -228,7 +243,13 @@ object Backup {
                     else field("due_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
                 val dates = listOf(date?.toString().orEmpty(),date?.let { SolarDate.from(it).numeric() }.orEmpty())
                 val fields = if (projects) listOf(field("name"),field("description")) + dates else
-                    listOf(field("title"),field("project_id"),field("section_id"),field("status"),field("priority")) + dates + field("due_time")
+                    listOf(
+                        field("title"),
+                        field("project_id").let { projectNames[it] ?: it },
+                        field("section_id").let { sectionNames[it] ?: it },
+                        field("status"),
+                        field("priority")
+                    ) + dates + field("due_time")
                 out.write(fields.joinToString(",") { quote(it) } + "\r\n")
             }
         }

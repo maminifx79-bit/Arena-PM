@@ -48,7 +48,7 @@ object QuickParser {
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
-    private val relative = "(?:$daysAhead|$weeksAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:هفته )?(?:[آا]ینده|بعد(?:ی)?))?|اول ماه بعد|بیست و ?پنجم ماه|تا (?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|[آا]خر هفته|پایان هفته|[آا]خر ماه|پایان ماه|هفته (?:[آا]ینده|(?:ی )?بعد)|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val relative = "(?:$daysAhead|$weeksAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:(?:هفته(?: ی)? )?(?:[آا]ینده|بعد(?:ی)?|دیگه|دیگر)|این هفته))?|اول ماه بعد|بیست و ?پنجم ماه|(?:تا )?(?:پایان|[آا]خر) (?:این )?(?:هفته|ماه)|هفته (?:[آا]ینده|(?:ی )?(?:بعد|دیگه|دیگر))|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
     private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
     internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)

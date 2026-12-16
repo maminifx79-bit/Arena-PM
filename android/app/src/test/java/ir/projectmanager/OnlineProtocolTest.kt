@@ -347,4 +347,35 @@ class OnlineProtocolTest {
         assertEquals(1, out.extractedTasks.size)
         assertTrue(out.extractedTasks.first().title.contains("گزارش"))
     }
+
+    @Test fun resolveAlternativesPreservesMultilineNotesAndIgnoresPartialCloud() = runBlocking {
+        val client = OnlineClient { req ->
+            when {
+                req.url.contains("action=opensearch") -> OnlineHttpResponse(
+                    200,
+                    """["تلگرام",["تلگرام"],[""],["https://fa.wikipedia.org/wiki/%D8%AA%D9%84%DA%AF%D8%B1%D8%A7%D9%85"]]"""
+                )
+                req.url.contains("list=search") && req.url.contains("srsearch=%D8%AA%D9%84%DA%AF%D8%B1%D8%A7%D9%85") -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":900},"search":[{"title":"تلگرام"}]}}"""
+                )
+                req.url.contains("list=search") -> OnlineHttpResponse(
+                    200,
+                    """{"query":{"searchinfo":{"totalhits":0},"search":[]}}"""
+                )
+                else -> OnlineHttpResponse(200, "{}")
+            }
+        }
+        val multiLine = "جلسه با تیم فنی در تلکرام.\nفردا ساعت نه گزارش را بفرستیم و پیگیری کنیم."
+        val resolved = client.resolveAlternatives(
+            transcript = multiLine,
+            offlineAlternatives = emptyList(),
+            cloudAlternatives = listOf("جلسه با تیم فنی"),
+            knownTerms = emptySet(),
+            adaptiveWords = "",
+        )
+        assertTrue(resolved.contains('\n'), "Newlines must be preserved: $resolved")
+        assertTrue(resolved.contains("تلگرام."), "Trailing punctuation must be preserved: $resolved")
+        assertTrue(resolved.contains("گزارش را بفرستیم"), "Later lines must not be dropped: $resolved")
+    }
 }

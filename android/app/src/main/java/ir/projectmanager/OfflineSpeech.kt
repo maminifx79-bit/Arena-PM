@@ -61,7 +61,7 @@ internal object PersianModel {
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
-                    recognizer.setEndpointerDelays(10f,if (notes) 1.15f else 1.25f,15f)
+                    recognizer.setEndpointerDelays(10f,if (notes) 1.35f else 1.25f,15f)
                     block(PersianDecoder(recognizer,model,notes,enhanced))
                 }
             } finally {
@@ -133,7 +133,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
-            val hasDestinationMarker = "پروژه" in primary.words || "بخش" in primary.words || "سکشن" in primary.words
+            val hasDestinationMarker = !notes && ("پروژه" in primary.words || "بخش" in primary.words || "سکشن" in primary.words)
             if (!overflow && length >= 12000 && (notes || primary.uncertain || hasDestinationMarker) && NoteAudio.noisy(buffer,length)) {
                 // A different acoustic view, never an instruction or a generated sentence.
                 val filtered = NoteAudio.filter(buffer,length)
@@ -152,7 +152,7 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
                 } finally { filtered.fill(0) }
             }
             if (overflow || length < 3200 || primary.words.isEmpty() ||
-                (!primary.uncertain && !primary.confusableClock() && !hasDestinationMarker)) return primary
+                (!primary.uncertain && (notes || (!primary.confusableClock() && !hasDestinationMarker)))) return primary
             val other = (primary.alternatives + Recognizer(model,16000f).use { second ->
                 second.setMaxAlternatives(5)
                 if (notes) second.acceptWaveForm(ShortArray(3200),3200)

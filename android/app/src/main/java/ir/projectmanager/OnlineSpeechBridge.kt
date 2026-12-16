@@ -68,8 +68,8 @@ internal object OnlineMicSession {
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
     }
 
@@ -105,6 +105,7 @@ internal object OnlineMicSession {
 
             val deferred = CompletableDeferred<UtteranceResult>()
             val readySignal = CompletableDeferred<Boolean>()
+            var lastPartial = ""
             val sr = withContext(Dispatchers.Main) {
                 runCatching {
                     val recognizer = if (customComponent != null) {
@@ -159,6 +160,7 @@ internal object OnlineMicSession {
                                     ?.trim()
                                     .orEmpty()
                                 if (top.isNotBlank()) {
+                                    lastPartial = top
                                     lastSpeechAt = SystemClock.elapsedRealtime()
                                     onPartial(top)
                                 }
@@ -171,7 +173,7 @@ internal object OnlineMicSession {
             }
 
             if (sr == null) {
-                return OnlineMicOutcome(receivedAny, collected.distinctBy(Persian::key), fallbackToOffline = !receivedAny || notes)
+                return OnlineMicOutcome(receivedAny, collected.distinctBy(Persian::key), fallbackToOffline = !receivedAny)
             }
 
             // Wait up to 3.8s for onReadyForSpeech so broken OEM recognizers never hang
@@ -189,7 +191,7 @@ internal object OnlineMicSession {
                         continue
                     }
                 }
-                return OnlineMicOutcome(receivedAny, collected.distinctBy(Persian::key), fallbackToOffline = !receivedAny || notes)
+                return OnlineMicOutcome(receivedAny, collected.distinctBy(Persian::key), fallbackToOffline = !receivedAny)
             }
 
             // Wait while listening; honor stop button promptly
@@ -224,6 +226,16 @@ internal object OnlineMicSession {
                 onRms(0f)
             }
 
+            fun rescuePartialIfNeeded(): Boolean {
+                val rescued = lastPartial.trim()
+                if (rescued.isBlank()) return false
+                receivedAny = true
+                lastSpeechAt = SystemClock.elapsedRealtime()
+                collected.add(rescued)
+                onWords(listOf(rescued))
+                return true
+            }
+
             when (outcome) {
                 is UtteranceResult.Words -> {
                     val list = outcome.hypotheses
@@ -237,19 +249,23 @@ internal object OnlineMicSession {
                         delay(70)
                         continue
                     }
-                    // Empty results treated as no match
+                    if (rescuePartialIfNeeded() && (!continuous || stop.get())) break
                     noMatchStreak++
                 }
                 is UtteranceResult.Failure -> {
                     val code = outcome.code
-                    if (stop.get()) break
                     val recoverableSilence = code == SpeechRecognizer.ERROR_NO_MATCH ||
                         code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     if (recoverableSilence) {
+                        rescuePartialIfNeeded()
+                    }
+                    if (stop.get()) break
+                    if (recoverableSilence) {
                         noMatchStreak++
                         val idleMs = SystemClock.elapsedRealtime() - lastSpeechAt
-                        if (!notes && receivedAny && idleMs >= 4500L) break
+                        if (!notes && receivedAny) break
                         if (!notes && !receivedAny && noMatchStreak >= 2) break
+                        if (notes && receivedAny && idleMs >= 4500L) break
                         if (notes && noMatchStreak >= 6 && !receivedAny) break
                         delay(120)
                         continue
@@ -270,10 +286,13 @@ internal object OnlineMicSession {
                     return OnlineMicOutcome(
                         receivedAny = receivedAny,
                         cloudHypotheses = collected.distinctBy(Persian::key),
-                        fallbackToOffline = !receivedAny || notes,
+                        fallbackToOffline = !receivedAny,
                     )
                 }
-                null -> break
+                null -> {
+                    rescuePartialIfNeeded()
+                    break
+                }
             }
         }
 

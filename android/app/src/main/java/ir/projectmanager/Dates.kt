@@ -78,9 +78,20 @@ object RelativeDates {
             return DateHint(date, question = if (date == recorded) "منظور امروز است؟" else null)
         }
         val loose = Persian.looseKey(phrase)
+        val thisWeekday = days.indexOfFirst { d ->
+            val dk = Persian.looseKey(d)
+            loose == "${dk}اینهفته"
+        }
+        if (thisWeekday >= 0) {
+            val date = recorded.with(nextOrSame(DayOfWeek.of(thisWeekday + 1)))
+            return DateHint(date, question = if (date == recorded) "منظور امروز است؟" else null)
+        }
         val nextWeekday = days.indexOfFirst { d ->
             val dk = Persian.looseKey(d)
-            loose.startsWith(dk) && loose.removePrefix(dk) in setOf("اینده","بعد","بعدی","هفتهبعد","هفتهاینده","هفتهیبعد","هفتهایبعد")
+            loose.startsWith(dk) && loose.removePrefix(dk) in setOf(
+                "اینده","بعد","بعدی","دیگه","دیگر",
+                "هفتهبعد","هفتهاینده","هفتهیبعد","هفتهایبعد","هفتهدیگه","هفتهدیگر","هفتهیدیگه"
+            )
         }
         if (nextWeekday >= 0) {
             return DateHint(nextWeek.with(nextOrSame(DayOfWeek.of(nextWeekday + 1))))
@@ -108,15 +119,15 @@ object RelativeDates {
             "بیستوپنجمماه", "25ماه" -> DateHint(solar.copy(day = 25).iso().takeUnless { it < recorded }
                 ?: followingMonth()?.copy(day = 25)?.iso() ?: return DateHint(question = "تاریخ را بررسی کنید"))
             "اولماهبعد" -> DateHint(solar.nextMonth())
-            "هفتهاینده", "هفتهبعد", "هفتهایبعد", "هفتهیبعد" -> DateHint(nextWeek, nextWeek.plusDays(6), question = "کدام روز؟")
+            "هفتهاینده", "هفتهبعد", "هفتهایبعد", "هفتهیبعد", "هفتهدیگه", "هفتهدیگر", "هفتهیدیگه" -> DateHint(nextWeek, nextWeek.plusDays(6), question = "کدام روز؟")
             "ماهاینده", "ماهبعد", "ماهیبعد" -> followingMonth()?.let {
                 DateHint(it.iso(), it.nextMonth().minusDays(1), question = "کدام روز؟")
             } ?: DateHint(question = "تاریخ را بررسی کنید")
-            "اخرهفته", "پایانهفته" -> DateHint(recorded.with(nextOrSame(weekend)), question = "این تاریخ درست است؟")
-            "تاپایانهفته", "تااخرهفته" -> DateHint(recorded.with(nextOrSame(DayOfWeek.FRIDAY)))
-            "تاپایانماه", "تااخرماه", "پایانماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1)) }
+            "اخرهفته", "پایانهفته", "اخراینهفته", "پایاناینهفته" -> DateHint(recorded.with(nextOrSame(weekend)), question = "این تاریخ درست است؟")
+            "تاپایانهفته", "تااخرهفته", "تاپایاناینهفته", "تااخراینهفته" -> DateHint(recorded.with(nextOrSame(DayOfWeek.FRIDAY)))
+            "تاپایانماه", "تااخرماه", "پایانماه", "تاپایاناینماه", "تااخراینماه", "پایاناینماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1)) }
                 ?: DateHint(question = "تاریخ را بررسی کنید")
-            "اخرماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1), question = "این تاریخ درست است؟") }
+            "اخرماه", "اخراینماه" -> followingMonth()?.let { DateHint(it.iso().minusDays(1), question = "این تاریخ درست است؟") }
                 ?: DateHint(question = "تاریخ را بررسی کنید")
             else -> DateHint(SolarDate.parse(phrase))
         }

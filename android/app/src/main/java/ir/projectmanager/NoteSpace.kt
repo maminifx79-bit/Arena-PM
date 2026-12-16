@@ -251,6 +251,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (targetText.isBlank() || onlineNoteAnalyzing) return
         if (!CloudVault.hasNetwork(ctx)) {
             onlineNoteNotice = tr("Offline — keeping offline note", "بدون اینترنت — یادداشت آفلاین حفظ شد")
+            if (sessionOnly && reviewable && prefs["note.preview"] == "true") smartPreview = true
             return
         }
         onlineNoteAnalyzing = true
@@ -308,6 +309,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (speech.listening) {
             wasNoteListening = true
             onlineNoteNotice = ""
+            onlineReviewOpen = false
+            onlineOutcome = null
             learn = null; allPhrases = false
         } else {
             val finished = wasNoteListening
@@ -499,7 +502,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 }
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() } },enabled = !busy) {
+                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() } },enabled = !busy && !onlineNoteAnalyzing) {
                         Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
                         Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (row.body.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
                     }
