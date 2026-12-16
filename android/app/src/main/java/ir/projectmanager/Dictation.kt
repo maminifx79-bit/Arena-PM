@@ -219,9 +219,10 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                                 }
                                 if (!notes && frames-lastText >= (if (hasWords) (if (keepGoing) 150 else 70) else 220)) stop.set(true)
                                 val peak = chunk.maxOf { abs(it.toInt()) }
+                                val nextLevel = (peak/8000f).coerceIn(0f,1f)
                                 withContext(Dispatchers.Main) {
-                                    voice.level = (peak/8000f).coerceIn(0f,1f)
-                                    if (result != null) deliver(result) else voice.partial = partial
+                                    if (voice.level != nextLevel) voice.level = nextLevel
+                                    if (result != null) deliver(result) else if (voice.partial != partial) voice.partial = partial
                                 }
                             }
                         }

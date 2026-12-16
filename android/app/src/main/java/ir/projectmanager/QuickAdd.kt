@@ -1,13 +1,12 @@
 package ir.projectmanager
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,6 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -240,7 +242,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var started by rememberSaveable { mutableStateOf(false) }
     val voiceInput = (fromVoice || speech.listening) && !manualEdit
     val compact = prefs["compact"] != "false"
-    val schedulePrefs = prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic","undated","alsoDue") }
+    val schedulePrefs = remember(prefs) {
+        prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic","undated","alsoDue") }
+    }
     val onlineTasks = remember(prefs["online.assist"]) { CloudVault.activeForTasks(ctx, prefs) }
     val onlineConfig = remember(onlineTasks) {
         if (onlineTasks) CloudVault.load(ctx).takeIf { it.isValid() } else null
@@ -486,18 +490,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     Surface(Modifier.fillMaxSize(),color = colors.surface) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val cloudActive = speech.activeEngine == "online_cloud"
-                Text(
-                    when {
-                        speech.preparing && cloudActive -> tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
-                        speech.preparing -> tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…")
-                        speech.listening && cloudActive -> tr("Listening (Online)…  ${speech.elapsed} s", "گوش می‌دهم (آنلاین)…  ${speech.elapsed} ثانیه").faDigits()
-                        speech.listening -> tr("Listening (Offline)…  ${speech.elapsed} s", "گوش می‌دهم (آفلاین)…  ${speech.elapsed} ثانیه").faDigits()
-                        fromVoice -> tr("Voice capture", "ثبت با صدا")
-                        else -> tr("Quick add", "افزودن سریع")
-                    },
-                    Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp
-                )
+                CaptureTitle(speech, fromVoice, Modifier.weight(1f))
                 IconButton({ dismissCapture() },enabled = !busy,modifier = Modifier.testTag("closeCapture")) { Icon(Icons.Rounded.Close,tr("Close", "بستن")) }
             }
             if (draftConflict && input.isNotBlank() && !speech.listening) {
@@ -548,12 +541,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }
             }
             if (speech.listening) {
-                Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
-                    repeat(34) { i ->
-                        val h = (4 + (i*17 % 13 + 2) * (0.45f + speech.level * 1.8f)).dp
-                        Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
-                    }
-                }
+                VoiceWaveform(level = { speech.level }, color = colors.primary)
                 Text(
                     tr("Take your time — pauses keep the same task. Say «next» or «next task» to add another.",
                         "با آرامش فکر کنید و بگویید؛ با مکث کار جدا نمی‌شود مگر اینکه «بعدش» یا «کار بعدی» بگویید."),
@@ -989,6 +977,47 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, showAll: Boolean = false,
                 }
                 for (phrase in item.others) AssistChip(onClick={ choose(index,phrase) },label={ Text(phrase) })
             }
+        }
+    }
+}
+
+@Composable
+private fun CaptureTitle(speech: Dictation, fromVoice: Boolean, modifier: Modifier = Modifier) {
+    val cloudActive = speech.activeEngine == "online_cloud"
+    Text(
+        when {
+            speech.preparing && cloudActive -> tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
+            speech.preparing -> tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…")
+            speech.listening && cloudActive -> tr("Listening (Online)…  ${speech.elapsed} s", "گوش می‌دهم (آنلاین)…  ${speech.elapsed} ثانیه").faDigits()
+            speech.listening -> tr("Listening (Offline)…  ${speech.elapsed} s", "گوش می‌دهم (آفلاین)…  ${speech.elapsed} ثانیه").faDigits()
+            fromVoice -> tr("Voice capture", "ثبت با صدا")
+            else -> tr("Quick add", "افزودن سریع")
+        },
+        modifier,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp
+    )
+}
+
+@Composable
+private fun VoiceWaveform(level: () -> Float, color: Color) {
+    Canvas(Modifier.fillMaxWidth().height(38.dp)) {
+        val current = level()
+        val count = 34
+        val barWidth = 3.dp.toPx()
+        val gap = 4.dp.toPx()
+        val step = barWidth + gap
+        val startX = (size.width - count * step + gap) / 2f
+        val radius = barWidth / 2f
+        for (i in 0 until count) {
+            val h = (4 + (i * 17 % 13 + 2) * (0.45f + current * 1.8f)).dp.toPx().coerceAtMost(size.height)
+            val top = (size.height - h) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(startX + i * step, top),
+                size = Size(barWidth, h),
+                cornerRadius = CornerRadius(radius, radius),
+            )
         }
     }
 }
