@@ -212,9 +212,11 @@ object QuickParser {
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
                  part.startsWith("تو ") || part.startsWith("در ") || part.startsWith("داخل "))) {
                 val r = probeHeader(part)
+                val prefixPart = (if (r.text.isEmpty()) part else part.removeSuffix(r.text)).trim()
+                val hadAnd = prefixPart.endsWith(" و") || r.text.startsWith("و ")
                 val after = r.text.removePrefix("و ").trim()
                 val afterNoSched = after.replace(clock, "").replace(datePattern, "").trim()
-                if (after.isEmpty() || (r.text.startsWith("و ") && (afterNoSched.isEmpty() || verb.matches(afterNoSched)))) r else null
+                if (after.isEmpty() || (hadAnd && (afterNoSched.isEmpty() || verb.matches(afterNoSched)))) r else null
             } else null
             val hoistDest = previous != null && (routeForTail != null || (prevNoVerb && !destHeader.containsMatchIn(previous) &&
                 !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
@@ -223,8 +225,11 @@ object QuickParser {
                  verb.containsMatchIn(part) || datePattern.containsMatchIn(part))))
             if (hoistDest && previous != null) {
                 val route = routeForTail ?: probeHeader(part)
-                val headerPrefix = if (route.text.isEmpty()) part else part.removeSuffix(route.text).trim()
-                joined[joined.lastIndex] = listOf(headerPrefix, previous, route.text).filter { it.isNotBlank() }.joinToString(" ")
+                val rawPrefix = (if (route.text.isEmpty()) part else part.removeSuffix(route.text)).trim()
+                val hadAnd = routeForTail != null && rawPrefix.endsWith(" و") && !route.text.startsWith("و ")
+                val headerPrefix = if (routeForTail != null) rawPrefix.removeSuffix(" و").trim() else rawPrefix
+                val tailText = if (hadAnd && route.text.isNotBlank()) "و ${route.text}" else route.text
+                joined[joined.lastIndex] = listOf(headerPrefix, previous, tailText).filter { it.isNotBlank() }.joinToString(" ")
             } else if (previous != null && (
                 schedule(previous) ||
                 (i == parts.lastIndex && schedule(part)) ||
