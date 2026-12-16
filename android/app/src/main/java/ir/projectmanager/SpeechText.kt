@@ -12,8 +12,8 @@ object SpeechText {
     // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
     private val repeat = Regex("(?<![\\p{L}‌])([\\p{L}‌]{2,30})(?:[،, ]+\\1(?![\\p{L}‌]))++")
     private val fragments = Regex("(?<!\\p{L})([\\p{L}]{2,4})[- ]+(?=\\1[\\p{L}]+)")
-    private val clockExpr = "(?:ساعت )?(?:[0-9۰-۹]{1,2}(?::[0-9۰-۹]{1,2})?|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?: و (?:نیم|ربع|[0-9۰-۹]{1,2} دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بعد از ظهر|بامداد))?"
-    private val priorityCorrectionExpr = "(?:خیلی فوری|فوری|خیلی مهم|مهم|اولویت بالا|اولویت پایین|اولویت معمولی|اولویت متوسط|کم اهمیت)"
+    private val clockExpr = "ساعت (?:[0-9۰-۹]{1,2}(?::[0-9۰-۹]{1,2})?|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?: و (?:نیم|ربع|[0-9۰-۹]{1,2} دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بعد از ظهر|بامداد))?"
+    private val priorityCorrectionExpr = "(?:اولویت (?:خیلی فوری|فوری|خیلی مهم|مهم|بالا|پایین|معمولی|متوسط|عادی)|خیلی فوری|فوری|خیلی مهم|مهم|کم اهمیت)"
     private val clockCorrection = Regex("(?<!\\p{L})$clockExpr[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم|اشتباه گفتم))?[،, ]+(?=$clockExpr(?!\\p{L}))")
     private val priorityCorrection = Regex("(?<!\\p{L})$priorityCorrectionExpr[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم|اشتباه گفتم))?[،, ]+(?=$priorityCorrectionExpr(?!\\p{L}))")
     fun clean(raw: String, task: Boolean): String {

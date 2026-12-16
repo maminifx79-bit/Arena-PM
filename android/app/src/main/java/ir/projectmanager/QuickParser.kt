@@ -510,6 +510,26 @@ object QuickParser {
             }
             if (tied) warnings += "پروژه را انتخاب کنید"
             if (route.warning.isNotEmpty()) warnings += route.warning
+            var chosenSection = route.section
+            if (chosenSection == null && sections.isNotEmpty()) {
+                val secCandidates = sections.filter { !it.archived && (owner == null || it.project_id == owner) }
+                val secRegex = Regex("(?<!\\S)(?:(?:در|توی|تو|داخل|برای) )?(?:سکشن|بخش|قسمت|section) +(\\S+(?: +\\S+){0,2})")
+                for (sm in secRegex.findAll(text)) {
+                    val tailWords = sm.groupValues[1].trim().split(' ')
+                    val matchedSec = (tailWords.indices.reversed()).firstNotNullOfOrNull { len ->
+                        val cand = tailWords.take(len + 1).joinToString(" ")
+                        val k = Persian.key(cand)
+                        val lk = Persian.looseKey(cand)
+                        secCandidates.singleOrNull { Persian.key(it.name) == k || Persian.looseKey(it.name) == lk }?.let { it to cand }
+                    }
+                    if (matchedSec != null) {
+                        chosenSection = matchedSec.first.id
+                        val fullPhrase = sm.value.substringBefore(sm.groupValues[1]) + matchedSec.second
+                        text = text.replaceFirst(fullPhrase, " ").replace(Regex("\\s+"), " ").trim()
+                        break
+                    }
+                }
+            }
             val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toList()
             text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
             val extractedSubtasks = mutableListOf<String>()
@@ -546,7 +566,7 @@ object QuickParser {
                 text = head + " " + text.substring(timer.range.last + 1)
             }
             val dated = extractDate(text,today)
-            val scope = Triple(owner,route.proposed,route.section)
+            val scope = Triple(owner,route.proposed,chosenSection)
             val followUp = seriesOwner == scope && SpokenClock.startsAction(text)
             var day = if (followUp) seriesDay ?: defaultDay else defaultDay
             if (dated != null) {
@@ -706,7 +726,7 @@ object QuickParser {
             val source = speech.restore(original)
             Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
-                route.section,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted,extractedSubtasks)
+                chosenSection,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted,extractedSubtasks)
         }
     }
 }
