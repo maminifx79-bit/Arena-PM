@@ -1,5 +1,11 @@
 # تغییرات
 
+## [1.0.0-preview.15] — ۲۰۲۶-۱۲-۱۶
+
+- رفع مشکل دیده‌نشدن سرویس گفتار آنلاین اندروید (`RecognitionService` در `AndroidManifest`) و افزودن `OnlineMicSession` در `OnlineSpeechBridge` و `Dictation` برای استفادهٔ مستقیم از گفتار آنلاین فارسی (API 28–36) با بازگشت خودکار به مدل آفلاین Vosk و نمایش شفاف موتور فعال در `QuickAdd` و `NoteSpace`.
+- رفع ردشدن جمله‌های کامل گفتار آنلاین در `OnlineClient.resolveAlternatives`، افزودن ترمیم ترکیبات گسستهٔ فارسی و تصحیح نزدیک `opensearch` ویکی‌پدیا، و حذف بندهای نقلی گذشته هنگام استخراج کار از یادداشت.
+- تقویت موتور آفلاین (`SpeechText.normalizeColloquial`، عبارت‌های `یه/یک/دو هفته دیگه` و پیشوندهای گفتاری در `QuickParser`، گسترش `ProjectVocabulary` و فرمان‌های `LocalCommand`) همراه با آزمون‌های جدید در `OnlineProtocolTest` و `QuickParserTest`.
+
 ## [1.0.0-preview.14] — ۲۰۲۶-۱۲-۱۵
 
 - تبدیل کلید بالای صفحه (`OnlineSwitchPill`) به یک کلید ساده و فوری تک‌ضربه‌ای برای روشن/خاموش کردن حالت آنلاین بدون نیاز به وارد کردن کلید API، نشانی سرور یا فرم پیکربندی (`CloudVault`، `MainActivity`، `SettingsPanel`).
