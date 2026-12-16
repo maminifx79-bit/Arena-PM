@@ -54,6 +54,7 @@ internal class Communication(input: String, private val destinations: Set<String
         private val reported = Regex("(?:بیاد|بره|بفرسته|بده|بیاره|کنه|بگیره|بذاره|بگه|بدن|کنن|بفرستن|بزنن|باشه|میشه|برگزار|چی شد|کی میاد)$edge")
         private val trailing = Regex(" +(?=(?:اولویت (?:بالا|پایین)|فوری$edge|مهم$edge|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر)))")
         private val trailingSchedule = Regex("(?<!جلسه )(?<!قرار ) +(?=(?:امروز|امشب|فردا|پس ?فردا) ساعت (?:[0-9]|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده))")
+        private val metadataTail = Regex("^(?:(?:اولویت|فوری|خیلی فوری|مهم|ضروری)(?: |$)|@|(?:از )?\\S+ (?:دقیقه|ساعت) (?:قبل|زودتر)|(?:امروز|امشب|فردا|پس ?فردا) ساعت (?:[0-9]|یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده))")
         private val white = Regex("\\s+")
     }
 
@@ -119,7 +120,12 @@ internal class Communication(input: String, private val destinations: Set<String
                 .replace(white," ").trimEnd()
             reminder?.let { result.append(' ').append(it.value.trim().removeSuffix(" که")) }
             content += if (tail.startsWith(' ') || tail.startsWith('،') || tail.startsWith(',')) tail else " $tail"
-            if (end < text.length) result.append(if (text.startsWith("ساعت ",end)) " " else " ؛ ")
+            if (end < text.length) {
+                val rest = text.substring(end).trimStart()
+                val keepSameTask = text.startsWith("ساعت ", end) ||
+                    (metadataTail.containsMatchIn(rest) && !reported.containsMatchIn(rest))
+                result.append(if (keepSameTask) " " else " ؛ ")
+            }
             cursor = end
             search = end
         }

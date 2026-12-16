@@ -404,6 +404,20 @@ internal data class LocalCommand(
             // Compound multi-attribute task commands before single-clause regexes (which use greedy .+?)
             parseCompoundEdit(zwnjText, today, prefs)?.let { return it }
 
+            // Clear date / time before deletion so "ساعت کار X رو حذف کن" clears time instead of deleting the task
+            clearSchedule.matchEntire(text)?.let { m ->
+                val field = m.groupValues[1]
+                val target = cleanEntityName(m.groupValues[2])
+                if (target.isNotBlank()) {
+                    return LocalCommand(
+                        intent = "update_task",
+                        target = target,
+                        clearTime = field in listOf("ساعت", "زمان"),
+                        clearDate = field in listOf("تاریخ", "مهلت", "موعد"),
+                    )
+                }
+            }
+
             val delete = deletion.matchEntire(text)
             val priorityEdit = importance.matchEntire(text)
             if (delete != null || priorityEdit != null ||
@@ -479,20 +493,6 @@ internal data class LocalCommand(
                 val desc = cleanEntityName(m.groupValues[2])
                 if (target.isNotBlank() && desc.isNotBlank()) {
                     return LocalCommand("update_task", target = target, newDescription = desc)
-                }
-            }
-
-            // Clear date / time
-            clearSchedule.matchEntire(text)?.let { m ->
-                val field = m.groupValues[1]
-                val target = cleanEntityName(m.groupValues[2])
-                if (target.isNotBlank()) {
-                    return LocalCommand(
-                        intent = "update_task",
-                        target = target,
-                        clearTime = field in listOf("ساعت", "زمان"),
-                        clearDate = field in listOf("تاریخ", "مهلت", "موعد"),
-                    )
                 }
             }
 
