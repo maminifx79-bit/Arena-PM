@@ -1,5 +1,11 @@
 # تغییرات
 
+## [1.0.0-preview.18] — ۲۰۲۶-۱۲-۱۶
+
+- تکرار کامل بر پایهٔ تقویم هجری شمسی (`Dates`، `Recurrence`، `QuickParser`، `HybridMerger`، `QuickAdd`، `Editors`، `StoreTest`): افزودن برچسب `;X-CAL=SOLAR` در `RRULE` برای تکرارهای ماهانه (`هر ماه یکم`، `پانزدهم هر ماه`، `آخر هر ماه` با `BYMONTHDAY=-1`، فاصله‌های چندماهه و فصلی) و سالانه (`هر سال اول فروردین`، `هر سال سی اسفند`) با رعایت طول ۳۰/۳۱ روزهٔ ماه‌های شمسی و سال‌های کبیسه، و محاسبهٔ نخستین وقوع پیش‌رو (`Recurrence.firstOnOrAfter`).
+- گسترش `PersianOrdinals` و `RelativeDates` در `Dates.kt` برای تعبیر عبارت‌هایی مانند «سی‌ام این ماه»، «آخر این ماه»، «۱۵ ماه بعد»، «یکم ماه آینده»، اعداد کلامی کنار نام ماه شمسی («سی اسفند ۱۴۰۴») و نوبت‌های «امروز/فردا/پس‌فردا صبح/ظهر/عصر/شب»، به‌همراه نمایش توصیف فارسی تکرار (`Recurrence.describe`) در `QuickAdd` و گزینه‌های شمسی در `SuggestionEditor` و `TaskEditor`.
+- گفتار روان و ادغام دقیق‌تر (`SpeechText.normalizeCompounds`، `stitched`، `QuickParser`، `LocalCommand`، `HybridMerger`، `OnlineClient`، `SpeechGuide`): باز کردن ترکیبات چسبیدهٔ گفتاری (`هرماه`، `هردوهفته`، `پسفردا`، `بعدظهر`)، چسباندن صحیح سطرهای زمان/تکرار، حفظ `;X-CAL=SOLAR` در ادغام آنلاین+، و افزودن آزمون‌های `RecurrenceTest`، `DatesTest`، `QuickParserTest`، `HybridMergerTest` و `StoreTest`.
+
 ## [1.0.0-preview.17] — ۲۰۲۶-۱۲-۱۶
 
 - پوشش کامل فرمان‌های صوتی و متنی برای کارها و پروژه‌ها (`LocalCommand`، `VoiceContract`، `HybridMerger`، `OnlineClient`، `QuickAdd`، `Records`): ویرایش ترکیبی کار موجود (`update_task`)، کپی کار (`copy_task`)، باز کردن مجدد کار تکمیل‌شده (`reopen_task`)، مدیریت پروژه‌ها (`rename_project`، `archive_project`، `unarchive_project`، `delete_project` همراه با گزینهٔ حفظ کارها در ورودی) و تطبیق تقریبی نام‌ها.
