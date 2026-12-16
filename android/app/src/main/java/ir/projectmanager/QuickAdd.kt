@@ -273,7 +273,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         // publish on Android's main looper, retaining the effect's parent Job.
         launch(Dispatchers.Main.immediate) {
             slot.value = withContext(Dispatchers.Default) {
-                val parsedAction = LocalCommand.parse(typed,today,schedulePrefs)
+                val parsedAction = if (typed.length <= 1200) LocalCommand.parse(typed,today,schedulePrefs) else null
                 if (parsedAction != null) {
                     val action = parsedAction.resolveDestination(allProjects, aliases, sections)
                     return@withContext CapturePreview(
@@ -825,7 +825,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         }
                     }
                 } else if (command.intent == "empty_trash") {
-                    val trashedCount = allTasks.count { it.deleted_at != null }
+                    val trashedCount = remember(allTasks) { allTasks.count { it.deleted_at != null } }
                     var confirmEmpty by remember(command, typed) { mutableStateOf(false) }
                     Text(tr("Empty Trash (${trashedCount} item(s))", "خالی کردن سطل بازیابی ($trashedCount مورد)").faDigits(), color = colors.primary)
                     if (trashedCount == 0) {

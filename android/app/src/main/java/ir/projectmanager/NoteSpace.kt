@@ -197,6 +197,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
     var allPhrases by remember { mutableStateOf(false) }
     var smartPreview by remember { mutableStateOf(false) }
     var undoSmart by remember { mutableStateOf<String?>(null) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val onlineNotes = remember(prefs["online.assist"]) { CloudVault.activeForNotes(ctx, prefs) }
     val onlineConfig = remember(onlineNotes) {
         if (onlineNotes) CloudVault.load(ctx).takeIf { it.isValid() } else null
@@ -282,6 +283,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     )
                 }
             }.onSuccess { outcome ->
+                focusManager.clearFocus()
                 onlineNoteAnalyzing = false
                 onlineOutcome = outcome
                 onlineOutcomeIsCloud = false
@@ -345,6 +347,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     adaptiveProjects = adaptiveProjects,
                 )
             }.onSuccess { outcome ->
+                focusManager.clearFocus()
                 onlineNoteAnalyzing = false
                 onlineOutcome = outcome
                 onlineOutcomeIsCloud = true
@@ -508,84 +511,89 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         if (onlineNoteNotice.isNotBlank()) {
                             Text(onlineNoteNotice, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
-                        if (row.body.isNotBlank()) {
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (onlineNotes) {
-                                    OutlinedButton(
-                                        onClick = { triggerOnlineNote("smart_format", null, sessionOnly = false) },
-                                        modifier = Modifier.testTag("onlineNoteFormat"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(tr("Online edit", "ویرایش آنلاین"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { triggerOnlineNote("summarize", null, sessionOnly = false) },
-                                        modifier = Modifier.testTag("onlineNoteSummary"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(tr("Summarize", "خلاصه"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { triggerOnlineNote("extract_tasks", null, sessionOnly = false) },
-                                        modifier = Modifier.testTag("onlineNoteTasks"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(tr("Extract tasks", "استخراج کار"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { triggerOfflineNote("smart_format", sessionOnly = false) },
-                                        modifier = Modifier.testTag("offlineNoteFormat"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(tr("Smart edit", "ویرایش هوشمند"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { triggerOfflineNote("summarize", sessionOnly = false) },
-                                        modifier = Modifier.testTag("offlineNoteSummary"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(tr("Summarize", "خلاصه"), style = MaterialTheme.typography.labelMedium)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { triggerOfflineNote("extract_tasks", sessionOnly = false) },
-                                        modifier = Modifier.testTag("offlineNoteTasks"),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    ) {
-                                        Text(tr("Extract tasks", "استخراج کار"), style = MaterialTheme.typography.labelMedium)
-                                    }
+                        val hasBody = row.body.isNotBlank()
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (onlineNotes) {
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("smart_format", null, sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("onlineNoteFormat"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Online edit", "ویرایش آنلاین"), style = MaterialTheme.typography.labelMedium)
                                 }
-                                if (onlineOutcome != null) {
-                                    TextButton({ onlineReviewOpen = true }) {
-                                        Text(
-                                            if (onlineOutcomeIsCloud) tr("View AI result", "نمایش نتیجهٔ آنلاین")
-                                            else tr("View analysis", "نمایش تحلیل"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("summarize", null, sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("onlineNoteSummary"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Summarize", "خلاصه"), style = MaterialTheme.typography.labelMedium)
                                 }
-                                val priorBody = undoOnlineBody
-                                if (priorBody != null) {
-                                    TextButton({
-                                        row = row.copy(body = priorBody, title = undoOnlineTitle ?: row.title)
-                                        undoOnlineBody = null
-                                        undoOnlineTitle = null
-                                        scope.launch { persist() }
-                                    }, Modifier.testTag("undoOnlineNote")) {
-                                        Text(
-                                            if (onlineNotes) tr("Undo online edit", "بازگرداندن متن قبلی")
-                                            else tr("Undo smart edit", "بازگرداندن متن قبلی"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
+                                OutlinedButton(
+                                    onClick = { triggerOnlineNote("extract_tasks", null, sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("onlineNoteTasks"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Extract tasks", "استخراج کار"), style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { triggerOfflineNote("smart_format", sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("offlineNoteFormat"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.AutoFixHigh, null, Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Smart edit", "ویرایش هوشمند"), style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { triggerOfflineNote("summarize", sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("offlineNoteSummary"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Summarize", "خلاصه"), style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = { triggerOfflineNote("extract_tasks", sessionOnly = false) },
+                                    enabled = hasBody,
+                                    modifier = Modifier.testTag("offlineNoteTasks"),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(tr("Extract tasks", "استخراج کار"), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (onlineOutcome != null) {
+                                TextButton({ focusManager.clearFocus(); onlineReviewOpen = true }) {
+                                    Text(
+                                        if (onlineOutcomeIsCloud) tr("View AI result", "نمایش نتیجهٔ آنلاین")
+                                        else tr("View analysis", "نمایش تحلیل"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            val priorBody = undoOnlineBody
+                            if (priorBody != null) {
+                                TextButton({
+                                    row = row.copy(body = priorBody, title = undoOnlineTitle ?: row.title)
+                                    undoOnlineBody = null
+                                    undoOnlineTitle = null
+                                    scope.launch { persist() }
+                                }, Modifier.testTag("undoOnlineNote")) {
+                                    Text(
+                                        if (onlineNotes) tr("Undo online edit", "بازگرداندن متن قبلی")
+                                        else tr("Undo smart edit", "بازگرداندن متن قبلی"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
                                 }
                             }
                         }
@@ -878,8 +886,9 @@ private fun OnlineNoteReviewDialog(
                 if (!fits) {
                     Text(tr("Not enough space in this note.", "ظرفیت یادداشت کافی نیست."), color = MaterialTheme.colorScheme.error)
                 } else {
+                    val previewText = if (showOriginal) currentBody else outcome.formattedBody
                     Text(
-                        if (showOriginal) currentBody else outcome.formattedBody,
+                        if (previewText.length > 6000) previewText.take(6000) + "\n…" else previewText,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
