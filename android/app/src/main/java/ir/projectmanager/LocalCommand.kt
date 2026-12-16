@@ -368,7 +368,53 @@ internal data class LocalCommand(
             "(?:کار |تسک )?(.+?) (?:رو |را )?(?:منتقل کن|انتقال بده|ببر|جابجا کن|جابه‌جا کن|بنداز|بذار) (?:به |توی |تو |در |داخل )?((?:پروژه|سکشن|بخش|ورودی).*)"
         )
         private val compoundHead = Regex("^(?:کار |تسک )?(.+?) (?:رو |را )(.+)$")
+        private val spacesRegex = Regex("[ \\t]+")
+        private val listSepRegex = Regex("(?:\\s+و\\s+|\\s*[،,]\\s*)")
         private val num get() = SpokenClock.num
+        private val reminderOffsetFallbackRegex by lazy { Regex("(نیم|ربع|$num|[0-9]+) (دقیقه|ساعت) (?:قبل|زودتر|پیش)") }
+        private val destProjRegex = Regex("(?:پروژه(?: ی|ٔ)? )(.+?)(?= +(?:سکشن|بخش|برای|و )|$)")
+        private val destSecRegex = Regex("(?:سکشن|بخش|section) (.+?)(?= +(?:پروژه|برای|و )|$)", RegexOption.IGNORE_CASE)
+        private val dateTimeTailRegex by lazy { Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$") }
+        private val createProjColorRegex = Regex("(?:با )?رنگ (سبز|فیروزه‌ای|بنفش|یاسی|نارنجی|آجری|زرد|آبی|سرمه‌ای|قرمز|صورتی|سرخابی)")
+        private val createProjDescRegex = Regex("(?:با )?(?:توضیحات|توضیح) ([^،؛]+)")
+        private val createProjKwRegex = Regex("(?:با )?(?:کلیدواژه(?:‌های)?|کلمات کلیدی) ([^،؛]+?)(?= و رنگ| و پیش| و توضیح|$)")
+        private val createProjAliasRegex = Regex("(?:با )?(?:نام مستعار|نام‌های دیگر) ([^،؛]+?)(?= و رنگ| و پیش| و کلید|$)")
+        private val compoundBoundaryRegex = Regex(" +و +(?=(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|اولویتش|وضعیتش|تکرارش|یادآورش|پروژه(?:‌اش|اش)?|بخشش|سکشش|اسمش|عنوانش|توضیحاتش|توضیحش|یادداشتش|برچسب|تگ|زیرکار|ببرش|ببر|منتقل|انتقال|جابجا|جابه‌جا|عوض|تغییر|بذار|بگذار|بکن|کپی|برای|به|توی|تو|در|فوری|مهم|ساعت|تاریخ|مهلت|تکرار|یادآور|وضعیت)(?![\\p{L}\\p{N}‌]))")
+        private val cmpCopyHeadRegex = Regex("^(?:کن|بگیر|بذار|بگذار)\\s*")
+        private val cmpCopyDestRegex = Regex("(?:به |توی |تو |در |داخل )?((?:پروژه|سکشن|بخش|ورودی).+)")
+        private val cmpClearSecRegex = Regex("^(?:از سکشن|از بخش) (?:دربیار|حذف کن|خارج کن)|بدون سکشن")
+        private val cmpMoveVerbRegex = Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)(?![\\p{L}\\p{N}‌])")
+        private val cmpMoveLeadRegex = Regex("^(?:به |توی |تو |در |داخل )?(?:پروژه|سکشن|بخش|ورودی).*")
+        private val cmpMoveStripRegex = Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)\\s*(?:به |توی |تو |در |داخل )?")
+        private val cmpRenameRegex = Regex("^(?:اسمش|عنوانش|نامش) (?:رو |را )?(?:عوض کن|تغییر بده|بذار|بگذار|بکن) (?:به |روی )?(.+)$")
+        private val cmpRenameAltRegex = Regex("^(?:تغییر نام|تغییر عنوان) (?:بده|کن) (?:به )?(.+)$")
+        private val cmpClearDescRegex = Regex("^(?:توضیحاتش|توضیحش|یادداشتش) (?:رو |را )?(?:حذف|پاک|خالی) کن$")
+        private val cmpAppendDescRegex = Regex("^به (?:توضیحاتش|توضیحش|یادداشتش) اضافه کن (.+)$")
+        private val cmpDescRegex = Regex("^(?:توضیحاتش|توضیحش|یادداشتش) (?:رو |را )?(?:عوض کن به |تغییر بده به |بذار |بگذار |بنویس |اضافه کن )(.+)$")
+        private val cmpPrioRegex = Regex("^(?:اولویتش|اولویت) (?:رو |را )?(?:بذار روی |ببر روی |عوض کن به |تغییر بده به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?$")
+        private val cmpStatusRegex = Regex("^(?:وضعیتش|وضعیت) (?:رو |را )?(?:بذار|بگذار|ببر|تغییر بده|عوض کن|بکن)? ?(?:به |روی )?(در حال انجام|در انتظار|بعدی|ورودی|بایگانی|آرشیو|تکمیل شده)(?: کن| بذار)?$")
+        private val cmpClearRepRegex = Regex("^(?:تکرارش|تکرار) (?:رو |را )?(?:حذف کن|پاک کن|بردار|متوقف کن|لغو کن)$")
+        private val cmpSetRepRegex = Regex("^(?:تکرارش|تکرار) (?:رو |را )?(?:بذار |تنظیم کن روی |تغییر بده به |عوض کن به )?(.+)$")
+        private val cmpClearRemRegex = Regex("^(?:یادآورش|یادآورهاش|یادآور) (?:رو |را )?(?:حذف کن|پاک کن|خاموش کن|بردار)$")
+        private val cmpSetRemRegex = Regex("^(?:یادآورش|یادآور|براش یادآور) (?:رو |را )?(?:بذار |تنظیم کن )?(.+?)(?: بذار| تنظیم کن)?$")
+        private val cmpClearTagsRegex = Regex("^(?:همهٔ |همه )?(?:برچسب‌هاش|برچسب هاش|تگ‌هاش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$")
+        private val cmpAddTagsRegex = Regex("^(?:بهش )?(?:برچسب|تگ) (.+?) (?:رو |را )?(?:اضافه کن|بذار|بزن)$")
+        private val cmpRemTagsRegex = Regex("^(?:برچسب|تگ) (.+?) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$")
+        private val cmpAddSubRegex = Regex("^(?:بهش )?زیرکار(?:های)? (.+?) (?:رو |را )?(?:اضافه کن|بذار|بساز)$")
+        private val cmpClearTimeRegex = Regex("^(?:ساعتش|زمانش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$")
+        private val cmpClearDateRegex = Regex("^(?:تاریخش|مهلتش|موعدش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$")
+        private val cmpWhenLeadRegex = Regex("^(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|تاریخ|ساعت) (?:رو |را )?(?:بنداز|بذار|بگذار|عوض کن|تغییر بده|بکن)?\\s*(?:به |برای |روی )?")
+        private val cmpWhenTrailRegex = Regex(" (?:بذار|بگذار|کن|بنداز)$")
+        private val archiveTaskCmd = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:بایگانی|آرشیو) کن")
+        private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای |فهرست کارهای )?(عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها)(?: رو نشون بده| چیان| چیاست| چیا هستن)?$")
+        private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| چیه| چیاست| چیا هستن)?$")
+
+        private fun hasPersianScript(text: String): Boolean {
+            for (ch in text) {
+                if (ch in '\u0600'..'\u06FF' || ch in '\uFB50'..'\uFDFF' || ch in '\uFE70'..'\uFEFF') return true
+            }
+            return false
+        }
 
         private fun firstNonEmpty(vararg values: String) = values.firstOrNull { it.isNotBlank() }.orEmpty().trim()
 
@@ -403,7 +449,7 @@ internal data class LocalCommand(
             raw.trim().removePrefix("«").removeSuffix("»").removePrefix("\"").removeSuffix("\"").trim()
 
         private fun parseListValues(raw: String): List<String> =
-            raw.split(Regex("(?:\\s+و\\s+|\\s*[،,]\\s*)"))
+            raw.split(listSepRegex)
                 .map { cleanEntityName(it).removePrefix("@").trim() }
                 .filter { it.isNotBlank() }
                 .distinct()
@@ -417,7 +463,7 @@ internal data class LocalCommand(
             val found = SpokenAlert.offset.findAll(norm).map { SpokenAlert.minutes(it) }.distinct().toList()
             if (found.isNotEmpty()) return found
             // Also accept «نیم ساعت قبل» / «۱۰ دقیقه قبل» without full phrasing
-            val m = Regex("(نیم|ربع|$num|[0-9]+) (دقیقه|ساعت) (?:قبل|زودتر|پیش)").find(norm) ?: return null
+            val m = reminderOffsetFallbackRegex.find(norm) ?: return null
             val amount = when (m.groupValues[1]) {
                 "نیم" -> 30
                 "ربع" -> 15
@@ -441,11 +487,11 @@ internal data class LocalCommand(
             }
             var proj: String? = null
             var sec: String? = null
-            val projMatch = Regex("(?:پروژه(?: ی|ٔ)? )(.+?)(?= +(?:سکشن|بخش|برای|و )|$)").find(text)
+            val projMatch = destProjRegex.find(text)
             if (projMatch != null) {
                 proj = cleanEntityName(projMatch.groupValues[1])
             }
-            val secMatch = Regex("(?:سکشن|بخش|section) (.+?)(?= +(?:پروژه|برای|و )|$)", RegexOption.IGNORE_CASE).find(text)
+            val secMatch = destSecRegex.find(text)
             if (secMatch != null) {
                 sec = cleanEntityName(secMatch.groupValues[1])
             }
@@ -458,7 +504,7 @@ internal data class LocalCommand(
         private fun parseDateAndOrTime(expr: String, today: LocalDate, prefs: Map<String, String>): Pair<LocalDate?, LocalTime?>? {
             val cleaned = Persian.normalize(expr).trim().removePrefix("به ").removePrefix("برای ").removePrefix("روی ").trim()
             if (cleaned.isBlank()) return null
-            val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(cleaned)
+            val tail = dateTimeTailRegex.matchEntire(cleaned)
             if (tail != null) {
                 val newDay = RelativeDates.resolve(tail.groupValues[1], today).takeIf { it.day != null && it.through == null }
                     ?: QuickParser.resolveDateTime(tail.groupValues[1], today, prefs)?.first?.let { DateHint(it) }
@@ -651,15 +697,15 @@ internal data class LocalCommand(
                     val keywords = mutableListOf<String>()
                     val aliases = mutableListOf<String>()
                     if (tail.isNotBlank()) {
-                        Regex("(?:با )?رنگ (سبز|فیروزه‌ای|بنفش|یاسی|نارنجی|آجری|زرد|آبی|سرمه‌ای|قرمز|صورتی|سرخابی)").find(tail)?.let { cm ->
+                        createProjColorRegex.find(tail)?.let { cm ->
                             color = parseColor(cm.groupValues[1])
                         }
                         if (tail.contains("پیش‌فرض") || tail.contains("پیش فرض")) isDef = true
-                        Regex("(?:با )?(?:توضیحات|توضیح) ([^،؛]+)").find(tail)?.let { dm -> desc = cleanEntityName(dm.groupValues[1]) }
-                        Regex("(?:با )?(?:کلیدواژه(?:‌های)?|کلمات کلیدی) ([^،؛]+?)(?= و رنگ| و پیش| و توضیح|$)").find(tail)?.let { km ->
+                        createProjDescRegex.find(tail)?.let { dm -> desc = cleanEntityName(dm.groupValues[1]) }
+                        createProjKwRegex.find(tail)?.let { km ->
                             keywords += parseListValues(km.groupValues[1])
                         }
-                        Regex("(?:با )?(?:نام مستعار|نام‌های دیگر) ([^،؛]+?)(?= و رنگ| و پیش| و کلید|$)").find(tail)?.let { am ->
+                        createProjAliasRegex.find(tail)?.let { am ->
                             aliases += parseListValues(am.groupValues[1])
                         }
                     }
@@ -678,13 +724,13 @@ internal data class LocalCommand(
         }
 
         private fun parseCompoundEdit(text: String, today: LocalDate, prefs: Map<String, String>): LocalCommand? {
+            if (" و " !in text || (" رو " !in text && " را " !in text)) return null
             val m = compoundHead.matchEntire(text) ?: return null
             val hasExplicitTaskPrefix = text.startsWith("کار ") || text.startsWith("تسک ")
             val target = cleanEntityName(m.groupValues[1])
             val rhs = m.groupValues[2].trim()
             if (target.isBlank() || rhs.isBlank()) return null
-            val boundary = Regex(" +و +(?=(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|اولویتش|وضعیتش|تکرارش|یادآورش|پروژه(?:‌اش|اش)?|بخشش|سکشش|اسمش|عنوانش|توضیحاتش|توضیحش|یادداشتش|برچسب|تگ|زیرکار|ببرش|ببر|منتقل|انتقال|جابجا|جابه‌جا|عوض|تغییر|بذار|بگذار|بکن|کپی|برای|به|توی|تو|در|فوری|مهم|ساعت|تاریخ|مهلت|تکرار|یادآور|وضعیت)(?![\\p{L}\\p{N}‌]))")
-            val clauses = rhs.split(boundary).map { it.trim() }.filter { it.isNotBlank() }
+            val clauses = rhs.split(compoundBoundaryRegex).map { it.trim() }.filter { it.isNotBlank() }
             if (clauses.size < 2) return null
 
             var isCopy = false
@@ -714,13 +760,23 @@ internal data class LocalCommand(
 
             for (clause in clauses) {
                 val c = clause.removePrefix("و ").trim()
+                val renameMatch = cmpRenameRegex.matchEntire(c) ?: cmpRenameAltRegex.matchEntire(c)
+                val appendDescMatch = cmpAppendDescRegex.matchEntire(c)
+                val descMatch = cmpDescRegex.matchEntire(c)
+                val prioMatch = cmpPrioRegex.matchEntire(c)
+                val statusMatch = cmpStatusRegex.matchEntire(c)
+                val setRepMatch = cmpSetRepRegex.matchEntire(c)
+                val setRemMatch = cmpSetRemRegex.matchEntire(c)
+                val addTagsMatch = cmpAddTagsRegex.matchEntire(c)
+                val remTagsMatch = cmpRemTagsRegex.matchEntire(c)
+                val addSubMatch = cmpAddSubRegex.matchEntire(c)
                 when {
                     c.contains("کپی") -> {
                         isCopy = true
                         recognizedClauses++
-                        val after = c.substringAfter("کپی", "").replace(Regex("^(?:کن|بگیر|بذار|بگذار)\\s*"), "").trim()
+                        val after = c.substringAfter("کپی", "").replace(cmpCopyHeadRegex, "").trim()
                         if (after.isNotBlank()) {
-                            val destMatch = Regex("(?:به |توی |تو |در |داخل )?((?:پروژه|سکشن|بخش|ورودی).+)").find(after)
+                            val destMatch = cmpCopyDestRegex.find(after)
                             if (destMatch != null) {
                                 val (p, s, clr) = parseDestinationTail(destMatch.groupValues[1])
                                 destProj = p ?: destProj
@@ -734,105 +790,89 @@ internal data class LocalCommand(
                             }
                         }
                     }
-                    Regex("^(?:از سکشن|از بخش) (?:دربیار|حذف کن|خارج کن)|بدون سکشن").containsMatchIn(c) -> {
+                    cmpClearSecRegex.containsMatchIn(c) -> {
                         clearSec = true
                         recognizedClauses++
                     }
-                    Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)(?![\\p{L}\\p{N}‌])").containsMatchIn(c) &&
+                    cmpMoveVerbRegex.containsMatchIn(c) &&
                         (c.contains("پروژه") || c.contains("سکشن") || c.contains("بخش") || c.contains("ورودی")) -> {
-                        val tail = c.replace(Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)\\s*(?:به |توی |تو |در |داخل )?"), "")
+                        val tail = c.replace(cmpMoveStripRegex, "")
                         val (p, s, clr) = parseDestinationTail(tail)
                         destProj = p ?: destProj
                         destSec = s ?: destSec
                         clearProj = clearProj || clr
                         recognizedClauses++
                     }
-                    Regex("^(?:اسمش|عنوانش|نامش) (?:رو |را )?(?:عوض کن|تغییر بده|بذار|بگذار|بکن) (?:به |روی )?(.+)$").matchEntire(c) != null -> {
-                        val rm = Regex("^(?:اسمش|عنوانش|نامش) (?:رو |را )?(?:عوض کن|تغییر بده|بذار|بگذار|بکن) (?:به |روی )?(.+)$").matchEntire(c)!!
-                        newTitle = cleanEntityName(rm.groupValues[1])
+                    renameMatch != null -> {
+                        newTitle = cleanEntityName(renameMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:تغییر نام|تغییر عنوان) (?:بده|کن) (?:به )?(.+)$").matchEntire(c) != null -> {
-                        val rm = Regex("^(?:تغییر نام|تغییر عنوان) (?:بده|کن) (?:به )?(.+)$").matchEntire(c)!!
-                        newTitle = cleanEntityName(rm.groupValues[1])
-                        recognizedClauses++
-                    }
-                    Regex("^(?:توضیحاتش|توضیحش|یادداشتش) (?:رو |را )?(?:حذف|پاک|خالی) کن$").matches(c) -> {
+                    cmpClearDescRegex.matches(c) -> {
                         clearDesc = true
                         recognizedClauses++
                     }
-                    Regex("^به (?:توضیحاتش|توضیحش|یادداشتش) اضافه کن (.+)$").matchEntire(c) != null -> {
-                        val dm = Regex("^به (?:توضیحاتش|توضیحش|یادداشتش) اضافه کن (.+)$").matchEntire(c)!!
-                        appendDesc = cleanEntityName(dm.groupValues[1])
+                    appendDescMatch != null -> {
+                        appendDesc = cleanEntityName(appendDescMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:توضیحاتش|توضیحش|یادداشتش) (?:رو |را )?(?:عوض کن به |تغییر بده به |بذار |بگذار |بنویس |اضافه کن )(.+)$").matchEntire(c) != null -> {
-                        val dm = Regex("^(?:توضیحاتش|توضیحش|یادداشتش) (?:رو |را )?(?:عوض کن به |تغییر بده به |بذار |بگذار |بنویس |اضافه کن )(.+)$").matchEntire(c)!!
-                        newDesc = cleanEntityName(dm.groupValues[1])
+                    descMatch != null -> {
+                        newDesc = cleanEntityName(descMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:اولویتش|اولویت) (?:رو |را )?(?:بذار روی |ببر روی |عوض کن به |تغییر بده به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?$").matchEntire(c) != null -> {
-                        val pm = Regex("^(?:اولویتش|اولویت) (?:رو |را )?(?:بذار روی |ببر روی |عوض کن به |تغییر بده به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?$").matchEntire(c)!!
-                        prio = parsePriority(pm.groupValues[1])
+                    prioMatch != null -> {
+                        prio = parsePriority(prioMatch.groupValues[1])
                         if (prio != null) recognizedClauses++
                     }
                     c in listOf("فوری کن", "مهم کن", "فوری بذار", "مهم بذار") -> {
                         prio = parsePriority(c.substringBefore(' '))
                         if (prio != null) recognizedClauses++
                     }
-                    Regex("^(?:وضعیتش|وضعیت) (?:رو |را )?(?:بذار|بگذار|ببر|تغییر بده|عوض کن|بکن)? ?(?:به |روی )?(در حال انجام|در انتظار|بعدی|ورودی|بایگانی|آرشیو|تکمیل شده)(?: کن| بذار)?$").matchEntire(c) != null -> {
-                        val sm = Regex("^(?:وضعیتش|وضعیت) (?:رو |را )?(?:بذار|بگذار|ببر|تغییر بده|عوض کن|بکن)? ?(?:به |روی )?(در حال انجام|در انتظار|بعدی|ورودی|بایگانی|آرشیو|تکمیل شده)(?: کن| بذار)?$").matchEntire(c)!!
-                        newStatus = parseStatus(sm.groupValues[1])
+                    statusMatch != null -> {
+                        newStatus = parseStatus(statusMatch.groupValues[1])
                         if (newStatus != null) recognizedClauses++
                     }
-                    Regex("^(?:تکرارش|تکرار) (?:رو |را )?(?:حذف کن|پاک کن|بردار|متوقف کن|لغو کن)$").matches(c) -> {
+                    cmpClearRepRegex.matches(c) -> {
                         clearRep = true
                         recognizedClauses++
                     }
-                    Regex("^(?:تکرارش|تکرار) (?:رو |را )?(?:بذار |تنظیم کن روی |تغییر بده به |عوض کن به )?(.+)$").matchEntire(c) != null -> {
-                        val rm = Regex("^(?:تکرارش|تکرار) (?:رو |را )?(?:بذار |تنظیم کن روی |تغییر بده به |عوض کن به )?(.+)$").matchEntire(c)!!
-                        val r = parseRepeatExpression(rm.groupValues[1], today)
+                    setRepMatch != null -> {
+                        val r = parseRepeatExpression(setRepMatch.groupValues[1], today)
                         if (r != null) { newRepeat = r; recognizedClauses++ }
                     }
-                    Regex("^(?:یادآورش|یادآورهاش|یادآور) (?:رو |را )?(?:حذف کن|پاک کن|خاموش کن|بردار)$").matches(c) -> {
+                    cmpClearRemRegex.matches(c) -> {
                         clearRem = true
                         recognizedClauses++
                     }
-                    Regex("^(?:یادآورش|یادآور|براش یادآور) (?:رو |را )?(?:بذار |تنظیم کن )?(.+?)(?: بذار| تنظیم کن)?$").matchEntire(c) != null -> {
-                        val rm = Regex("^(?:یادآورش|یادآور|براش یادآور) (?:رو |را )?(?:بذار |تنظیم کن )?(.+?)(?: بذار| تنظیم کن)?$").matchEntire(c)!!
-                        val offs = parseReminderOffsets(rm.groupValues[1])
+                    setRemMatch != null -> {
+                        val offs = parseReminderOffsets(setRemMatch.groupValues[1])
                         if (offs != null) { setReminders = offs; recognizedClauses++ }
                     }
-                    Regex("^(?:همهٔ |همه )?(?:برچسب‌هاش|برچسب هاش|تگ‌هاش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$").matches(c) -> {
+                    cmpClearTagsRegex.matches(c) -> {
                         clearTgs = true
                         recognizedClauses++
                     }
-                    Regex("^(?:بهش )?(?:برچسب|تگ) (.+?) (?:رو |را )?(?:اضافه کن|بذار|بزن)$").matchEntire(c) != null -> {
-                        val tm = Regex("^(?:بهش )?(?:برچسب|تگ) (.+?) (?:رو |را )?(?:اضافه کن|بذار|بزن)$").matchEntire(c)!!
-                        addTags += parseListValues(tm.groupValues[1])
+                    addTagsMatch != null -> {
+                        addTags += parseListValues(addTagsMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:برچسب|تگ) (.+?) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$").matchEntire(c) != null -> {
-                        val tm = Regex("^(?:برچسب|تگ) (.+?) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$").matchEntire(c)!!
-                        removeTags += parseListValues(tm.groupValues[1])
+                    remTagsMatch != null -> {
+                        removeTags += parseListValues(remTagsMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:بهش )?زیرکار(?:های)? (.+?) (?:رو |را )?(?:اضافه کن|بذار|بساز)$").matchEntire(c) != null -> {
-                        val sm = Regex("^(?:بهش )?زیرکار(?:های)? (.+?) (?:رو |را )?(?:اضافه کن|بذار|بساز)$").matchEntire(c)!!
-                        addSubtasks += parseListValues(sm.groupValues[1])
+                    addSubMatch != null -> {
+                        addSubtasks += parseListValues(addSubMatch.groupValues[1])
                         recognizedClauses++
                     }
-                    Regex("^(?:ساعتش|زمانش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$").matches(c) -> {
+                    cmpClearTimeRegex.matches(c) -> {
                         clearT = true
                         recognizedClauses++
                     }
-                    Regex("^(?:تاریخش|مهلتش|موعدش) (?:رو |را )?(?:حذف کن|پاک کن|بردار)$").matches(c) -> {
+                    cmpClearDateRegex.matches(c) -> {
                         clearD = true
                         recognizedClauses++
                     }
                     else -> {
-                        val cleanedWhen = c.replace(Regex("^(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|تاریخ|ساعت) (?:رو |را )?(?:بنداز|بذار|بگذار|عوض کن|تغییر بده|بکن)?\\s*(?:به |برای |روی )?"), "")
-                            .replace(Regex(" (?:بذار|بگذار|کن|بنداز)$"), "")
+                        val cleanedWhen = c.replace(cmpWhenLeadRegex, "").replace(cmpWhenTrailRegex, "")
                         val dt = parseDateAndOrTime(cleanedWhen, today, prefs)
                         if (dt != null) {
                             if (dt.first != null) date = dt.first
@@ -874,8 +914,10 @@ internal data class LocalCommand(
         }
 
         fun parse(input: String, today: LocalDate, prefs: Map<String, String> = emptyMap()): LocalCommand? {
-            val zwnjText = input.replace('ي', 'ی').replace('ك', 'ک').replace(Regex("[ \\t]+"), " ").trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ").removePrefix("لطفاً ")
+            if (input.isBlank() || !hasPersianScript(input)) return null
+            val zwnjText = input.replace('ي', 'ی').replace('ك', 'ک').replace(spacesRegex, " ").trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ").removePrefix("لطفاً ")
             val text = Persian.normalize(input).trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ").removePrefix("لطفاً ")
+            if (zwnjText.length < 3) return null
             val speechCheckNeeded = !text.startsWith("کار ") && !text.startsWith("تسک ") && !text.startsWith("پروژه ") &&
                 !text.startsWith("اسم پروژه ") && !text.startsWith("نام پروژه ") && !text.startsWith("یه پروژه ") && !text.startsWith("یک پروژه ") &&
                 !text.startsWith("سکشن ") && !text.startsWith("بخش ") && !text.startsWith("زیرکار ")
@@ -886,142 +928,166 @@ internal data class LocalCommand(
             }
 
             // 1. Trash commands first so «پروژه / سطل» never collides with delete_task
-            parseTrashCommand(zwnjText)?.let { return it }
+            if ("سطل" in zwnjText || "تراش" in zwnjText || "بازیابی" in zwnjText || "برگرد" in zwnjText || "ریکاور" in zwnjText || "همیشه" in zwnjText || "دائمی" in zwnjText) {
+                parseTrashCommand(zwnjText)?.let { return it }
+            }
 
             // 2. Section commands before project/task commands
-            parseSectionCommand(zwnjText)?.let { return it }
+            if ("سکشن" in zwnjText || "بخش" in zwnjText) {
+                parseSectionCommand(zwnjText)?.let { return it }
+            }
 
             // 3. Project lifecycle & editing commands before task commands
-            parseProjectCommand(zwnjText)?.let { return it }
+            if ("پروژه" in zwnjText) {
+                parseProjectCommand(zwnjText)?.let { return it }
+            }
 
             // 4. Compound multi-attribute task commands
             parseCompoundEdit(zwnjText, today, prefs)?.let { return it }
 
             // 5. Clear date / time / description / repeat / reminders / tags / section before delete_task
-            clearSchedule.matchEntire(text)?.let { m ->
-                val field = m.groupValues[1]
-                val target = cleanEntityName(m.groupValues[2])
-                if (target.isNotBlank()) {
-                    return LocalCommand(
-                        intent = "update_task",
-                        target = target,
-                        clearTime = field in listOf("ساعت", "زمان"),
-                        clearDate = field in listOf("تاریخ", "مهلت", "موعد"),
-                    )
+            if ("ساعت" in text || "زمان" in text || "تاریخ" in text || "مهلت" in text || "موعد" in text) {
+                clearSchedule.matchEntire(text)?.let { m ->
+                    val field = m.groupValues[1]
+                    val target = cleanEntityName(m.groupValues[2])
+                    if (target.isNotBlank()) {
+                        return LocalCommand(
+                            intent = "update_task",
+                            target = target,
+                            clearTime = field in listOf("ساعت", "زمان"),
+                            clearDate = field in listOf("تاریخ", "مهلت", "موعد"),
+                        )
+                    }
                 }
             }
-            clearDescCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearDescription = true)
-            }
-            clearSectionCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[2]))
-                if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearSection = true)
-            }
-            clearReminderCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearReminders = true)
-            }
-            clearTagsCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearTags = true)
-            }
-            snoozeReminderCmd.matchEntire(text)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                val amountWord = m.groupValues[2]
-                val unit = m.groupValues[3]
-                val base = when (amountWord) {
-                    "نیم" -> 30
-                    "ربع" -> 15
-                    else -> (SpokenClock.number(amountWord) ?: amountWord.toIntOrNull() ?: 0) * if (unit == "ساعت") 60 else 1
-                }
-                if (target.isNotBlank() && base > 0) {
-                    return LocalCommand("update_task", target = target, snoozeMinutes = base)
+            if ("توضیح" in zwnjText || "یادداشت" in zwnjText) {
+                clearDescCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearDescription = true)
                 }
             }
-            setReminderCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
-                val expr = firstNonEmpty(m.groupValues[2], m.groupValues[4])
-                val offs = parseReminderOffsets(expr)
-                if (target.isNotBlank() && offs != null) {
-                    return LocalCommand("update_task", target = target, setReminders = offs)
+            if ("سکشن" in zwnjText || "بخش" in zwnjText) {
+                clearSectionCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[2]))
+                    if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearSection = true)
                 }
             }
-            repeatEditCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                val ruleRaw = firstNonEmpty(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5])
-                if (target.isNotBlank()) {
-                    if (ruleRaw.isBlank()) return LocalCommand("update_task", target = target, clearRepeat = true)
-                    val rule = parseRepeatExpression(ruleRaw, today)
-                    if (rule != null) return LocalCommand("update_task", target = target, newRepeat = rule)
+            if ("یادآور" in text || "هشدار" in text || "آلارم" in text || "موعد" in text) {
+                clearReminderCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearReminders = true)
+                }
+                snoozeReminderCmd.matchEntire(text)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    val amountWord = m.groupValues[2]
+                    val unit = m.groupValues[3]
+                    val base = when (amountWord) {
+                        "نیم" -> 30
+                        "ربع" -> 15
+                        else -> (SpokenClock.number(amountWord) ?: amountWord.toIntOrNull() ?: 0) * if (unit == "ساعت") 60 else 1
+                    }
+                    if (target.isNotBlank() && base > 0) {
+                        return LocalCommand("update_task", target = target, snoozeMinutes = base)
+                    }
+                }
+                setReminderCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
+                    val expr = firstNonEmpty(m.groupValues[2], m.groupValues[4])
+                    val offs = parseReminderOffsets(expr)
+                    if (target.isNotBlank() && offs != null) {
+                        return LocalCommand("update_task", target = target, setReminders = offs)
+                    }
                 }
             }
-            setRepeatDirectCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                val rule = parseRepeatExpression(m.groupValues[2], today)
-                if (target.isNotBlank() && rule != null) return LocalCommand("update_task", target = target, newRepeat = rule)
-            }
-            renameSubtaskCmd.matchEntire(zwnjText)?.let { m ->
-                val subFrom = cleanEntityName(m.groupValues[1])
-                val target = cleanEntityName(m.groupValues[2])
-                val subTo = cleanEntityName(m.groupValues[3])
-                if (target.isNotBlank() && subFrom.isNotBlank() && subTo.isNotBlank()) {
-                    return LocalCommand("update_task", target = target, renameSubtaskFrom = subFrom, renameSubtaskTo = subTo)
+            if ("برچسب" in zwnjText || "تگ" in zwnjText) {
+                clearTagsCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    if (target.isNotBlank()) return LocalCommand("update_task", target = target, clearTags = true)
+                }
+                removeTagsCmd.matchEntire(zwnjText)?.let { m ->
+                    val tags = parseListValues(m.groupValues[1])
+                    val target = cleanEntityName(m.groupValues[2])
+                    if (target.isNotBlank() && tags.isNotEmpty()) {
+                        return LocalCommand("update_task", target = target, removeTags = tags)
+                    }
+                }
+                addTagsCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[4]))
+                    val tags = parseListValues(firstNonEmpty(m.groupValues[2], m.groupValues[3]))
+                    if (target.isNotBlank() && tags.isNotEmpty()) {
+                        return LocalCommand("update_task", target = target, addTags = tags)
+                    }
                 }
             }
-            completeSubtaskCmd.matchEntire(zwnjText)?.let { m ->
-                val sub = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
-                if (target.isNotBlank() && sub.isNotBlank()) {
-                    return LocalCommand("update_task", target = target, completeSubtask = sub)
+            if ("تکرار" in zwnjText) {
+                repeatEditCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    val ruleRaw = firstNonEmpty(m.groupValues[2], m.groupValues[3], m.groupValues[4], m.groupValues[5])
+                    if (target.isNotBlank()) {
+                        if (ruleRaw.isBlank()) return LocalCommand("update_task", target = target, clearRepeat = true)
+                        val rule = parseRepeatExpression(ruleRaw, today)
+                        if (rule != null) return LocalCommand("update_task", target = target, newRepeat = rule)
+                    }
+                }
+                setRepeatDirectCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    val rule = parseRepeatExpression(m.groupValues[2], today)
+                    if (target.isNotBlank() && rule != null) return LocalCommand("update_task", target = target, newRepeat = rule)
                 }
             }
-            reopenSubtaskCmd.matchEntire(zwnjText)?.let { m ->
-                val sub = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
-                if (target.isNotBlank() && sub.isNotBlank()) {
-                    return LocalCommand("update_task", target = target, reopenSubtask = sub)
+            if ("زیرکار" in zwnjText) {
+                renameSubtaskCmd.matchEntire(zwnjText)?.let { m ->
+                    val subFrom = cleanEntityName(m.groupValues[1])
+                    val target = cleanEntityName(m.groupValues[2])
+                    val subTo = cleanEntityName(m.groupValues[3])
+                    if (target.isNotBlank() && subFrom.isNotBlank() && subTo.isNotBlank()) {
+                        return LocalCommand("update_task", target = target, renameSubtaskFrom = subFrom, renameSubtaskTo = subTo)
+                    }
+                }
+                completeSubtaskCmd.matchEntire(zwnjText)?.let { m ->
+                    val sub = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
+                    if (target.isNotBlank() && sub.isNotBlank()) {
+                        return LocalCommand("update_task", target = target, completeSubtask = sub)
+                    }
+                }
+                reopenSubtaskCmd.matchEntire(zwnjText)?.let { m ->
+                    val sub = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
+                    if (target.isNotBlank() && sub.isNotBlank()) {
+                        return LocalCommand("update_task", target = target, reopenSubtask = sub)
+                    }
+                }
+                removeSubtaskCmd.matchEntire(zwnjText)?.let { m ->
+                    val sub = cleanEntityName(m.groupValues[1])
+                    val target = cleanEntityName(m.groupValues[2])
+                    if (target.isNotBlank() && sub.isNotBlank()) {
+                        return LocalCommand("update_task", target = target, removeSubtask = sub)
+                    }
+                }
+                addSubtaskCmd.matchEntire(zwnjText)?.let { m ->
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[4]))
+                    val subs = parseListValues(firstNonEmpty(m.groupValues[2], m.groupValues[3]))
+                    if (target.isNotBlank() && subs.isNotEmpty()) {
+                        return LocalCommand("update_task", target = target, addSubtasks = subs)
+                    }
                 }
             }
-            removeSubtaskCmd.matchEntire(zwnjText)?.let { m ->
-                val sub = cleanEntityName(m.groupValues[1])
-                val target = cleanEntityName(m.groupValues[2])
-                if (target.isNotBlank() && sub.isNotBlank()) {
-                    return LocalCommand("update_task", target = target, removeSubtask = sub)
+            if ("در حال انجام" in text || "در انتظار" in text || "بعدی" in text || "ورودی" in text || "بایگانی" in text || "آرشیو" in text || "تکمیل" in text) {
+                statusCmd.matchEntire(text)?.let { m ->
+                    val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
+                    val status = parseStatus(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
+                    if (target.isNotBlank() && status != null) {
+                        return if (status == "COMPLETED") LocalCommand("complete_task", target)
+                        else LocalCommand("update_task", target = target, newStatus = status)
+                    }
                 }
             }
-            addSubtaskCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[4]))
-                val subs = parseListValues(firstNonEmpty(m.groupValues[2], m.groupValues[3]))
-                if (target.isNotBlank() && subs.isNotEmpty()) {
-                    return LocalCommand("update_task", target = target, addSubtasks = subs)
+            if ("بایگانی" in text || "آرشیو" in text) {
+                archiveTaskCmd.matchEntire(text)?.let { m ->
+                    val target = cleanEntityName(m.groupValues[1])
+                    if (target.isNotBlank() && !target.startsWith("پروژه")) return LocalCommand("update_task", target = target, newStatus = "ARCHIVED")
                 }
-            }
-            removeTagsCmd.matchEntire(zwnjText)?.let { m ->
-                val tags = parseListValues(m.groupValues[1])
-                val target = cleanEntityName(m.groupValues[2])
-                if (target.isNotBlank() && tags.isNotEmpty()) {
-                    return LocalCommand("update_task", target = target, removeTags = tags)
-                }
-            }
-            addTagsCmd.matchEntire(zwnjText)?.let { m ->
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[4]))
-                val tags = parseListValues(firstNonEmpty(m.groupValues[2], m.groupValues[3]))
-                if (target.isNotBlank() && tags.isNotEmpty()) {
-                    return LocalCommand("update_task", target = target, addTags = tags)
-                }
-            }
-            statusCmd.matchEntire(text)?.let { m ->
-                val target = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
-                val status = parseStatus(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
-                if (target.isNotBlank() && status != null) {
-                    return if (status == "COMPLETED") LocalCommand("complete_task", target)
-                    else LocalCommand("update_task", target = target, newStatus = status)
-                }
-            }
-            Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:بایگانی|آرشیو) کن").matchEntire(text)?.let { m ->
-                val target = cleanEntityName(m.groupValues[1])
-                if (target.isNotBlank() && !target.startsWith("پروژه")) return LocalCommand("update_task", target = target, newStatus = "ARCHIVED")
             }
 
             val delete = deletion.matchEntire(text)
@@ -1162,7 +1228,7 @@ internal data class LocalCommand(
             }
 
             // Smart filtered queries
-            Regex("^(?:کارهای |کارای |لیست کارهای |فهرست کارهای )?(عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها)(?: رو نشون بده| چیان| چیاست| چیا هستن)?$").matchEntire(text)?.let { m ->
+            smartFilterQueryRegex.matchEntire(text)?.let { m ->
                 val f = Persian.normalize(m.groupValues[1]).trim()
                 val qf = when {
                     "عقب" in f || "تاخیر" in f || "تأخیر" in f -> "overdue"
@@ -1177,9 +1243,11 @@ internal data class LocalCommand(
                 }
                 return LocalCommand("query_tasks", queryFilter = qf)
             }
-            Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| چیه| چیاست| چیا هستن)?$").matchEntire(text)?.let { m ->
-                val pName = cleanEntityName(m.groupValues[1])
-                if (pName.isNotBlank()) return LocalCommand("query_tasks", queryFilter = "project", queryProjectName = pName)
+            if ("پروژه" in text) {
+                projectTasksQueryRegex.matchEntire(text)?.let { m ->
+                    val pName = cleanEntityName(m.groupValues[1])
+                    if (pName.isNotBlank()) return LocalCommand("query_tasks", queryFilter = "project", queryProjectName = pName)
+                }
             }
 
             val update = move.matchEntire(text)
@@ -1189,7 +1257,7 @@ internal data class LocalCommand(
                 ?: qMatch?.let { firstNonEmpty(it.groupValues[1], it.groupValues[2]) }
                 ?: return null
             if (update != null && moveTarget != null) {
-                val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(day)
+                val tail = dateTimeTailRegex.matchEntire(day)
                 val newDay = tail?.let {
                     RelativeDates.resolve(it.groupValues[1], today).takeIf { h -> h.day != null && h.through == null }
                         ?: QuickParser.resolveDateTime(it.groupValues[1], today, prefs)?.first?.let { d -> DateHint(d) }
