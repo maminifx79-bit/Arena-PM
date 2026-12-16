@@ -165,6 +165,7 @@
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
 - `android/app/src/test/java/ir/projectmanager/HybridMergerTest.kt`
+- `android/app/src/test/java/ir/projectmanager/LocalCommandTest.kt`
 - `android/app/src/test/java/ir/projectmanager/NoteLanguageTest.kt`
 - `android/app/src/test/java/ir/projectmanager/OnlineProtocolTest.kt`
 - `android/app/src/test/java/ir/projectmanager/PermissionSetupTest.kt`

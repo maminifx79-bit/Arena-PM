@@ -209,10 +209,24 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
             put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
             put("sections_by_project", buildSectionsJson(req.sections))
+            val completedArr = JSONArray()
+            for (t in req.openTasks.filter { it.is_completed && it.deleted_at == null }.take(40)) {
+                completedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
+            }
+            if (completedArr.length() > 0) put("completed_tasks_for_commands", completedArr)
+            val archivedArr = JSONArray()
+            for (p in req.projects.filter { it.is_archived && it.deleted_at == null }.take(40)) {
+                archivedArr.put(JSONObject().put("id", p.id).put("name", p.name))
+            }
+            if (archivedArr.length() > 0) put("archived_projects", archivedArr)
         }
         val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
         val parsed = JSONObject(stripFences(content))
-        VoiceContract.verify(parsed, requestJson)
+        val verifyReq = JSONObject(requestJson.toString()).apply {
+            userPayload.optJSONArray("completed_tasks_for_commands")?.let { put("completed_tasks_for_commands", it) }
+            userPayload.optJSONArray("archived_projects")?.let { put("archived_projects", it) }
+        }
+        VoiceContract.verify(parsed, verifyReq)
         OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
     }
 
@@ -297,45 +311,78 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         initialSection: String? = null,
         compact: Boolean = true,
         usedCloudMic: Boolean = false,
+        adaptivePatterns: String = "",
     ): HybridTaskOutcome = withContext(Dispatchers.IO) {
+        val today = req.now.toLocalDate()
         if (config != null && config.isValid()) {
             val raw = analyzeTasks(config, req, wav)
-            return@withContext HybridTaskMerger.merge(
+            val merged = HybridTaskMerger.merge(
                 raw = raw,
                 projects = req.projects,
                 aliases = req.aliases,
                 sections = req.sections,
                 tasks = req.openTasks,
-                today = req.now.toLocalDate(),
+                today = today,
                 zone = req.zone,
                 currentProject = currentProject,
                 defaultDay = defaultDay,
                 initialSection = initialSection,
                 compact = compact,
                 schedulePrefs = req.schedulePrefs,
+                adaptiveProjects = adaptiveProjects,
             )
+            // If backend schema returned unsupported/needs_clarification for a project/copy/reopen command,
+            // handle it cleanly on the cloud-corrected transcript.
+            if (merged.command == null && merged.suggestions.isEmpty() && config.mode == OnlineMode.BACKEND) {
+                val localCmd = LocalCommand.parse(SpeechText.normalizeColloquial(merged.transcript), today, req.schedulePrefs)
+                    ?.resolveDestination(req.projects, req.aliases, req.sections)
+                if (localCmd != null) {
+                    return@withContext HybridTaskOutcome(
+                        transcript = merged.transcript,
+                        command = localCmd,
+                        commandTargets = if (localCmd.isProjectCommand) emptyList() else localCmd.matches(req.openTasks),
+                        projectTargets = if (localCmd.isProjectCommand) localCmd.matchesProjects(req.projects, req.aliases) else emptyList(),
+                        usedAudioStt = merged.usedAudioStt,
+                    )
+                }
+            }
+            return@withContext merged
         }
         val knownTerms = buildSet {
-            req.projects.filterNot { it.is_archived }.forEach { add(Persian.key(it.name)) }
-            req.aliases.forEach { add(Persian.key(it.alias)) }
-            req.sections.filterNot { it.archived }.forEach { add(Persian.key(it.name)) }
+            req.projects.filter { it.deleted_at == null }.forEach {
+                add(Persian.key(it.name))
+                it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
+            req.aliases.forEach {
+                add(Persian.key(it.alias))
+                it.alias.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
+            req.sections.filterNot { it.archived }.forEach {
+                add(Persian.key(it.name))
+                it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
+            req.openTasks.filter { it.deleted_at == null }.take(120).forEach { t ->
+                t.title.split(' ').filter { w -> w.length >= 3 }.forEach { w -> add(Persian.key(w)) }
+            }
         }
-        val resolved = SpeechText.normalizeColloquial(
-            resolveAlternatives(
-                transcript = req.transcript,
-                offlineAlternatives = req.offlineAlternatives,
-                cloudAlternatives = cloudAlternatives,
-                knownTerms = knownTerms,
-                adaptiveWords = adaptiveWords,
-            )
+        val lexicallyResolved = resolveAlternatives(
+            transcript = req.transcript,
+            offlineAlternatives = req.offlineAlternatives,
+            cloudAlternatives = cloudAlternatives,
+            knownTerms = knownTerms,
+            adaptiveWords = adaptiveWords,
         )
-        val today = req.now.toLocalDate()
+        val patternResolved = AdaptiveMemory.applyPatterns(lexicallyResolved, adaptivePatterns)
+        val entityResolved = resolveWorkspaceEntities(patternResolved, req.projects, req.aliases, req.sections)
+        val resolved = SpeechText.normalizeColloquial(entityResolved)
         val action = LocalCommand.parse(resolved, today, req.schedulePrefs)
+            ?.resolveDestination(req.projects, req.aliases, req.sections)
         if (action != null) {
             return@withContext HybridTaskOutcome(
                 transcript = resolved,
                 command = action,
-                commandTargets = action.matches(req.openTasks),
+                commandTargets = if (action.isProjectCommand) emptyList() else action.matches(req.openTasks),
+                projectTargets = if (action.isProjectCommand) action.matchesProjects(req.projects, req.aliases) else emptyList(),
                 usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
             )
         }
@@ -471,12 +518,15 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             val baseWords = base.split(Regex("[ \\t]+")).filter { it.isNotEmpty() }.toMutableList()
             for (alt in altCandidates) {
                 if (queriesLeft <= 0) break
-                val altWords = alt.split(Regex("[ \\t]+")).filter { it.isNotEmpty() }
-                if (altWords.size != baseWords.size) continue
-                for (idx in baseWords.indices) {
+                val altWords = repairLocalCompounds(alt).split(Regex("[ \\t]+")).filter { it.isNotEmpty() }
+                val alignedPairs: List<Pair<Int, String>> = if (altWords.size == baseWords.size) {
+                    baseWords.indices.map { it to altWords[it] }
+                } else if (kotlin.math.abs(altWords.size - baseWords.size) <= 2 && baseWords.size <= 30 && altWords.size <= 30) {
+                    alignedReplacements(baseWords, altWords)
+                } else emptyList()
+                for ((idx, cand) in alignedPairs) {
                     if (queriesLeft <= 0) break
                     val cur = baseWords[idx]
-                    val cand = altWords[idx]
                     if (cur == cand || cur.length < 2 || cand.length < 2) continue
                     if (cur.any(Char::isDigit) || cand.any(Char::isDigit)) continue
                     val curKey = Persian.key(cur)
@@ -530,6 +580,101 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         var out = text
         for ((splitForm, joinedForm) in compoundFixes) {
             out = out.replace(Regex("(?<![\\p{L}‌])${Regex.escape(splitForm)}(?![\\p{L}‌])"), joinedForm)
+        }
+        return out
+    }
+
+    private fun alignedReplacements(base: List<String>, alt: List<String>): List<Pair<Int, String>> {
+        val m = base.size
+        val n = alt.size
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 1..m) {
+            for (j in 1..n) {
+                dp[i][j] = if (Persian.key(base[i - 1]) == Persian.key(alt[j - 1])) dp[i - 1][j - 1] + 1
+                else maxOf(dp[i - 1][j], dp[i][j - 1])
+            }
+        }
+        val anchors = mutableListOf<Pair<Int, Int>>()
+        var i = m
+        var j = n
+        while (i > 0 && j > 0) {
+            if (Persian.key(base[i - 1]) == Persian.key(alt[j - 1])) {
+                anchors += (i - 1) to (j - 1)
+                i--; j--
+            } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+                i--
+            } else {
+                j--
+            }
+        }
+        anchors.reverse()
+        val pairs = mutableListOf<Pair<Int, String>>()
+        val bounded = listOf(-1 to -1) + anchors + (m to n)
+        for (k in 0 until bounded.size - 1) {
+            val (ai, bi) = bounded[k]
+            val (aj, bj) = bounded[k + 1]
+            if (aj - ai == 2 && bj - bi == 2) {
+                pairs += (ai + 1) to alt[bi + 1]
+            }
+        }
+        return pairs
+    }
+
+    internal fun resolveWorkspaceEntities(
+        text: String,
+        projects: List<Project>,
+        aliases: List<Alias>,
+        sections: List<Section>,
+    ): String {
+        if (text.isBlank()) return text
+        val projectNames = projects.filter { it.deleted_at == null }
+            .flatMap { p -> listOf(p.name) + aliases.filter { it.project_id == p.id && it.kind == "alias" }.map { it.alias } }
+            .map { it.trim() }.filter { it.length >= 3 }.distinct()
+        val sectionNames = sections.filterNot { it.archived }.map { it.name.trim() }.filter { it.length >= 3 }.distinct()
+        var out = text
+        // Fuzzy-correct single-word near-misses right after explicit "پروژه " or "بخش / سکشن "
+        if (projectNames.isNotEmpty()) {
+            val pMarker = Regex("(?<!\\S)(پروژه(?: ی|ٔ)? )(\\S+(?: \\S+){0,2})")
+            out = pMarker.replace(out) { m ->
+                val prefix = m.groupValues[1]
+                val cand = m.groupValues[2]
+                val candWords = cand.split(' ')
+                var fixed: String? = null
+                for (len in candWords.size downTo 1) {
+                    val sub = candWords.take(len).joinToString(" ")
+                    val exact = projectNames.any { Persian.looseKey(it) == Persian.looseKey(sub) }
+                    if (exact) break
+                    val scored = projectNames.map { it to AdaptiveMemory.similarity(sub, it) }.filter { it.second >= 0.80 }
+                    val best = scored.maxByOrNull { it.second }
+                    if (best != null && scored.count { it.second >= best.second - 0.05 } == 1) {
+                        val rest = candWords.drop(len).joinToString(" ")
+                        fixed = prefix + best.first + (if (rest.isNotBlank()) " $rest" else "")
+                        break
+                    }
+                }
+                fixed ?: m.value
+            }
+        }
+        if (sectionNames.isNotEmpty()) {
+            val sMarker = Regex("(?<!\\S)(سکشن |بخش )(\\S+(?: \\S+)?)")
+            out = sMarker.replace(out) { m ->
+                val prefix = m.groupValues[1]
+                val cand = m.groupValues[2]
+                val candWords = cand.split(' ')
+                var fixed: String? = null
+                for (len in candWords.size downTo 1) {
+                    val sub = candWords.take(len).joinToString(" ")
+                    if (sectionNames.any { Persian.looseKey(it) == Persian.looseKey(sub) }) break
+                    val scored = sectionNames.map { it to AdaptiveMemory.similarity(sub, it) }.filter { it.second >= 0.80 }
+                    val best = scored.maxByOrNull { it.second }
+                    if (best != null && scored.count { it.second >= best.second - 0.05 } == 1) {
+                        val rest = candWords.drop(len).joinToString(" ")
+                        fixed = prefix + best.first + (if (rest.isNotBlank()) " $rest" else "")
+                        break
+                    }
+                }
+                fixed ?: m.value
+            }
         }
         return out
     }
@@ -815,26 +960,39 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             "سر رسید" to "سررسید",
             "پیش نویس" to "پیش‌نویس",
             "پیش فاکتور" to "پیش‌فاکتور",
+            "جا به جا" to "جابه‌جا",
+            "جابه جا" to "جابه‌جا",
+            "پیام رسان" to "پیام‌رسان",
+            "ای میل" to "ایمیل",
+            "تغییرنام" to "تغییر نام",
+            "اس ام اس" to "پیامک",
+            "هم اهنگ" to "هماهنگ",
+            "یاد آوری" to "یادآوری",
         )
         private val commonPersianTokens = setOf(
-            "امروز", "فردا", "پسفردا", "امشب", "دیروز", "ساعت", "دقیقه", "پروژه", "سکشن",
+            "امروز", "فردا", "پسفردا", "امشب", "دیروز", "ساعت", "دقیقه", "پروژه", "سکشن", "بخش",
             "شنبه", "یکشنبه", "دوشنبه", "سهشنبه", "چهارشنبه", "پنجشنبه", "جمعه",
             "گزارش", "فاکتور", "قرارداد", "پوستر", "لوگو", "تماس", "جلسه", "خرید", "پرداخت",
             "ارسال", "بررسی", "تمدید", "پیگیری", "هماهنگی", "بفرستم", "بخرم", "بگیرم", "بزنم",
             "بدم", "کنم", "دارم", "انجام", "ثبت", "تکمیل", "حذف", "فوری", "مهم", "اولویت",
             "یادآوری", "یادم", "بنداز", "میخوام", "میخواهم", "باید", "لطفا", "سلام",
             "قبض", "برق", "تلفن", "اینترنت", "نان", "شیر", "دکتر", "پزشک", "دارو", "باشگاه",
+            "بایگانی", "آرشیو", "کپی", "منتقل", "جابجا", "جابهجا", "ویرایش", "عنوان", "ورودی",
         )
         private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
-انتخاب intent از میان: create_tasks, update_task, complete_task, delete_task, query_tasks, needs_clarification, unsupported.
-اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها و بخش‌ها استفاده کن.
+انتخاب intent از میان:
+create_tasks, update_task, copy_task, complete_task, reopen_task, delete_task, query_tasks,
+create_project, rename_project, archive_project, unarchive_project, delete_project, needs_clarification, unsupported.
+اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود استفاده کن.
 قوانین مهم:
-۱. فقط شناسه‌های projects و open_tasks_for_commands ورودی مجازند؛ هرگز ID یا نام پروژهٔ جعلی نساز.
+۱. فقط شناسه‌های projects، archived_projects، open_tasks_for_commands و completed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
 ۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null.
 ۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده.
 ۴. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار.
-۵. اگر چند کار مستقل در جمله هست هرکدام را جدا در tasks بیاور و برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
-۶. اگر intent برابر create_tasks است command باید null باشد؛ در فرمان‌های تغییر/تکمیل/حذف، command.action و target_task_id از open_tasks_for_commands را پر کن و tasks=[] بگذار."""
+۵. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
+۶. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project) و tasks=[] باشد.
+۷. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands باشد.
+۸. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ archive_project/delete_project با target_project_id از projects؛ unarchive_project با target_project_id از archived_projects و tasks=[]."""
 
         private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل و ویرایش هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
 {

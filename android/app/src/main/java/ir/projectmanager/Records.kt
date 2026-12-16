@@ -117,6 +117,8 @@ abstract class Records {
     protected abstract suspend fun resetDefault(now: Long)
     @Query("UPDATE tasks SET project_id=:destination,section_id=NULL,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
     protected abstract suspend fun move(id: String, destination: String, now: Long)
+    @Query("UPDATE tasks SET project_id=NULL,section_id=NULL,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
+    protected abstract suspend fun moveTasksToInbox(id: String, now: Long)
     @Query("UPDATE tasks SET deleted_at=:now,updated_at=:now WHERE project_id=:id AND deleted_at IS NULL")
     protected abstract suspend fun trashTasks(id: String, now: Long)
     @Upsert protected abstract suspend fun writeProject(project: Project)
@@ -169,6 +171,14 @@ abstract class Records {
             require(destination != id && project(destination)?.is_archived == false)
             move(id, destination, now)
         }
+        writeProject(source.copy(is_default = false, deleted_at = now, updated_at = now))
+    }
+
+    @Transaction
+    open suspend fun deleteProjectKeepingTasks(id: String) {
+        val source = requireNotNull(project(id))
+        val now = System.currentTimeMillis()
+        moveTasksToInbox(id, now)
         writeProject(source.copy(is_default = false, deleted_at = now, updated_at = now))
     }
 

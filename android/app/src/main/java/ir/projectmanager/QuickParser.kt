@@ -130,7 +130,7 @@ object QuickParser {
     private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|تمدید|تایید|تأیید|تحویل|واریز|دریافت|چاپ|امضا|آپدیت|به‌روزرسانی|رزرو|لغو|کار|تسک)(?: |$)")
     private val commToken = Regex("\uE000[0-9]+\uE001")
     private val onlyJoins = Regex("(?:و )*+و")
-    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|بعد از آن|همچنین|کار بعدی|بعد هم|(?<!ماه )(?<!هفته )(?<!سال )(?<!روز )(?<!دقیقه )(?<!ساعت )بعد(?! از ))(?!\\S))\\s*")
+    private val separators = Regex("\\s*(?:[،,؛;.!؟\\n]+|(?<!\\S)(?:و )?(?:بعدش|بعد از اون|بعد از آن|همچنین|کار بعدی|تسک بعدی|مورد بعدی|یکی دیگه|کار دیگه|تسک دیگه|بعد هم|سپس|در ادامه)(?!\\S))\\s*")
 
     // A pause from the recognizer after a date or time is not a task boundary.
     private val scheduleOnly = Regex("(?:$relative )?${SpokenClock.expression}")
@@ -165,8 +165,9 @@ object QuickParser {
                 if (onlyJoins.matches(tail)) continue
                 val sharedWeek = !endsAction && weekday.matchAt(tail,0) != null &&
                     weeklyPrefix.containsMatchIn(current.takeLast(96))
-                val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) || tail.startsWith("اولویت ") ||
-                    tail.startsWith("نیم") || tail.startsWith("ربع") || tail.startsWith("فوری") ||
+                val metadata = sharedWeek || offset.matches(tail) || remind.matches(tail) ||
+                    Regex("^(?:اولویت(?:ش)?|فوری|خیلی فوری|مهمه?|ضروریه?)(?: |$)").containsMatchIn(tail) ||
+                    tail.startsWith("نیم") || tail.startsWith("ربع") ||
                     (!endsAction && schedule(tail))
                 val hasNominalTask = current.isNotBlank() && standaloneNominal.containsMatchIn(current)
                 val tailAction = tail.replace(commToken, "").trim()

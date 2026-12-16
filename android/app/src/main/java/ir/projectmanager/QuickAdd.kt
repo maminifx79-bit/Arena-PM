@@ -169,6 +169,7 @@ internal suspend fun Store.undoCapture(receipt: Receipt) = withTransaction {
 private class CapturePreview(
     val command: LocalCommand? = null,
     val targets: List<Task> = emptyList(),
+    val projectTargets: List<Project> = emptyList(),
     val suggestions: List<Suggestion> = emptyList(),
     val automatic: Boolean = false
 )
@@ -205,9 +206,10 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                      recordAudio = recordWav,
                      onlineAssist = onlineActive,
                      adaptiveWords = prefs[AdaptiveMemory.KEY_WORDS].orEmpty(),
+                     adaptivePatterns = prefs[AdaptiveMemory.KEY_PATTERNS].orEmpty(),
                      onWords = receive,
                  )
-             }, saved: (Receipt) -> Unit) {
+             }, allProjects: List<Project> = projects, saved: (Receipt) -> Unit) {
     val ctx = LocalContext.current
     val db = ctx.db()
     val scope = rememberCoroutineScope()
@@ -263,8 +265,15 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         // publish on Android's main looper, retaining the effect's parent Job.
         launch(Dispatchers.Main.immediate) {
             slot.value = withContext(Dispatchers.Default) {
-                val action = LocalCommand.parse(typed,today,schedulePrefs)
-                if (action != null) return@withContext CapturePreview(action,action.matches(tasks))
+                val parsedAction = LocalCommand.parse(typed,today,schedulePrefs)
+                if (parsedAction != null) {
+                    val action = parsedAction.resolveDestination(projects, aliases, sections)
+                    return@withContext CapturePreview(
+                        command = action,
+                        targets = if (action.isProjectCommand) emptyList() else action.matches(tasks),
+                        projectTargets = if (action.isProjectCommand) action.matchesProjects(allProjects, aliases) else emptyList(),
+                    )
+                }
                 val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone),schedulePrefs = schedulePrefs)
                 openKeys.value // Warm the duplicate index off the UI thread before showing cards.
                 CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
@@ -276,6 +285,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         CapturePreview(
             command = activeOnline.command,
             targets = activeOnline.commandTargets,
+            projectTargets = activeOnline.projectTargets,
             suggestions = activeOnline.suggestions,
             automatic = voiceInput && activeOnline.command == null && canAutoFile(activeOnline.suggestions, tasks),
         )
@@ -356,9 +366,15 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 projectsRaw = AdaptiveMemory.learnProjectKeywords(projectsRaw, savedRow.title, pid)
                             }
                         }
+                        var patternsRaw = prefs[AdaptiveMemory.KEY_PATTERNS].orEmpty()
+                        val backup = offlineBackupInput
+                        if (!backup.isNullOrBlank() && backup != sourceText && backup.length <= 100 && sourceText.length <= 100) {
+                            patternsRaw = AdaptiveMemory.learnPattern(patternsRaw, backup, sourceText)
+                        }
                         val updates = buildList {
                             if (wordsRaw != prefs[AdaptiveMemory.KEY_WORDS].orEmpty()) add(Setting(AdaptiveMemory.KEY_WORDS, wordsRaw))
                             if (projectsRaw != prefs[AdaptiveMemory.KEY_PROJECTS].orEmpty()) add(Setting(AdaptiveMemory.KEY_PROJECTS, projectsRaw))
+                            if (patternsRaw != prefs[AdaptiveMemory.KEY_PATTERNS].orEmpty()) add(Setting(AdaptiveMemory.KEY_PATTERNS, patternsRaw))
                         }
                         if (updates.isNotEmpty()) dao.storeSettings(updates)
                     }
@@ -379,6 +395,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         val offlineAlts = speech.phrases.flatMap { it.others }.distinct().take(6)
         val cloudAlts = speech.cloudAlternatives.distinct().take(4)
         val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
+        val patternsPref = prefs[AdaptiveMemory.KEY_PATTERNS].orEmpty()
         scope.launch {
             runCatching {
                 val req = OnlineTaskRequest(
@@ -387,7 +404,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     transcript = snapshot,
                     offlineTranscript = snapshot,
                     offlineAlternatives = offlineAlts,
-                    projects = projects,
+                    projects = allProjects,
                     aliases = aliases,
                     sections = sections,
                     openTasks = tasks,
@@ -405,6 +422,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     defaultDay = defaultDay,
                     initialSection = initial,
                     compact = compact,
+                    adaptivePatterns = patternsPref,
                 )
             }.onSuccess { outcome ->
                 if (input == snapshot) {
@@ -413,8 +431,13 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         onlineOutcomeSource = outcome.transcript
                         input = outcome.transcript
                         val (updatedWords, pairs) = AdaptiveMemory.learnFromAlignment(wordsPref, snapshot, outcome.transcript)
-                        if (pairs.isNotEmpty()) {
-                            runCatching { dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, updatedWords))) }
+                        val updatedPatterns = AdaptiveMemory.learnPattern(patternsPref, snapshot, outcome.transcript)
+                        val updates = buildList {
+                            if (pairs.isNotEmpty() && updatedWords != wordsPref) add(Setting(AdaptiveMemory.KEY_WORDS, updatedWords))
+                            if (updatedPatterns != patternsPref) add(Setting(AdaptiveMemory.KEY_PATTERNS, updatedPatterns))
+                        }
+                        if (updates.isNotEmpty()) {
+                            runCatching { dao.storeSettings(updates) }
                         }
                     } else {
                         onlineOutcomeSource = snapshot
@@ -524,11 +547,20 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     if (spoken) speech.start() else if (previousDraft == noDraft) focus.requestFocus()
                 }
             }
-            if (speech.listening) Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
-                repeat(34) { i ->
-                    val h = (4 + (i*17 % 13 + 2) * (0.45f + speech.level * 1.8f)).dp
-                    Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
+            if (speech.listening) {
+                Row(Modifier.fillMaxWidth().height(38.dp),horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
+                    repeat(34) { i ->
+                        val h = (4 + (i*17 % 13 + 2) * (0.45f + speech.level * 1.8f)).dp
+                        Box(Modifier.padding(horizontal = 2.dp).width(3.dp).height(h).background(colors.primary,CircleShape))
+                    }
                 }
+                Text(
+                    tr("Take your time — pauses keep the same task. Say «next» or «next task» to add another.",
+                        "با آرامش فکر کنید و بگویید؛ با مکث کار جدا نمی‌شود مگر اینکه «بعدش» یا «کار بعدی» بگویید."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
             }
             if ((reviewRequired || speech.uncertain) && !speech.listening) Text(tr("Check the recognized text and time before saving.", "پیش از ثبت، متن و ساعت تشخیص‌داده‌شده را بررسی کنید."),color = colors.error)
             if (speech.statusHint.isNotBlank()) Text(speech.statusHint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -601,53 +633,171 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }
             }
             if (command != null && !speech.listening) {
-                val targets = preview?.targets.orEmpty()
                 val date = command.date?.let { SolarDate.from(it).display() + (command.time?.let { clock -> "  $clock".faDigits() } ?: "") }
-                var deleting by remember(command,typed) { mutableStateOf<Task?>(null) }
-                val label = when (command.intent) {
-                    "delete_task" -> tr("Choose a task to move to Trash", "برای انتقال به سطل بازیابی، کار را انتخاب کنید")
-                    "update_priority" -> tr("Choose a task • ${priorities[command.priority]}", "انتخاب کار • اولویت ${priorities[command.priority]}")
-                    "query_tasks" -> tr("Tasks for $date", "کارهای $date")
-                    "complete_task" -> tr("Choose a task to complete", "برای تکمیل، کار را انتخاب کنید")
-                    "update_task" -> tr("Choose a task to reschedule to $date", "تغییر موعد به $date؛ کار را انتخاب کنید")
-                    else -> tr("Specify the project name or exact day.", "نام پروژه یا روز دقیق را در متن مشخص کنید.")
-                }
-                Text(label,color = colors.primary)
-                if (targets.isEmpty() && command.intent != "needs_clarification") Text(tr("No open tasks found.", "کار بازی پیدا نشد."))
-                LazyColumn(Modifier.weight(1f,fill = false)) {
-                    itemsIndexed(targets,key = { _,task -> task.id }) { _,task ->
-                        ListItem(headlineContent = { Text(task.title) },supportingContent = {
-                            Text(listOfNotNull(projects.find { it.id == task.project_id }?.displayName ?: tr("Inbox", "ورودی"),
-                                task.due_date?.let { SolarDate.from(LocalDate.parse(it)).display() },task.due_time?.faDigits()).joinToString(" · "))
-                        },trailingContent = {
-                            if (command.intent != "query_tasks") TextButton({
-                                if (!busy && input == sourceText && !speech.listening) {
-                                    if (command.intent == "delete_task" && deleting != task) {
-                                        deleting = task
-                                        return@TextButton
+                if (command.isProjectCommand) {
+                    val projectTargets = preview?.projectTargets.orEmpty()
+                    var deletingProj by remember(command, typed) { mutableStateOf<Project?>(null) }
+                    var keepTasks by remember(command, typed) { mutableStateOf(command.keepTasksOnDelete) }
+                    val projLabel = when (command.intent) {
+                        "create_project" -> tr("Create project «${command.newProjectName.orEmpty()}»", "ایجاد پروژهٔ «${command.newProjectName.orEmpty()}»")
+                        "rename_project" -> tr("Rename project to «${command.newProjectName.orEmpty()}»", "تغییر نام پروژه به «${command.newProjectName.orEmpty()}»")
+                        "archive_project" -> tr("Choose a project to archive", "برای بایگانی، پروژه را انتخاب کنید")
+                        "unarchive_project" -> tr("Choose a project to restore from archive", "برای خروج از بایگانی، پروژه را انتخاب کنید")
+                        "delete_project" -> tr("Choose a project to delete", "برای حذف، پروژه را انتخاب کنید")
+                        else -> ""
+                    }
+                    Text(projLabel, color = colors.primary)
+                    if (command.intent == "create_project") {
+                        ListItem(
+                            headlineContent = { Text(command.newProjectName.orEmpty()) },
+                            supportingContent = { Text(tr("New project", "پروژهٔ جدید")) },
+                            trailingContent = {
+                                TextButton({
+                                    if (!busy && input == sourceText && !speech.listening) {
+                                        busy = true
+                                        scope.launch {
+                                            runCatching {
+                                                val draft = pendingDraft()
+                                                db.withTransaction {
+                                                    db.confirmProjectCommand(command)
+                                                    if (draft != null) dao.consumeDraft(draft.value, draft.updated_at)
+                                                }
+                                            }.onSuccess { close() }
+                                                .onFailure { busy = false; failure = tr("Could not create project (may already exist).", "ساخت پروژه انجام نشد (احتمالاً تکراری است).") }
+                                        }
                                     }
-                                    deleting = null
-                                    busy = true
-                                    scope.launch {
-                                        runCatching {
-                                            val draft = pendingDraft()
-                                            db.withTransaction {
-                                                db.confirmCommand(command,task)
-                                                if (draft != null) dao.consumeDraft(draft.value,draft.updated_at)
-                                            }
-                                        }.onSuccess { close() }
-                                            .onFailure { busy = false; failure = tr("This task changed or the date is invalid.", "کار تغییر کرده یا این موعد قابل ثبت نیست.") }
-                                    }
+                                }, enabled = !busy, modifier = Modifier.testTag("confirmCommand")) {
+                                    Text(tr("Create", "ایجاد پروژه"))
                                 }
-                            },enabled = !busy,modifier = Modifier.testTag("confirmCommand")) {
-                                Text(when(command.intent) {
-                                    "delete_task" -> if (deleting == task) tr("Confirm trash", "تأیید حذف") else tr("Trash…", "حذف…")
-                                    "update_priority" -> tr("Set priority", "تغییر اولویت")
-                                    "complete_task" -> tr("Complete", "تکمیل")
-                                    else -> tr("Reschedule", "تغییر موعد")
-                                })
                             }
-                        })
+                        )
+                    } else {
+                        if (command.intent == "delete_project" && projectTargets.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(keepTasks, { keepTasks = it }, enabled = !busy)
+                                Text(tr("Keep existing tasks in Inbox", "نگهداری کارهای موجود در ورودی"), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (projectTargets.isEmpty()) Text(tr("No matching project found.", "پروژه‌ای با این نام پیدا نشد."))
+                        LazyColumn(Modifier.weight(1f, fill = false)) {
+                            itemsIndexed(projectTargets, key = { _, proj -> proj.id }) { _, proj ->
+                                ListItem(
+                                    headlineContent = { Text(proj.displayName) },
+                                    supportingContent = { Text(if (proj.is_archived) tr("Archived", "بایگانی‌شده") else tr("Active", "فعال")) },
+                                    trailingContent = {
+                                        TextButton({
+                                            if (!busy && input == sourceText && !speech.listening) {
+                                                if (command.intent == "delete_project" && deletingProj != proj) {
+                                                    deletingProj = proj
+                                                    return@TextButton
+                                                }
+                                                deletingProj = null
+                                                busy = true
+                                                scope.launch {
+                                                    runCatching {
+                                                        val draft = pendingDraft()
+                                                        db.withTransaction {
+                                                            db.confirmProjectCommand(command, proj, keepTasks)
+                                                            if (draft != null) dao.consumeDraft(draft.value, draft.updated_at)
+                                                        }
+                                                    }.onSuccess { close() }
+                                                        .onFailure { busy = false; failure = tr("Could not update project.", "تغییر پروژه انجام نشد.") }
+                                                }
+                                            }
+                                        }, enabled = !busy, modifier = Modifier.testTag("confirmCommand")) {
+                                            Text(when (command.intent) {
+                                                "rename_project" -> tr("Rename", "تغییر نام")
+                                                "archive_project" -> tr("Archive", "بایگانی")
+                                                "unarchive_project" -> tr("Restore", "فعال‌سازی")
+                                                "delete_project" -> if (deletingProj == proj) tr("Confirm delete", "تأیید حذف") else tr("Delete…", "حذف…")
+                                                else -> tr("Apply", "اعمال")
+                                            })
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val targets = preview?.targets.orEmpty()
+                    var deleting by remember(command,typed) { mutableStateOf<Task?>(null) }
+                    val destProjName = when {
+                        command.clearProject -> tr("Inbox", "ورودی")
+                        command.destinationProjectId != null -> projects.find { it.id == command.destinationProjectId }?.displayName ?: command.destinationProject
+                        else -> command.destinationProject
+                    }
+                    val destSecName = command.destinationSectionId?.let { sid -> sections.find { it.id == sid }?.name } ?: command.destinationSection
+                    val changeSummary = buildList {
+                        command.newTitle?.let { add(tr("Title: «$it»", "عنوان: «$it»")) }
+                        command.newDescription?.let { add(tr("Note: «${it.take(30)}»", "توضیح: «${it.take(30)}»")) }
+                        destProjName?.let { add(tr("Project: $it", "پروژه: $it")) }
+                        destSecName?.let { add(tr("Section: $it", "بخش: $it")) }
+                        if (command.clearDate) add(tr("Clear date", "حذف تاریخ"))
+                        else if (command.clearTime) add(tr("Clear time", "حذف ساعت"))
+                        else if (date != null) add(date)
+                        else command.time?.let { add(it.toString().faDigits()) }
+                        command.priority?.let { add(priorities[it] ?: it) }
+                    }.joinToString(" · ")
+                    val label = when (command.intent) {
+                        "delete_task" -> tr("Choose a task to move to Trash", "برای انتقال به سطل بازیابی، کار را انتخاب کنید")
+                        "update_priority" -> tr("Choose a task • ${priorities[command.priority]}", "انتخاب کار • اولویت ${priorities[command.priority]}")
+                        "query_tasks" -> tr("Tasks for $date", "کارهای $date")
+                        "complete_task" -> tr("Choose a task to complete", "برای تکمیل، کار را انتخاب کنید")
+                        "reopen_task" -> tr("Choose a completed task to reopen", "برای باز کردن مجدد، کار را انتخاب کنید")
+                        "copy_task" -> tr("Choose a task to copy${if (changeSummary.isNotBlank()) " ($changeSummary)" else ""}", "برای کپی، کار را انتخاب کنید${if (changeSummary.isNotBlank()) " ($changeSummary)" else ""}")
+                        "update_task" -> tr("Choose a task to update${if (changeSummary.isNotBlank()) " • $changeSummary" else ""}", "ویرایش کار${if (changeSummary.isNotBlank()) " • $changeSummary" else ""}؛ کار را انتخاب کنید")
+                        else -> tr("Specify the project name or exact day.", "نام پروژه یا روز دقیق را در متن مشخص کنید.")
+                    }
+                    Text(label,color = colors.primary)
+                    if (targets.isEmpty() && command.intent != "needs_clarification") Text(
+                        if (command.intent == "reopen_task") tr("No completed tasks found.", "کار تکمیل‌شده‌ای پیدا نشد.")
+                        else tr("No open tasks found.", "کار بازی پیدا نشد.")
+                    )
+                    LazyColumn(Modifier.weight(1f,fill = false)) {
+                        itemsIndexed(targets,key = { _,task -> task.id }) { _,task ->
+                            ListItem(headlineContent = { Text(task.title) },supportingContent = {
+                                Text(listOfNotNull(projects.find { it.id == task.project_id }?.displayName ?: tr("Inbox", "ورودی"),
+                                    task.due_date?.let { SolarDate.from(LocalDate.parse(it)).display() },task.due_time?.faDigits()).joinToString(" · "))
+                            },trailingContent = {
+                                if (command.intent != "query_tasks") TextButton({
+                                    if (!busy && input == sourceText && !speech.listening) {
+                                        if (command.intent == "delete_task" && deleting != task) {
+                                            deleting = task
+                                            return@TextButton
+                                        }
+                                        deleting = null
+                                        busy = true
+                                        scope.launch {
+                                            runCatching {
+                                                val draft = pendingDraft()
+                                                db.withTransaction {
+                                                    db.confirmCommand(command,task)
+                                                    if (draft != null) dao.consumeDraft(draft.value,draft.updated_at)
+                                                }
+                                                val targetPid = command.destinationProjectId ?: task.project_id
+                                                if (!targetPid.isNullOrBlank()) {
+                                                    val updatedProj = AdaptiveMemory.learnProjectKeywords(prefs[AdaptiveMemory.KEY_PROJECTS], task.title, targetPid)
+                                                    if (updatedProj != prefs[AdaptiveMemory.KEY_PROJECTS].orEmpty()) {
+                                                        dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_PROJECTS, updatedProj)))
+                                                    }
+                                                }
+                                            }.onSuccess { close() }
+                                                .onFailure { busy = false; failure = tr("This task changed or the edit is invalid.", "کار تغییر کرده یا این تغییر قابل ثبت نیست.") }
+                                        }
+                                    }
+                                },enabled = !busy,modifier = Modifier.testTag("confirmCommand")) {
+                                    Text(when(command.intent) {
+                                        "delete_task" -> if (deleting == task) tr("Confirm trash", "تأیید حذف") else tr("Trash…", "حذف…")
+                                        "update_priority" -> tr("Set priority", "تغییر اولویت")
+                                        "complete_task" -> tr("Complete", "تکمیل")
+                                        "reopen_task" -> tr("Reopen", "باز کردن")
+                                        "copy_task" -> tr("Copy", "کپی")
+                                        "update_task" -> if (command.date != null && command.newTitle == null && command.destinationProject == null && command.destinationSection == null && !command.clearProject && command.newDescription == null && command.priority == null && !command.clearDate && !command.clearTime) tr("Reschedule", "تغییر موعد") else tr("Apply edit", "اعمال ویرایش")
+                                        else -> tr("Apply", "اعمال")
+                                    })
+                                }
+                            })
+                        }
                     }
                 }
             }

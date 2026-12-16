@@ -68,9 +68,9 @@ internal object OnlineMicSession {
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1900L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 6500L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
     }
 
     private sealed class UtteranceResult {
@@ -263,10 +263,15 @@ internal object OnlineMicSession {
                     if (recoverableSilence) {
                         noMatchStreak++
                         val idleMs = SystemClock.elapsedRealtime() - lastSpeechAt
-                        if (!notes && receivedAny) break
-                        if (!notes && !receivedAny && noMatchStreak >= 2) break
-                        if (notes && receivedAny && idleMs >= 4500L) break
-                        if (notes && noMatchStreak >= 6 && !receivedAny) break
+                        if (!continuous) {
+                            if (!notes && receivedAny) break
+                            if (!notes && !receivedAny && noMatchStreak >= 2) break
+                        } else {
+                            if (!notes && receivedAny && idleMs >= 14000L) break
+                            if (!notes && !receivedAny && noMatchStreak >= 4) break
+                            if (notes && receivedAny && idleMs >= 6000L) break
+                            if (notes && noMatchStreak >= 6 && !receivedAny) break
+                        }
                         delay(120)
                         continue
                     }

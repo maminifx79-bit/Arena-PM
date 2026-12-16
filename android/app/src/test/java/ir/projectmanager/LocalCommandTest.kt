@@ -1,0 +1,212 @@
+package ir.projectmanager
+
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class LocalCommandTest {
+    private val today = LocalDate.of(2026, 12, 13)
+    private val zone = ZoneId.of("Asia/Tehran")
+    private val projects = listOf(
+        Project(id = "p1", name = "کاری"),
+        Project(id = "p2", name = "مالی"),
+        Project(id = "p3", name = "بازاریابی", is_archived = true),
+    )
+    private val sections = listOf(
+        Section(id = "s1", project_id = "p2", name = "حسابرسی"),
+        Section(id = "s2", project_id = "p1", name = "فوری"),
+    )
+    private val tasks = listOf(
+        Task(id = "t1", title = "ارسال گزارش فروش", project_id = "p1"),
+        Task(id = "t2", title = "تماس با علی", project_id = "p1", is_completed = true),
+        Task(id = "t3", title = "پرداخت فاکتور برق", project_id = "p2"),
+    )
+
+    @Test fun richTaskEditMoveCopyReopenAndCompoundParsing() {
+        val rename = LocalCommand.parse("اسم کار ارسال گزارش فروش رو عوض کن به گزارش فصلی", today)!!
+        assertEquals("update_task", rename.intent)
+        assertEquals("گزارش فصلی", rename.newTitle)
+        assertEquals(listOf("t1"), rename.matches(tasks).map { it.id })
+
+        val desc = LocalCommand.parse("توضیحات کار ارسال گزارش فروش رو بذار بررسی ارقام سه‌ماهه", today)!!
+        assertEquals("update_task", desc.intent)
+        assertEquals("بررسی ارقام سه‌ماهه", desc.newDescription)
+
+        val moveProj = LocalCommand.parse("کار ارسال گزارش فروش رو ببر به پروژه مالی سکشن حسابرسی", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("update_task", moveProj.intent)
+        assertEquals("p2", moveProj.destinationProjectId)
+        assertEquals("s1", moveProj.destinationSectionId)
+
+        val moveInbox = LocalCommand.parse("کار پرداخت فاکتور برق رو ببر به ورودی", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertTrue(moveInbox.clearProject)
+        assertNull(moveInbox.destinationProjectId)
+
+        val copy = LocalCommand.parse("از کار ارسال گزارش فروش کپی بگیر توی پروژه مالی", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("copy_task", copy.intent)
+        assertEquals("p2", copy.destinationProjectId)
+        assertEquals(listOf("t1"), copy.matches(tasks).map { it.id })
+
+        val reopen = LocalCommand.parse("کار تماس با علی رو باز کن", today)!!
+        assertEquals("reopen_task", reopen.intent)
+        assertEquals(listOf("t2"), reopen.matches(tasks).map { it.id })
+
+        val clearTime = LocalCommand.parse("ساعت کار ارسال گزارش فروش رو حذف کن", today)!!
+        assertTrue(clearTime.clearTime)
+
+        val compound = LocalCommand.parse(
+            "کار ارسال گزارش فروش رو ببر به پروژه مالی و تاریخش رو بذار دوشنبه ساعت ده صبح و اولویتش رو فوری کن",
+            today
+        )!!.resolveDestination(projects, emptyList(), sections)
+        assertEquals("update_task", compound.intent)
+        assertEquals("p2", compound.destinationProjectId)
+        assertEquals(LocalDate.of(2026, 12, 14), compound.date)
+        assertEquals(LocalTime.of(10, 0), compound.time)
+        assertEquals("urgent", compound.priority)
+    }
+
+    @Test fun fuzzyMatchingHandlesVoiceMisspellings() {
+        val cmd = LocalCommand.parse("کار ارسال گزارس فروس رو حذف کن", today)!!
+        assertEquals(listOf("t1"), cmd.matches(tasks).map { it.id })
+    }
+
+    @Test fun projectLifecycleCommandsAndTaskCreationGuard() {
+        val create = LocalCommand.parse("یه پروژه جدید به نام تبلیغات بساز", today)!!
+        assertEquals("create_project", create.intent)
+        assertEquals("تبلیغات", create.newProjectName)
+
+        val rename = LocalCommand.parse("اسم پروژه کاری رو عوض کن به عملیات", today)!!
+        assertEquals("rename_project", rename.intent)
+        assertEquals("عملیات", rename.newProjectName)
+        assertEquals(listOf("p1"), rename.matchesProjects(projects).map { it.id })
+
+        val archive = LocalCommand.parse("پروژه مالی رو بایگانی کن", today)!!
+        assertEquals("archive_project", archive.intent)
+        assertEquals(listOf("p2"), archive.matchesProjects(projects).map { it.id })
+
+        val unarchive = LocalCommand.parse("پروژه بازاریابی رو از بایگانی دربیار", today)!!
+        assertEquals("unarchive_project", unarchive.intent)
+        assertEquals(listOf("p3"), unarchive.matchesProjects(projects).map { it.id })
+
+        val deleteKeep = LocalCommand.parse("پروژه مالی رو حذف کن", today)!!
+        assertEquals("delete_project", deleteKeep.intent)
+        assertTrue(deleteKeep.keepTasksOnDelete)
+
+        val deleteAll = LocalCommand.parse("پروژه مالی رو با کارهاش حذف کن", today)!!
+        assertEquals("delete_project", deleteAll.intent)
+        assertFalse(deleteAll.keepTasksOnDelete)
+
+        // Combined project creation + task spoken together must still parse as task creation
+        assertNull(LocalCommand.parse("پروژه جدید به اسم ساحل بساز و برای اون پروژه فردا با سارا تماس بگیرم", today))
+    }
+
+    @Test fun pausesInsideSingleTaskDoNotSplitWithoutExplicitCue() {
+        val vocab = ProjectVocabulary.build(projects, emptyList(), emptyList())
+        val pausedSingle = "با علی تماس بگیرم\nدرباره قرارداد پروژه\nفردا ساعت ده صبح\nاولویت فوری"
+        val singleRows = QuickParser.parse(pausedSingle, today, vocab, voice = true)
+        assertEquals(1, singleRows.size, singleRows.toString())
+        assertEquals("urgent", singleRows.single().priority)
+        assertEquals(LocalTime.of(10, 0), singleRows.single().time)
+
+        val pausedDetails = "گزارش فروش رو آماده کنم\nبرای پروژه مالی\nو ساعت چهار عصر بفرستم"
+        val detailRows = QuickParser.parse(pausedDetails, today, vocab, voice = true)
+        assertEquals(1, detailRows.size, detailRows.toString())
+        assertEquals("p2", detailRows.single().project)
+
+        val explicitSplit = "گزارش فروش رو آماده کنم\nبعدش\nشیر بخرم\nکار بعدی\nبا سارا تماس بگیرم"
+        val multiRows = QuickParser.parse(explicitSplit, today, vocab, voice = true)
+        assertEquals(3, multiRows.size, multiRows.toString())
+    }
+
+    @Test fun adaptivePatternsAndOnlineToOfflineLearning() = runBlocking {
+        val client = OnlineClient { OnlineHttpResponse(404, "{}") }
+        val req = OnlineTaskRequest(
+            now = ZonedDateTime.of(today, LocalTime.of(10, 0), zone),
+            zone = zone,
+            transcript = "کار ارسال گزاراش فروش رو ببر به پروژ مالی",
+            offlineTranscript = "کار ارسال گزاراش فروش رو ببر به پروژ مالی",
+            offlineAlternatives = listOf("کار ارسال گزارش فروش رو ببر به پروژه مالی"),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val out = client.analyzeTasksAuto(config = null, req = req, wav = null)
+        assertNotNull(out.command)
+        assertEquals("update_task", out.command?.intent)
+        assertEquals("p2", out.command?.destinationProjectId)
+        assertEquals(listOf("t1"), out.commandTargets.map { it.id })
+
+        // Distill alignment + pattern into AdaptiveMemory and verify offline mode applies them directly
+        val (learnedWords, pairs) = AdaptiveMemory.learnFromAlignment("", req.offlineTranscript, out.transcript)
+        assertTrue(pairs.isNotEmpty())
+        val learnedPatterns = AdaptiveMemory.learnPattern("", "پروژه مالیه", "پروژه مالی")
+        val prefs = mapOf(AdaptiveMemory.KEY_WORDS to learnedWords, AdaptiveMemory.KEY_PATTERNS to learnedPatterns)
+        val offlineFixed = AdaptiveMemory.applyAll("کار ارسال گزاراش فروش رو ببر به پروژه مالیه", prefs)
+        val offlineCmd = LocalCommand.parse(offlineFixed, today)!!.resolveDestination(projects, emptyList(), sections)
+        assertEquals("p2", offlineCmd.destinationProjectId)
+        assertEquals(listOf("t1"), offlineCmd.matches(tasks).map { it.id })
+    }
+
+    @Test fun voiceContractAndHybridMergerSupportExpandedCommands() {
+        val request = JSONObject(
+            """{
+              "projects":[{"id":"p1","name":"کاری"},{"id":"p2","name":"مالی"}],
+              "archived_projects":[{"id":"p3","name":"بازاریابی"}],
+              "open_tasks_for_commands":[{"id":"t1","title":"ارسال گزارش فروش"}],
+              "completed_tasks_for_commands":[{"id":"t2","title":"تماس با علی"}]
+            }"""
+        )
+        val copyResp = JSONObject(
+            """{"schema_version":"2.0","intent":"copy_task","tasks":[],"command":{"action":"copy","target_task_id":"t1","changes":{"project_id":"p2","section_name":"حسابرسی","priority":"high"}}}"""
+        )
+        VoiceContract.verify(copyResp, request)
+        val mergedCopy = HybridTaskMerger.merge(
+            raw = OnlineTaskRawResult("کپی", request, copyResp, false),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            tasks = tasks,
+            today = today,
+            zone = zone,
+            currentProject = null,
+            defaultDay = null,
+            initialSection = null,
+            compact = true,
+            schedulePrefs = emptyMap(),
+        )
+        assertEquals("copy_task", mergedCopy.command?.intent)
+        assertEquals("p2", mergedCopy.command?.destinationProjectId)
+        assertEquals("s1", mergedCopy.command?.destinationSectionId)
+        assertEquals("high", mergedCopy.command?.priority)
+
+        val projResp = JSONObject(
+            """{"schema_version":"2.0","intent":"unarchive_project","tasks":[],"command":{"action":"unarchive_project","target_project_id":"p3"}}"""
+        )
+        VoiceContract.verify(projResp, request)
+        val mergedProj = HybridTaskMerger.merge(
+            raw = OnlineTaskRawResult("بازیابی", request, projResp, false),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            tasks = tasks,
+            today = today,
+            zone = zone,
+            currentProject = null,
+            defaultDay = null,
+            initialSection = null,
+            compact = true,
+            schedulePrefs = emptyMap(),
+        )
+        assertEquals("unarchive_project", mergedProj.command?.intent)
+        assertEquals(listOf("p3"), mergedProj.projectTargets.map { it.id })
+    }
+}

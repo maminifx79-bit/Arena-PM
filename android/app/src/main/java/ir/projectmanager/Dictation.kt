@@ -70,10 +70,11 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
 }
 
 @Composable
-fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 90,
+fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: Int = 180,
                       dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false,
                       projectKeys: Set<String> = emptySet(), recordAudio: Boolean = false,
                       onlineAssist: Boolean = false, adaptiveWords: String = "",
+                      adaptivePatterns: String = "",
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
@@ -82,6 +83,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val glossary by rememberUpdatedState(remember(dictionary) { SpeechDictionary(dictionary) })
     val personal by rememberUpdatedState(remember(noteDictionary) { SpeechDictionary(noteDictionary) })
     val learnedRaw by rememberUpdatedState(adaptiveWords)
+    val learnedPatternsRaw by rememberUpdatedState(adaptivePatterns)
     val useOnlineSpeech by rememberUpdatedState(onlineAssist)
     val names by rememberUpdatedState(projectKeys)
     val captureAudio by rememberUpdatedState(recordAudio)
@@ -131,7 +133,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 val candidate = if (!notes && (segment.uncertain || options.isNotEmpty()))
                     SpeechContext.choose(segment.words,options,names) else segment.words
                 val baseCorrected = if (notes) personal.apply(glossary.apply(candidate)) else glossary.apply(candidate)
-                val corrected = AdaptiveMemory.applyWords(baseCorrected, learnedRaw)
+                val wordFixed = AdaptiveMemory.applyWords(baseCorrected, learnedRaw)
+                val corrected = if (notes) wordFixed else AdaptiveMemory.applyPatterns(wordFixed, learnedPatternsRaw)
                 val words = if (notes) corrected else SpeechText.taskSegment(corrected)
                 voice.partial = ""
                 if (words.isBlank()) return
@@ -214,7 +217,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                                     hasWords = true
                                     if (!keepGoing) stop.set(true)
                                 }
-                                if (!notes && frames-lastText >= (if (hasWords) 50 else 120)) stop.set(true)
+                                if (!notes && frames-lastText >= (if (hasWords) (if (keepGoing) 150 else 70) else 220)) stop.set(true)
                                 val peak = chunk.maxOf { abs(it.toInt()) }
                                 withContext(Dispatchers.Main) {
                                     voice.level = (peak/8000f).coerceIn(0f,1f)

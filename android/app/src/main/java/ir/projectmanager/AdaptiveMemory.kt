@@ -2,18 +2,21 @@ package ir.projectmanager
 
 import kotlin.math.abs
 
-data class AdaptiveStats(val words: Int, val projectLinks: Int)
+data class AdaptiveStats(val words: Int, val projectLinks: Int, val patterns: Int = 0)
 
 /**
  * On-device adaptive learning shared across Tasks and Notes, Online and Offline.
- * Learns word/phrase corrections (from online recognition, disambiguation, or user edits)
- * and project-keyword associations so offline parsing gets smarter over time.
+ * Learns word/phrase corrections (from online recognition, disambiguation, or user edits),
+ * command/phrase patterns, and project-keyword associations so offline parsing steadily
+ * approaches online capability over time.
  */
 object AdaptiveMemory {
     const val KEY_WORDS = "adaptive.words"
     const val KEY_PROJECTS = "adaptive.projects"
-    private const val MAX_WORDS = 150
-    private const val MAX_PROJECT_LINKS = 250
+    const val KEY_PATTERNS = "adaptive.patterns"
+    private const val MAX_WORDS = 200
+    private const val MAX_PROJECT_LINKS = 300
+    private const val MAX_PATTERNS = 120
 
     private val stopWords = setOf(
         "و", "به", "از", "در", "با", "برای", "تا", "که", "را", "رو", "این", "آن", "اون",
@@ -118,7 +121,7 @@ object AdaptiveMemory {
             val spanA = a.subList(ai + 1, aj)
             val spanB = b.subList(bi + 1, bj)
             if (spanA.isEmpty() || spanB.isEmpty()) continue
-            if (spanA.size <= 2 && spanB.size <= 2) {
+            if (spanA.size <= 3 && spanB.size <= 3) {
                 val left = spanA.joinToString(" ")
                 val right = spanB.joinToString(" ")
                 if (isSafePair(left, right)) learned += (left to right)
@@ -130,6 +133,50 @@ object AdaptiveMemory {
         }
         return updated to learned
     }
+
+    fun parsePatterns(raw: String?): List<Pair<String, String>> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.lines().mapNotNull { line ->
+            val idx = line.indexOf("=>")
+            if (idx <= 0) return@mapNotNull null
+            val phrase = line.substring(0, idx).trim()
+            val canonical = line.substring(idx + 2).trim()
+            if (phrase.length < 3 || canonical.length < 3 || Persian.key(phrase) == Persian.key(canonical)) null
+            else phrase to canonical
+        }.distinctBy { Persian.key(it.first) }.takeLast(MAX_PATTERNS)
+    }
+
+    fun formatPatterns(pairs: List<Pair<String, String>>): String =
+        pairs.distinctBy { Persian.key(it.first) }
+            .takeLast(MAX_PATTERNS)
+            .joinToString("\n") { "${it.first.trim()} => ${it.second.trim()}" }
+
+    fun learnPattern(existingRaw: String?, phrase: String, canonical: String): String {
+        val p = cleanText(phrase)
+        val c = cleanText(canonical)
+        if (p.length < 3 || c.length < 3) return existingRaw.orEmpty()
+        if (Persian.key(p) == Persian.key(c) && p == c) return existingRaw.orEmpty()
+        if (p.length > 120 || c.length > 120) return existingRaw.orEmpty()
+        val current = parsePatterns(existingRaw).filterNot { Persian.key(it.first) == Persian.key(p) }.toMutableList()
+        current += (p to c)
+        return formatPatterns(current)
+    }
+
+    fun applyPatterns(text: String, rawPatterns: String?): String {
+        val pairs = parsePatterns(rawPatterns)
+        if (text.isBlank() || pairs.isEmpty()) return text
+        var out = text
+        for ((phrase, canonical) in pairs.sortedByDescending { it.first.length }) {
+            val regex = Regex("(?<![\\p{L}\\p{N}_])${Regex.escape(phrase)}(?![\\p{L}\\p{N}_])")
+            if (regex.containsMatchIn(out)) {
+                out = regex.replace(out, Regex.escapeReplacement(canonical))
+            }
+        }
+        return out
+    }
+
+    fun applyAll(text: String, prefs: Map<String, String>): String =
+        applyPatterns(applyWords(text, prefs[KEY_WORDS]), prefs[KEY_PATTERNS])
 
     private fun isSafePair(left: String, right: String): Boolean {
         if (left.length < 2 || right.length < 2) return false
@@ -242,5 +289,6 @@ object AdaptiveMemory {
     fun stats(prefs: Map<String, String>): AdaptiveStats = AdaptiveStats(
         words = parseWords(prefs[KEY_WORDS]).size,
         projectLinks = parseProjectVotes(prefs[KEY_PROJECTS]).size,
+        patterns = parsePatterns(prefs[KEY_PATTERNS]).size,
     )
 }

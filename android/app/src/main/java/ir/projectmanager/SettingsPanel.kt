@@ -49,7 +49,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val learnedStats = remember(prefs[AdaptiveMemory.KEY_WORDS], prefs[AdaptiveMemory.KEY_PROJECTS]) {
+    val learnedStats = remember(prefs[AdaptiveMemory.KEY_WORDS], prefs[AdaptiveMemory.KEY_PROJECTS], prefs[AdaptiveMemory.KEY_PATTERNS]) {
         AdaptiveMemory.stats(prefs)
     }
     Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -104,15 +104,15 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 Text(tr("When ON, speech and Persian text use online recognition and lexical checks automatically and teach the offline engine over time. When OFF, zero internet requests are made.",
                     "وقتی روشن است، گفتار و متن فارسی به‌صورت خودکار با اینترنت دقیق‌تر می‌شوند و موتور آفلاین از اصلاح‌ها یاد می‌گیرد. وقتی خاموش است، هیچ ارتباط اینترنتی برقرار نمی‌شود."),style=MaterialTheme.typography.bodySmall)
                 Text(
-                    tr("Learned on device: ${learnedStats.words} words · ${learnedStats.projectLinks} project links",
-                        "یادگرفته در دستگاه: ${learnedStats.words} واژه · ${learnedStats.projectLinks} پیوند پروژه").faDigits(),
+                    tr("Learned on device: ${learnedStats.words} words · ${learnedStats.projectLinks} project links · ${learnedStats.patterns} patterns",
+                        "یادگرفته در دستگاه: ${learnedStats.words} واژه · ${learnedStats.projectLinks} پیوند پروژه · ${learnedStats.patterns} الگو").faDigits(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                if (learnedStats.words > 0 || learnedStats.projectLinks > 0) {
+                if (learnedStats.words > 0 || learnedStats.projectLinks > 0 || learnedStats.patterns > 0) {
                     TextButton({
                         scope.launch {
-                            dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, ""), Setting(AdaptiveMemory.KEY_PROJECTS, "")))
+                            dao.storeSettings(listOf(Setting(AdaptiveMemory.KEY_WORDS, ""), Setting(AdaptiveMemory.KEY_PROJECTS, ""), Setting(AdaptiveMemory.KEY_PATTERNS, "")))
                         }
                     }, modifier = Modifier.testTag("resetAdaptiveMemory")) {
                         Text(tr("Reset learned memory", "پاک کردن حافظهٔ خودآموز"))
@@ -125,7 +125,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 HorizontalDivider()
                 Text(tr("Persian speech & quick add", "گفتار و ثبت سریع"),style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("File tasks automatically after dictation", "ثبت و دسته‌بندی خودکار پس از پایان گفتار"),Modifier.weight(1f)); Switch(autoFile,{ autoFile = it }) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Keep listening through pauses for up to 90 seconds", "ادامهٔ گفتار بعد از مکث تا ۹۰ ثانیه"),Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Keep listening through pauses for up to 3 minutes", "ادامهٔ گفتار بعد از مکث تا ۳ دقیقه"),Modifier.weight(1f)); Switch(continuous,{ continuous = it }) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Shorten task titles", "خلاصه‌سازی عنوان‌ها"),Modifier.weight(1f)); Switch(compact,{ compact = it }) }
                 HorizontalDivider()
                 Text(tr("After dictation, scroll through the readings and tap a phrase to replace it. Tap the pencil to edit even without suggestions. Use Review to move between uncertain phrases.",
