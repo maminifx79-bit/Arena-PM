@@ -4,7 +4,9 @@ package ir.projectmanager
 object SpeechText {
     private val marker = Regex("(?i)[\\[(<](?:noise|music|silence|inaudible|laughter|نویز|صدای محیط|موسیقی|سکوت|نامفهوم|خنده|سرفه)[\\])>]")
     private val hesitation = Regex("(?<![\\p{L}\\p{N}])(?:اِ{2,}|ا{2,}م+|ام{2,}|آ+م{2,}|اوهوم|هوم{2,}|اِم+|اَه+|اممم+|م{3,}|اه{2,})(?![\\p{L}\\p{N}])")
-    private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|(?:تا )?(?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|هفته (?:[آا]ینده|ی? ?بعد)|ماه (?:[آا]ینده|بعد)|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
+    private val monthsAlternation = SolarDate.months.joinToString("|")
+    private val date = "(?:پس[ ‌]?فردا|امروز|امشب|فردا|(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه|اول ماه بعد|بیست و ?پنجم ماه|(?:روز )?(?:${PersianOrdinals.dayOrLastPattern}) (?:این ماه|ماه(?: (?:بعد|[آا]ینده|دیگه|دیگر))?)|(?:${PersianOrdinals.namedMonthDayPattern}) (?:$monthsAlternation)(?: [۰-۹٠-٩0-9]{4})?|(?:تا )?(?:پایان هفته|[آا]خر هفته|پایان ماه|[آا]خر ماه)|هفته (?:[آا]ینده|ی? ?بعد)|ماه (?:[آا]ینده|بعد|دیگه|دیگر)|[۰-۹٠-٩0-9]{4}/[۰-۹٠-٩0-9]{1,2}/[۰-۹٠-٩0-9]{1,2})"
+    private val repeatExpr = "(?:هر (?:(?:دو|سه|چهار|پنج|شش|هفت|ده|[۰-۹0-9]{1,2}) )?(?:روز|هفته|ماه|سال|فصل)(?: (?:یک|یه) بار)?(?: (?:روز )?${PersianOrdinals.dayOrLastPattern})?|(?:روز )?${PersianOrdinals.dayOrLastPattern} هر (?:(?:دو|سه|چهار|شش|[2-6]) )?ماه|(?:یک|یه) (?:روز )?در ?میان|(?:ماهانه|ماهیانه|هفتگی|روزانه|سالانه|سالیانه|فصلی)(?: (?:روز )?${PersianOrdinals.dayOrLastPattern})?|هر (?:صبح|ظهر|عصر|شب|بامداد|غروب|اول وقت|صبح زود)|(?:(?:یک|دو|سه|چهار|پنج)?[ ‌]?شنبه|جمعه)[ ‌]?ها)"
     private val correction = Regex("(?<!\\p{L})$date[،, ]+نه(?:[،, ]+(?:ببخشید|منظورم))?[،, ]+(?=$date(?!\\p{L}))")
     // Consume whole repeated words without one backtracking frame per copy.
     // A prefix of the next word (e.g. «بار بار باران») is not a repeat.
@@ -35,18 +37,34 @@ object SpeechText {
     fun taskSegment(raw: String): String = clean(raw,true).takeUnless(::ghostTask).orEmpty()
 
     private val approxClock = Regex("(?<!\\S)(?:حدود|حوالی|نزدیکای|رأس|راس) (?=ساعت )")
+    private val joinedRepeat = Regex("(?<!\\S)هر(دو ?هفته|دو ?ماه|دو ?سال|دو ?روز|روز|هفته|ماه|سال|فصل|صبح|ظهر|عصر|شب|شنبه|یکشنبه|دوشنبه|سه ?شنبه|چهارشنبه|پنجشنبه|جمعه)(?!\\S)")
     private val spokenPlurals = mapOf(
         "فایلا" to "فایل‌ها", "کارا" to "کارها", "قبضا" to "قبض‌ها",
         "خریدا" to "خریدها", "ایمیلا" to "ایمیل‌ها", "مدارکا" to "مدارک",
         "عکسا" to "عکس‌ها", "فیلما" to "فیلم‌ها", "نامه‌ها" to "نامه‌ها",
     )
     private val spokenPluralRegex = Regex("(?<!\\S)(${spokenPlurals.keys.joinToString("|")})(?= (?:رو|را)\\b|$)")
-    fun normalizeColloquial(raw: String): String {
+    fun normalizeCompounds(raw: String): String {
         if (raw.isBlank()) return raw
         return raw.replace('ي', 'ی').replace('ك', 'ک')
-            .replace(approxClock, "")
-            .replace(Regex("(?<!\\S)بعدظهر(?!\\S)"), "بعدازظهر")
+            .replace(joinedRepeat) { m ->
+                val tail = m.groupValues[1]
+                    .replace("دوهفته", "دو هفته")
+                    .replace("دوماه", "دو ماه")
+                    .replace("دوسال", "دو سال")
+                    .replace("دوروز", "دو روز")
+                    .replace("سهشنبه", "سه‌شنبه")
+                "هر $tail"
+            }
+            .replace(Regex("(?<!\\S)(?:بعدظهر|بعداظهر)(?!\\S)"), "بعدازظهر")
             .replace(Regex("(?<!\\S)پسفردا(?!\\S)"), "پس‌فردا")
+            .replace(Regex("[ \\t]+"), " ")
+            .trim()
+    }
+    fun normalizeColloquial(raw: String): String {
+        if (raw.isBlank()) return raw
+        return normalizeCompounds(raw)
+            .replace(approxClock, "")
             .replace(spokenPluralRegex) { spokenPlurals[it.value] ?: it.value }
             .replace(Regex("[ \\t]+"), " ")
             .trim()
@@ -57,13 +75,14 @@ object SpeechText {
     private val ordinal = Regex("(?<!\\S)(?:و )?(اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم) (?!ماه |هفته |سال |روز )")
     // End-of-speech boundaries are not list separators. Only stitch where
     // either side supplies an unfinished grammatical unit, not two commands.
-    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|واسه|با|به|از|توی|تو|در|داخل|روی|بدون|راجع به|در مورد|درباره|بابت|پیش|قبل|تماس|زنگ|رو|را|تا|و|که|باید|نباید|لطفا|می خوام|می خواهم|لازمه|قرار شد|قراره|آخر|اخر|پایان)$")
+    private val dangling = Regex("(?:^| )(?:ساعت|پروژه|تسک|برای|واسه|با|به|از|توی|تو|در|داخل|روی|بدون|راجع به|در مورد|درباره|بابت|پیش|قبل|تماس|زنگ|رو|را|تا|و|که|باید|نباید|لطفا|می خوام|می خواهم|لازمه|قرار شد|قراره|آخر|اخر|پایان|هر|هر ماه|هر روز|هر هفته|هر سال|ماهانه|هفتگی|روزانه|سالانه)$")
     private val continuation = Regex("^(?:و|رو|را|تا|که|هم|باید|نباید|می ?خوام|می ?خواهم|لازمه|لازم است|قرار شد|قراره|حتما|لطفا|به|از|با|توی|تو|در|روی|برای|واسه|درباره|در مورد|راجع به|بابت|پیش از|قبل از|بعد از|بفرستم|بگیرم|بزنم|بنویسم|بدم|بخرم|کنم|بذارم|دارم|بپردازم|بررسی کنم|ارسال کنم|انجام بدم|آماده کنم|تکمیل کنم|پرداخت کنم|هماهنگ کنم|پیگیری کنم|ثبت کنم|یادم بنداز|تماس بگیرم|زنگ بزنم|و نیم|و ربع|صبح|بامداد|عصر|شب|ظهر|بعدازظهر|بعد از ظهر|غروب|نه ببخشید|نه منظورم|فوری|مهم|ضروری|اولویت|اولویتش|تاریخش|ساعتش|موعدش|مهلتش|توضیحاتش|یادداشتش|همین پروژه|بدون پروژه|بدون سکشن)(?: |$)")
-    private val metadataContinuation = Regex("^(?:(?:با )?اولویت|فوری|خیلی فوری|مهم|ضروری|نیم ساعت|ربع ساعت|یک ساعت|یک ربع|$date|ساعت )(?: |$)")
+    private val metadataContinuation = Regex("^(?:(?:با )?اولویت|فوری|خیلی فوری|مهم|ضروری|نیم ساعت|ربع ساعت|یک ساعت|یک ربع|$repeatExpr|$date|ساعت )(?: |$)")
     private val separate = Regex("^(?:(?:و )?(?:بعدش|کار بعدی|تسک بعدی|مورد بعدی|یکی دیگه(?: هم)?|کار دیگه(?: هم)?|تسک دیگه(?: هم)?|همچنین|علاوه بر این|سپس|در ادامه|کار (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)|تسک (?:اول|دوم|سوم|چهارم|پنجم))|(?:(?:برای|توی|تو|در|داخل|واسه|از) )?(?:پروژه|سکشن|section|بخش|قسمت)|#[^ ]|/)")
     private val completed = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بزنم|بزنیم|بزن|بزنه|بگیرم|بگیریم|بگیر|بگیره|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|دارم|داریم|داره|بنویسم|بنویسیم|بنویس|بنویسه|بپردازم|بپردازیم|بپرداز|بذارم|بگذارم|بذاریم|بذار|بذاره|ببرم|ببریم|بیارم|بیاریم|ببینم|ببینیم|بخونم|بخونیم|بپرسم|بگم|بگویم|بندازم|بشورم|بچینم|ببندم|بسازم|بشم|بشیم|بشه|شود|میشه|می شه|باشه|فوریه|مهمه|ضروریه|بدمش|بگیرمش|بفرستمش|ببرمش)$")
     private val pauseDate = Regex("(?:^| )$date$")
     private val dateSpan = Regex("(?<!\\S)$date(?!\\S)")
+    private val repeatSpan = Regex("(?<!\\S)$repeatExpr(?!\\S)")
     private val hasScheduleExpr = Regex("(?:^| )(?:$date|ساعت \\S+)(?: |$)")
     private val standaloneTaskLine = Regex("^(?:(?:با|به) \\S+ (?:تماس|زنگ)|(?:خرید|پرداخت|ارسال|بررسی|طراحی|تماس|جلسه) \\S+)")
     private val nameStart = Regex("(?<!\\S)(?:برای |توی |تو |در |داخل |واسه )?پروژه(?: ی)? ")
@@ -71,6 +90,18 @@ object SpeechText {
     private val headerActionNoun = Regex("^(?:خرید|پرداخت|ارسال|بررسی|تماس|جلسه|طراحی|گزارش|فاکتور|پوستر|لوگو|قرارداد|فایل|ایمیل|نامه|پیگیری|هماهنگی|تکمیل|تحویل|واریز|ثبت|مرور|کار|تسک|نان)$")
     private val leadModalOrSchedule = Regex("^(?:تا )?$date ?|^(?:ساعت )?(?:[0-9]{1,2}(?::[0-9]{1,2})?|(?:یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده|یازده|دوازده)(?: و (?:نیم|ربع))?)(?: (?:صبح|بامداد|ظهر|عصر|شب|بعدازظهر|بعد از ظهر))? ?|^(?:باید|نباید|حتما|لطفا|می ?خوام|می ?خواهم|لازمه|قرار شد|قراره) ?")
     private val reference = Regex("(?<!\\S)(?:برای |توی |در )?(?:همون|همان|همین|این) پروژه(?: هم)?(?!\\S)")
+
+    private fun isMetadataOnly(line: String): Boolean {
+        val stripped = line
+            .replace(dateSpan, " ")
+            .replace(repeatSpan, " ")
+            .replace(SpokenClock.explicitSpan, " ")
+            .replace(SpokenClock.beforeHour, " ")
+            .replace(SpokenClock.shorthand, " ")
+            .replace(Regex("(?<!\\S)(?:صبح|بامداد|ظهر|بعدازظهر|بعد از ظهر|عصر|غروب|شب|اول وقت|صبح زود|باید|نباید|حتما|لطفا|می ?خوام|می ?خواهم|لازمه|قرار شد|قراره|تا|از|برای|واسه|در|توی|تو|فوری|مهم|ضروری)(?!\\S)"), " ")
+            .trim()
+        return stripped.isBlank()
+    }
 
     private fun isHeaderOnly(line: String, names: Set<String>, looseNames: Set<String>): Boolean {
         if (completed.containsMatchIn(line) || dateSpan.containsMatchIn(line)) return false
@@ -126,8 +157,10 @@ object SpeechText {
                     if (j > i && separate.containsMatchIn(normalized[j])) return@any false
                     completed.containsMatchIn(normalized[j])
                 }
-                val isMetaOrExt = metadataContinuation.containsMatchIn(start) ||
-                    continuation.containsMatchIn(start) ||
+                val hasIndependentAction = completed.containsMatchIn(start) && !isPredicateTail(start) &&
+                    !SpokenAlert.remind.containsMatchIn(start) && !SpokenAlert.offset.containsMatchIn(start)
+                val isMetaOrExt = (metadataContinuation.containsMatchIn(start) && !(completed.containsMatchIn(end) && hasIndependentAction)) ||
+                    (continuation.containsMatchIn(start) && !(completed.containsMatchIn(end) && hasIndependentAction)) ||
                     isPredicateTail(start)
                 val isProjectContinuation = isHeaderOnly(start, names, looseNames) &&
                     start.split(' ', limit = 2).firstOrNull() in setOf("برای", "واسه", "توی", "تو", "در", "داخل") &&
@@ -138,6 +171,7 @@ object SpeechText {
                     dangling.containsMatchIn(end) ||
                     (!completed.containsMatchIn(end) && (
                         pauseDate.containsMatchIn(end) ||
+                        (isMetadataOnly(end) && laterCompletes) ||
                         (!hasScheduleExpr.containsMatchIn(end) && !standaloneTaskLine.containsMatchIn(end) &&
                             !standaloneTaskLine.containsMatchIn(start) && laterCompletes)
                     ))
@@ -149,7 +183,7 @@ object SpeechText {
         }
     }
     fun taskBatch(input: String, names: Set<String> = emptySet()): String {
-        val lines = input.lineSequence().filterNot(::ghostTask).map { it.trim().replace(speechIntro,"") }.toList()
+        val lines = input.lineSequence().filterNot(::ghostTask).map { normalizeCompounds(it).replace(speechIntro,"") }.toList()
         val text = stitched(lines,names)
             .replace(listIntro,"؛ ")
         // Bare ordinals are list markers only with evidence of an ordered list.

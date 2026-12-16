@@ -123,7 +123,7 @@ internal object HybridTaskMerger {
 
         val vocab = ProjectVocabulary.build(projects, aliases, tasks, adaptiveKeywords = adaptiveProjects)
         val offlineFromCloudText = QuickParser.parse(
-            transcript, today, vocab, currentProject, defaultDay, sections, initialSection, compact,
+            SpeechText.normalizeColloquial(transcript), today, vocab, currentProject, defaultDay, sections, initialSection, compact,
             voice = true, now = LocalTime.now(zone), schedulePrefs = schedulePrefs
         )
         val array = resp.getJSONArray("tasks")
@@ -143,17 +143,35 @@ internal object HybridTaskMerger {
             if (projectId == null && offlineMatch?.project != null && offlineMatch.project in validProjects) {
                 projectId = offlineMatch.project
             }
+            val newProject = if (projectId == null) offlineMatch?.newProject else null
             val sectionName = item.optString("section_name").trim()
             val resolvedSection = resolveSection(projectId, sectionName, sectionByProject)
                 ?: offlineMatch?.section?.takeIf { sid -> sectionByProject[projectId].orEmpty().any { it.id == sid } }
                 ?: initialSection?.takeIf { sid -> sectionByProject[projectId].orEmpty().any { it.id == sid } }
 
-            val date = item.optString("due_date").takeIf { it.isNotBlank() && !item.isNull("due_date") }
-                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                ?: defaultDay
+            var rawRepeat = item.optString("recurrence_rule").takeIf { it.isNotBlank() && !item.isNull("recurrence_rule") }
+                ?.takeIf { it.startsWith("FREQ=") }
+            if (rawRepeat != null && ";X-CAL=SOLAR" !in rawRepeat && offlineMatch?.repeat?.contains(";X-CAL=SOLAR") == true &&
+                (rawRepeat.startsWith("FREQ=MONTHLY") || rawRepeat.startsWith("FREQ=YEARLY"))
+            ) {
+                rawRepeat = offlineMatch.repeat
+            }
+            val effectiveRepeat = rawRepeat ?: offlineMatch?.repeat
+
             val explicitTime = item.optString("due_time").takeIf { it.isNotBlank() && !item.isNull("due_time") }
                 ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+                ?: if (item.optString("time_hint").isBlank() || item.isNull("time_hint")) {
+                    offlineMatch?.takeIf { !it.defaultedTime }?.time
+                } else null
             val hint = item.optString("time_hint").takeIf { it.isNotBlank() && !item.isNull("time_hint") }
+
+            var date = item.optString("due_date").takeIf { it.isNotBlank() && !item.isNull("due_date") }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                ?: defaultDay
+            if (date == null && effectiveRepeat != null) {
+                date = offlineMatch?.date ?: Recurrence.firstOnOrAfter(today, effectiveRepeat, LocalTime.now(zone), explicitTime)
+            }
+
             val resolvedTime = when {
                 date == null -> null
                 explicitTime != null -> explicitTime
@@ -167,13 +185,17 @@ internal object HybridTaskMerger {
                     if (v in -525600..525600) add(v)
                 }
             }.distinct()
+            val offlineOffsets = offlineMatch?.let { listOfNotNull(it.reminder) + it.extraReminders }.orEmpty()
             val offsets = if (date != null && resolvedTime != null) {
-                if (rawOffsets.isNotEmpty()) rawOffsets else DayParts.offsets(schedulePrefs, emptyList())
+                when {
+                    rawOffsets.isNotEmpty() -> rawOffsets
+                    offlineOffsets.isNotEmpty() -> offlineOffsets
+                    else -> DayParts.offsets(schedulePrefs, emptyList())
+                }
             } else emptyList()
 
             val priority = item.optString("priority").takeIf { it in setOf("none", "low", "normal", "high", "urgent") } ?: "none"
-            val repeat = item.optString("recurrence_rule").takeIf { it.isNotBlank() && !item.isNull("recurrence_rule") }
-                ?.takeIf { it.startsWith("FREQ=") && date != null }
+            val repeat = effectiveRepeat?.takeIf { it.startsWith("FREQ=") && date != null }
             val tags = buildList {
                 val arr = item.optJSONArray("tags")
                 if (arr != null) for (j in 0 until arr.length()) {
@@ -189,6 +211,7 @@ internal object HybridTaskMerger {
                 title = title,
                 detail = span.ifBlank { transcript },
                 project = projectId,
+                newProject = newProject,
                 section = resolvedSection,
                 date = date,
                 time = resolvedTime,

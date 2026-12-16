@@ -243,9 +243,20 @@ fun TaskEditor(original: Task, projects: List<Project>, dao: Records, close: () 
         }
         if (day != null) {
             val byDay = Recurrence.weekday(day)
-            Choice(tr("Repeat", "تکرار"),repeat,mapOf("" to tr("Never", "بدون تکرار"), "FREQ=DAILY" to tr("Daily", "روزانه"),
-                "FREQ=WEEKLY;BYDAY=$byDay" to tr("Every week", "هر هفته"), "FREQ=WEEKLY;INTERVAL=2;BYDAY=$byDay" to tr("Every two weeks", "هر دو هفته"),
-                "FREQ=MONTHLY;BYMONTHDAY=${day.dayOfMonth}" to tr("Monthly (Gregorian)", "ماهانه (میلادی)"), "FREQ=YEARLY" to tr("Yearly (Gregorian)", "سالانه (میلادی)"))) { repeat = it }
+            val solar = SolarDate.from(day)
+            val options = linkedMapOf(
+                "" to tr("Never", "بدون تکرار"),
+                "FREQ=DAILY" to tr("Daily", "روزانه"),
+                "FREQ=WEEKLY;BYDAY=$byDay" to tr("Every week", "هر هفته"),
+                "FREQ=WEEKLY;INTERVAL=2;BYDAY=$byDay" to tr("Every two weeks", "هر دو هفته"),
+                "FREQ=MONTHLY;BYMONTHDAY=${solar.day};X-CAL=SOLAR" to tr("Monthly (Solar)", "ماهانه (شمسی)"),
+                "FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR" to tr("Last day of Solar month", "آخر هر ماه (شمسی)"),
+                "FREQ=YEARLY;X-CAL=SOLAR" to tr("Yearly (Solar)", "سالانه (شمسی)"),
+                "FREQ=MONTHLY;BYMONTHDAY=${day.dayOfMonth}" to tr("Monthly (Gregorian)", "ماهانه (میلادی)"),
+                "FREQ=YEARLY" to tr("Yearly (Gregorian)", "سالانه (میلادی)"),
+            )
+            if (repeat.isNotBlank()) options.putIfAbsent(repeat, Recurrence.describe(repeat))
+            Choice(tr("Repeat", "تکرار"), repeat, options) { repeat = it }
         } else if (repeat.isNotEmpty()) TextButton({ repeat = "" }) { Text(tr("Stop repeating", "حذف تکرار")) }
         Choice(tr("Priority", "اولویت"), t.priority, priorities) { t = t.copy(priority = it) }
         val states = mapOf("INBOX" to tr("Automatic", "خودکار"), "NEXT" to tr("Next", "بعدی"), "IN_PROGRESS" to tr("In progress", "در حال انجام"), "WAITING" to tr("Waiting", "در انتظار"), "COMPLETED" to tr("Completed", "تکمیل‌شده"), "ARCHIVED" to tr("Archived", "بایگانی‌شده"))

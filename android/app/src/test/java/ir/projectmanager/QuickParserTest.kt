@@ -330,4 +330,82 @@ class QuickParserTest {
         assertEquals("query_tasks", querySingle.intent)
         assertEquals(today.plusDays(1), querySingle.date)
     }
+
+    @Test fun solarMonthlyRecurringTasksAndNaturalPersianPhrases() {
+        val prefs = mapOf("automatic" to "0", "clock.morning" to "09:00", "clock.evening" to "18:00")
+        val arazi = listOf(Vocabulary("arazi", listOf("اراضی")))
+        val dey1 = LocalDate.of(2026, 12, 22)
+
+        for (vocab in listOf(arazi, emptyList())) {
+            val row = QuickParser.parse(
+                "پروژه اراضی باید هرماه یکم صبح ساعت ۸ صورت وضعیت بزنم",
+                today, vocab, voice = true, now = LocalTime.of(14, 0), schedulePrefs = prefs
+            ).single()
+            if (vocab.isNotEmpty()) assertEquals("arazi", row.project) else assertEquals("اراضی", row.newProject)
+            assertEquals("صورت وضعیت بزنم", row.title)
+            assertEquals("FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR", row.repeat)
+            assertEquals(dey1, row.date)
+            assertEquals(LocalTime.of(8, 0), row.time)
+            assertNull(row.ambiguousHour)
+            assertFalse(row.defaultedTime)
+            assertEquals(0, row.reminder)
+            assertFalse(row.needsReview)
+            assertTrue(canAutoFile(listOf(row), emptyList()))
+        }
+
+        // Same utterance dictated across pauses keeps one recurring task
+        val paused = QuickParser.parse(
+            "پروژه اراضی\nباید هرماه یکم\nصبح ساعت ۸\nصورت وضعیت بزنم",
+            today, arazi, voice = true, now = LocalTime.of(14, 0), schedulePrefs = prefs
+        ).single()
+        assertEquals("arazi", paused.project)
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR", paused.repeat)
+        assertEquals(dey1, paused.date)
+        assertEquals(LocalTime.of(8, 0), paused.time)
+        assertEquals("صورت وضعیت بزنم", paused.title)
+
+        // When spoken on 1 Dey 1405 after 08:00, next occurrence schedules on 1 Bahman 1405
+        val pastToday = QuickParser.parse(
+            "هر ماه یکم صبح ساعت ۸ صورت وضعیت بزنم",
+            dey1, emptyList(), voice = true, now = LocalTime.of(10, 0), schedulePrefs = prefs
+        ).single()
+        assertEquals(LocalDate.of(2027, 1, 21), pastToday.date)
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR", pastToday.repeat)
+
+        // Last day of Solar month, quarterly, every other day, plural weekdays, and Solar yearly
+        val lastDay = QuickParser.parse(
+            "آخر هر ماه ساعت ۱۸ گزارش بدم",
+            today, emptyList(), voice = true, now = LocalTime.of(10, 0), schedulePrefs = prefs
+        ).single()
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR", lastDay.repeat)
+        assertEquals(LocalDate.of(2026, 12, 21), lastDay.date)
+
+        val quarterly = QuickParser.parse(
+            "هر سه ماه یکم صورت حساب بفرستم",
+            today, emptyList(), voice = true, schedulePrefs = prefs
+        ).single()
+        assertEquals("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=1;X-CAL=SOLAR", quarterly.repeat)
+        assertEquals(dey1, quarterly.date)
+
+        val everyOtherDay = QuickParser.parse(
+            "یک روز در میان ساعت ۷ صبح ورزش کنم",
+            today, emptyList(), voice = true, schedulePrefs = prefs
+        ).single()
+        assertEquals("FREQ=DAILY;INTERVAL=2", everyOtherDay.repeat)
+        assertEquals(LocalTime.of(7, 0), everyOtherDay.time)
+
+        val pluralDays = QuickParser.parse(
+            "شنبه‌ها و دوشنبه‌ها ساعت ۸ صبح کلاس دارم",
+            today, emptyList(), voice = true, schedulePrefs = prefs
+        )
+        assertEquals(2, pluralDays.size)
+        assertEquals(listOf("FREQ=WEEKLY;BYDAY=SA", "FREQ=WEEKLY;BYDAY=MO"), pluralDays.map { it.repeat })
+
+        val yearlySolar = QuickParser.parse(
+            "هر سال اول فروردین تبریک بگم",
+            today, emptyList(), voice = true, schedulePrefs = prefs
+        ).single()
+        assertEquals("FREQ=YEARLY;X-CAL=SOLAR", yearlySolar.repeat)
+        assertEquals(LocalDate.of(2027, 3, 21), yearlySolar.date)
+    }
 }

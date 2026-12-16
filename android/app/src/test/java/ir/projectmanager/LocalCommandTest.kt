@@ -209,4 +209,18 @@ class LocalCommandTest {
         assertEquals("unarchive_project", mergedProj.command?.intent)
         assertEquals(listOf("p3"), mergedProj.projectTargets.map { it.id })
     }
+
+    @Test fun taskMarkerPreventsProjectDeletionAndSupportsSolarDatesInCommands() {
+        val guarded = LocalCommand.parse("پروژه اراضی کار صورت وضعیت رو حذف کن", today)
+        assertNotEquals("delete_project", guarded?.intent)
+
+        val querySolar = LocalCommand.parse("۱ دی چه کارهایی دارم", today)!!
+        assertEquals("query_tasks", querySolar.intent)
+        assertEquals(LocalDate.of(2026, 12, 22), querySolar.date)
+
+        val rescheduleSolar = LocalCommand.parse("موعد کار ارسال گزارش فروش رو بنداز یکم دی ساعت ۱۰ صبح", today)!!
+        assertEquals("update_task", rescheduleSolar.intent)
+        assertEquals(LocalDate.of(2026, 12, 22), rescheduleSolar.date)
+        assertEquals(LocalTime.of(10, 0), rescheduleSolar.time)
+    }
 }

@@ -27,11 +27,30 @@ data class Suggestion(
     val defaultedTime: Boolean = false,
 ) {
     // Quick-add rules use the chosen due day, not the recording day.
-    fun repeatFor(day: LocalDate?): String? = when {
-        day == null || repeat == null -> repeat
-        repeat.startsWith("FREQ=WEEKLY;") -> repeat.substringBefore(";BYDAY=") + ";BYDAY=${Recurrence.weekday(day)}"
-        repeat.startsWith("FREQ=MONTHLY;") -> "FREQ=MONTHLY;BYMONTHDAY=${day.dayOfMonth}"
-        else -> repeat
+    fun repeatFor(day: LocalDate?): String? {
+        if (day == null || repeat == null) return repeat
+        val parts = repeat.split(';').associate { it.substringBefore('=') to it.substringAfter('=') }
+        val interval = parts["INTERVAL"]?.toIntOrNull()?.takeIf { it > 1 }
+        val intervalPart = interval?.let { ";INTERVAL=$it" }.orEmpty()
+        val countPart = parts["COUNT"]?.let { ";COUNT=$it" }.orEmpty()
+        val untilPart = parts["UNTIL"]?.let { ";UNTIL=$it" }.orEmpty()
+        val solar = parts["X-CAL"] == "SOLAR"
+        return when (parts["FREQ"]) {
+            "WEEKLY" -> "FREQ=WEEKLY$intervalPart;BYDAY=${Recurrence.weekday(day)}$countPart$untilPart"
+            "MONTHLY" -> if (solar) {
+                val bm = if (parts["BYMONTHDAY"] == "-1") -1 else SolarDate.from(day).day
+                "FREQ=MONTHLY$intervalPart;BYMONTHDAY=$bm$countPart$untilPart;X-CAL=SOLAR"
+            } else {
+                "FREQ=MONTHLY$intervalPart;BYMONTHDAY=${day.dayOfMonth}$countPart$untilPart"
+            }
+            "YEARLY" -> if (solar) {
+                val s = SolarDate.from(day)
+                val bm = parts["BYMONTH"]?.let { ";BYMONTH=${s.month}" }.orEmpty()
+                val bd = parts["BYMONTHDAY"]?.let { ";BYMONTHDAY=${if (it == "-1") -1 else s.day}" }.orEmpty()
+                "FREQ=YEARLY$intervalPart$bm$bd$countPart$untilPart;X-CAL=SOLAR"
+            } else repeat
+            else -> repeat
+        }
     }
 
     val offsets get() = reminder?.let { (listOf(it) + extraReminders).distinct() }.orEmpty()
@@ -41,22 +60,66 @@ object QuickParser {
     private fun number(text: String) = SpokenClock.number(text)
     private val num = SpokenClock.num
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
+    private val pluralWeekdays = Regex("(?<!\\S)($weekdays) ?ها(?: و ($weekdays) ?ها){0,6}(?!\\S)")
     private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
     private val weeksAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) هفته (?:دیگه|دیگر|بعد)"
     private val weeksAheadRegex = Regex("^$weeksAhead$")
+    private val monthsAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) ماه (?:دیگه|دیگر|بعد)"
+    private val monthsAheadRegex = Regex("^$monthsAhead$")
     private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))? (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
-    private val relative = "(?:$daysAhead|$weeksAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:(?:هفته(?: ی)? )?(?:[آا]ینده|بعد(?:ی)?|دیگه|دیگر)|این هفته))?|اول ماه بعد|بیست و ?پنجم ماه|(?:تا )?(?:پایان|[آا]خر) (?:این )?(?:هفته|ماه)|هفته (?:[آا]ینده|(?:ی )?(?:بعد|دیگه|دیگر))|ماه (?:[آا]ینده|بعد)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
-    private val namedMonth = "($num|اول) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
+    private val monthDayInScope = "(?:روز )?(?:${PersianOrdinals.dayOrLastPattern}) (?:این ماه|ماه(?: (?:بعد|[آا]ینده|دیگه|دیگر))?)"
+    private val relative = "(?:$daysAhead|$weeksAhead|$monthsAhead|پس ?فردا|امروز|امشب|فردا|$weekdays(?: (?:(?:هفته(?: ی)? )?(?:[آا]ینده|بعد(?:ی)?|دیگه|دیگر)|این هفته))?|اول ماه بعد|بیست و ?پنجم ماه|$monthDayInScope|(?:تا )?(?:پایان|[آا]خر) (?:این )?(?:هفته|ماه)|هفته (?:[آا]ینده|(?:ی )?(?:بعد|دیگه|دیگر))|ماه (?:[آا]ینده|بعد|دیگه|دیگر)|[0-9]{4}/[0-9]{1,2}/[0-9]{1,2})"
+    private val namedMonth = "(${PersianOrdinals.namedMonthDayPattern}) (${SolarDate.months.joinToString("|")})(?: ([0-9]{4}))?"
     private val datePattern = Regex("(?<!\\S)(?:$relative|$namedMonth)(?!\\S)")
-    internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
+
+    private val solarDayWords = "(?:${PersianOrdinals.wordPattern}|[0-9]{1,2} ?(?:ام|م)|آخرش|اخرش|آخر|اخر|پایان)"
+    private val solarDayWithPrefix = "(?:روز (?:$solarDayWords|[0-9]{1,2})|$solarDayWords)"
+    private val monthIntervalWords = "(?:دو|سه|چهار|شش|[2-6])"
+    private val dayIntervalWords = "(?:دو|سه|چهار|پنج|شش|هفت|ده|[2-9]|1[0-9]|2[0-9]|30)"
+    private val weekIntervalWords = "(?:دو|سه|چهار|[2-4])"
+    private val monthlySolarAfter = Regex("(?<!\\S)هر (?:($monthIntervalWords) )?ماه(?: (?:یک|یه) بار)? ($solarDayWithPrefix)(?!\\S)")
+    private val monthlySolarBefore = Regex("(?<!\\S)($solarDayWithPrefix) هر (?:($monthIntervalWords) )?ماه(?: (?:یک|یه) بار)?(?!\\S)")
+    private val monthlyAdverbAfter = Regex("(?<!\\S)(?:ماهانه|ماهیانه|ماهی (?:یک|یه) بار) ($solarDayWithPrefix)(?!\\S)")
+    private val monthlyAdverbBefore = Regex("(?<!\\S)($solarDayWithPrefix) (?:ماهانه|ماهیانه)(?!\\S)")
+    private val quarterlySolar = Regex("(?<!\\S)(?:هر فصل|فصلی)(?: (?:یک|یه) بار)?(?: ($solarDayWithPrefix))?(?!\\S)")
+    private val everyOtherDay = Regex("(?<!\\S)(?:یک|یه) (?:روز )?در ?میان(?!\\S)")
+    private val multiDayRepeat = Regex("(?<!\\S)(?:هر ($dayIntervalWords) روز(?: (?:یک|یه) بار)?|($dayIntervalWords) روز (?:یک|یه) بار)(?!\\S)")
+    private val multiWeekRepeat = Regex("(?<!\\S)(?:هر ($weekIntervalWords) هفته(?: (?:یک|یه) بار)?|($weekIntervalWords) هفته (?:یک|یه) بار)(?!\\S)")
+    private val multiMonthRepeat = Regex("(?<!\\S)(?:هر ($monthIntervalWords) ماه(?: (?:یک|یه) بار)?|($monthIntervalWords) ماه (?:یک|یه) بار)(?!\\S)")
+    private val multiYearRepeat = Regex("(?<!\\S)هر (دو|سه|[23]) سال(?: (?:یک|یه) بار)?(?!\\S)")
+    private val dailyRepeat = Regex("(?<!\\S)(?:هر (?:یک |1 )?روز(?: (?:یک|یه) بار)?|هر روزه|روزانه|روزی (?:یک|یه) بار)(?!\\S)")
+    private val weeklyRepeat = Regex("(?<!\\S)(?:هر (?:یک |1 )?هفته(?: (?:یک|یه) بار)?|هفتگی|هفته ?ای (?:یک|یه) بار)(?!\\S)")
+    private val monthlyRepeat = Regex("(?<!\\S)(?:هر (?:یک |1 )?ماه(?: (?:یک|یه) بار)?|ماهانه|ماهیانه|ماهی (?:یک|یه) بار)(?!\\S)")
+    private val yearlyRepeat = Regex("(?<!\\S)(?:هر (?:یک |1 )?سال(?: (?:یک|یه) بار)?|سالانه|سالیانه|سالی (?:یک|یه) بار)(?!\\S)")
+    private val everyDayPart = Regex("(?<!\\S)هر (اول صبح|دم صبح|صبح زود|اول وقت|صبح|قبل از ظهر|نزدیک ظهر|ظهر|بعدازظهر|بعد از ظهر|عصر|دم غروب|غروب|آخر وقت|سر شب|آخر شب|شب|بامداد)(?!\\S)")
+    private val repeatPattern = Regex("(?<!\\S)هر (دو هفته(?: یک بار)?|روز|هفته|ماه|سال|$weekdays)(?!\\S)")
+    internal val repeatSpan = Regex(
+        "(?<!\\S)(?:" +
+            "هر (?:$monthIntervalWords )?ماه(?: (?:یک|یه) بار)? $solarDayWithPrefix|" +
+            "$solarDayWithPrefix هر (?:$monthIntervalWords )?ماه(?: (?:یک|یه) بار)?|" +
+            "(?:ماهانه|ماهیانه|ماهی (?:یک|یه) بار)(?: $solarDayWithPrefix)?|" +
+            "$solarDayWithPrefix (?:ماهانه|ماهیانه)|" +
+            "(?:هر فصل|فصلی)(?: (?:یک|یه) بار)?(?: $solarDayWithPrefix)?|" +
+            "(?:یک|یه) (?:روز )?در ?میان|" +
+            "هر (?:$dayIntervalWords )?روز(?: (?:یک|یه) بار)?|" +
+            "هر (?:$weekIntervalWords )?هفته(?: (?:یک|یه) بار)?|" +
+            "هر (?:$monthIntervalWords )?ماه(?: (?:یک|یه) بار)?|" +
+            "هر (?:(?:دو|سه|[23]) )?سال(?: (?:یک|یه) بار)?|" +
+            "هر $weekdays(?: و $weekdays){0,6}|" +
+            "(?:$weekdays) ?ها(?: و (?:$weekdays) ?ها){0,6}|" +
+            "روزانه|هفتگی|سالانه|سالیانه" +
+            ")(?!\\S)"
+    )
+
+    internal val scheduleSpans get() = listOf(datePattern,countdown,weeklyList,repeatSpan,DayParts.span,SpokenAlert.remind,SpokenAlert.offset)
     private val weekday = Regex(weekdays)
     private val corrections = setOf("نه","نه ببخشید","نه منظورم","نه اشتباه گفتم")
 
     private fun dateHint(match: MatchResult, today: LocalDate): DateHint {
-        if (" روز " in match.value) {
+        if (" روز " in match.value && daysAhead.let { Regex("^$it$").matches(match.value) }) {
             val days = number(match.value.substringBefore(" روز ")) ?: return DateHint()
             return DateHint(today.plusDays(days.toLong()).takeIf { SolarDate.supports(it) })
         }
@@ -64,17 +127,31 @@ object QuickParser {
             val weeks = number(match.value.substringBefore(" هفته ")) ?: return DateHint()
             return DateHint(today.plusWeeks(weeks.toLong()).takeIf { SolarDate.supports(it) })
         }
+        if (monthsAheadRegex.matches(match.value)) {
+            val months = number(match.value.substringBefore(" ماه ")) ?: return DateHint()
+            val s = SolarDate.from(today)
+            val target = SolarDate.addMonths(s.year, s.month, months.toLong()) ?: return DateHint(question = "تاریخ را بررسی کنید")
+            val day = minOf(s.day, SolarDate.monthLength(target.first, target.second))
+            return DateHint(SolarDate(target.first, target.second, day).iso())
+        }
         if (match.groupValues[1].isEmpty()) return RelativeDates.resolve(match.value,today)
-        val (day,month,year) = match.destructured
+        val (dayStr,month,year) = match.destructured
+        val dayNum = PersianOrdinals.parseDay(dayStr, allowBareNumber = true) ?: return DateHint(question = "تاریخ را بررسی کنید")
         val resolved = runCatching {
-            val date = SolarDate(year.toIntOrNull() ?: SolarDate.from(today).year,
-                SolarDate.months.indexOf(month)+1,number(day) ?: 1)
-            if (year.isEmpty() && date.iso() < today) date.copy(year=date.year+1).iso() else date.iso()
+            val m = SolarDate.months.indexOf(month) + 1
+            val y = year.toIntOrNull() ?: SolarDate.from(today).year
+            val resolvedDay = if (dayNum == -1) SolarDate.monthLength(y, m) else dayNum
+            val date = SolarDate(y, m, resolvedDay)
+            if (year.isEmpty() && date.iso() < today) {
+                val nextY = y + 1
+                val nextD = if (dayNum == -1) SolarDate.monthLength(nextY, m) else dayNum
+                SolarDate(nextY, m, nextD).iso()
+            } else date.iso()
         }.getOrNull()
         return DateHint(resolved)
     }
 
-    private data class DatedText(val body: String, val day: LocalDate?, val tonight: Boolean, val warning: String?)
+    private data class DatedText(val body: String, val day: LocalDate?, val tonight: Boolean, val warning: String?, val hasNamedMonth: Boolean = false)
 
     // A weekday can corroborate an explicit date beyond the coming week. Only
     // a spoken correction may discard a conflicting date, never mere ordering.
@@ -110,14 +187,101 @@ object QuickParser {
             conflict -> "تاریخ‌ها با هم سازگار نیستند؛ موعد را انتخاب کنید"
             else -> hints.firstOrNull { it.day == day && it.question != null }?.question
         }
-        return DatedText(body,day.takeUnless { invalid || conflict },active.any { it.value == "امشب" },warning)
+        val hasNamed = active.any { it.groupValues[1].isNotEmpty() }
+        return DatedText(body,day.takeUnless { invalid || conflict },active.any { it.value == "امشب" },warning,hasNamed)
     }
+
+    private data class ParsedRecurrence(
+        val body: String,
+        val freq: String,
+        val interval: Int = 1,
+        val solarMonthDay: Int? = null,
+    )
+
+    private fun extractRecurrence(input: String): ParsedRecurrence? {
+        // 1. Monthly / quarterly solar with explicit ordinal or "last day"
+        monthlySolarAfter.find(input)?.let { m ->
+            val interval = m.groupValues[1].takeIf { it.isNotEmpty() }?.let(::number) ?: 1
+            val day = PersianOrdinals.parseDay(m.groupValues[2], allowBareNumber = true)
+            if (day != null) return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", interval, day)
+        }
+        monthlySolarBefore.find(input)?.let { m ->
+            val day = PersianOrdinals.parseDay(m.groupValues[1], allowBareNumber = true)
+            val interval = m.groupValues[2].takeIf { it.isNotEmpty() }?.let(::number) ?: 1
+            if (day != null) return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", interval, day)
+        }
+        monthlyAdverbAfter.find(input)?.let { m ->
+            val day = PersianOrdinals.parseDay(m.groupValues[1], allowBareNumber = true)
+            if (day != null) return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", 1, day)
+        }
+        monthlyAdverbBefore.find(input)?.let { m ->
+            val day = PersianOrdinals.parseDay(m.groupValues[1], allowBareNumber = true)
+            if (day != null) return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", 1, day)
+        }
+        quarterlySolar.find(input)?.let { m ->
+            val day = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { PersianOrdinals.parseDay(it, allowBareNumber = true) }
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", 3, day)
+        }
+
+        // 2. Existing weekly / "هر ..." pattern (keep weekday in text so extractDate sets the right weekday)
+        repeatPattern.find(input)?.let { m ->
+            val rawFreq = m.groupValues[1]
+            val cleaned = input.replaceRange(m.range, if (weekday.matches(rawFreq)) " $rawFreq " else " ")
+            return when {
+                rawFreq.startsWith("دو هفته") -> ParsedRecurrence(cleaned, "هفته", 2)
+                rawFreq in listOf("روز", "هفته", "ماه", "سال") -> ParsedRecurrence(cleaned, rawFreq, 1)
+                else -> ParsedRecurrence(cleaned, rawFreq, 1)
+            }
+        }
+
+        // 3. Multi-interval and natural Persian recurrence adverbs
+        everyOtherDay.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "روز", 2)
+        }
+        multiDayRepeat.find(input)?.let { m ->
+            val n = (m.groupValues[1].ifEmpty { m.groupValues[2] }).let(::number) ?: 2
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "روز", n)
+        }
+        multiWeekRepeat.find(input)?.let { m ->
+            val n = (m.groupValues[1].ifEmpty { m.groupValues[2] }).let(::number) ?: 2
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "هفته", n)
+        }
+        multiMonthRepeat.find(input)?.let { m ->
+            val n = (m.groupValues[1].ifEmpty { m.groupValues[2] }).let(::number) ?: 2
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", n)
+        }
+        multiYearRepeat.find(input)?.let { m ->
+            val n = number(m.groupValues[1]) ?: 2
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "سال", n)
+        }
+        dailyRepeat.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "روز", 1)
+        }
+        everyDayPart.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " ${m.groupValues[1]} "), "روز", 1)
+        }
+        weeklyRepeat.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "هفته", 1)
+        }
+        monthlyRepeat.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "ماه", 1)
+        }
+        yearlyRepeat.find(input)?.let { m ->
+            return ParsedRecurrence(input.replaceRange(m.range, " "), "سال", 1)
+        }
+        return null
+    }
+
+    private fun normalizePluralWeekdays(text: String): String =
+        pluralWeekdays.replace(text) { m ->
+            val days = Regex("($weekdays) ?ها").findAll(m.value).map { it.groupValues[1] }.toList()
+            if (days.isEmpty()) m.value else "هر " + days.joinToString(" و ")
+        }
 
     private val clock = SpokenClock.clock
     private val malformedTime = Regex("(?<!\\S)[0-9]+:[0-9]+(?!\\S)")
     private val offset = SpokenAlert.offset
     private val remind = SpokenAlert.remind
-    private val repeatPattern = Regex("(?<!\\S)هر (دو هفته(?: یک بار)?|روز|هفته|ماه|سال|$weekdays)(?!\\S)")
     private val priorityTerms = linkedMapOf(
         "urgent" to "(?:خیلی )?فوری(?:ه| است)?|ضروری(?:ه)?|اولویت اول|p1",
         "high" to "(?:خیلی )?مهم(?:ه)?|(?:با )?اولویت بالا(?:یی)?(?: داره)?|p2",
@@ -125,7 +289,7 @@ object QuickParser {
         "normal" to "(?:با )?اولویت (?:معمولی|متوسط)|p3"
     ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
     private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|ببرم|ببریم|بیارم|بیاریم|بنویسم|بنویسیم|بنویس|دارم|داریم|داره|ببینم|ببینیم|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بذار|بگذارم|بذارم|بپردازم|بپردازیم|بپرسم|بگم|بگویم|بکشم|ببندم|بدمش|بگیرمش|بفرستمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
-    private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
+    private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |ماهانه |ماهیانه |هفتگی |روزانه |سالانه |فصلی |یک روز در میان |یه روز در میان |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val destHeader = Regex("^(?:(?:برای|واسه|توی|تو|در|داخل|بدون) )?(?:پروژه |سکشن |section |#|/)")
     private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|تمدید|تایید|تأیید|تحویل|واریز|دریافت|چاپ|امضا|آپدیت|به‌روزرسانی|رزرو|لغو|کار|تسک)(?: |$)")
     private val commToken = Regex("\uE000[0-9]+\uE001")
@@ -137,7 +301,7 @@ object QuickParser {
     private val partOnly = Regex("(?:$relative )?${DayParts.phrase}")
     private fun schedule(value: String): Boolean {
         val bare = value.removePrefix("تا ").trim()
-        return datePattern.matches(bare) || partOnly.matches(bare) ||
+        return datePattern.matches(bare) || partOnly.matches(bare) || repeatSpan.matches(bare) ||
             (scheduleOnly.matches(bare) && (bare.contains("ساعت ") || bare.contains(":")))
     }
 
@@ -150,17 +314,18 @@ object QuickParser {
             .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |/[^0-9])|(?:(?:بدون|توی|تو|در|واسه|برای|داخل) )(?:بخش |قسمت ))"),"؛$1")
             .replace(Regex("(?<!\\S)(?:و )?(?:کار|تسک) (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )"),"؛")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|بعد از آن|از اون طرف|به علاوه|کار بعدی|تسک بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
-            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|را|یادم|از|توی|تو|در|روی|چون|اگر|وقتی|هفته|ماه|سال|آخر|اخر|پایان)\\b|(?:به|با)\\s+(?!(?:\\S+\\s+){1,3}(?:تماس|زنگ|پیام|ایمیل|صحبت)))(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|را|یادم|از|توی|تو|در|روی|چون|اگر|وقتی|هفته|ماه|سال|آخر|اخر|پایان|هر|ماهانه|ماهیانه|هفتگی|روزانه|سالانه|فصلی)\\b|(?:به|با)\\s+(?!(?:\\S+\\s+){1,3}(?:تماس|زنگ|پیام|ایمیل|صحبت)))(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر")
             .replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
         for (chunk in prepared.split(separators)) {
-            val phrase = SpokenClock.expandQuarter(Persian.normalize(chunk).trim().removePrefix("و "))
+            val normalizedChunk = normalizePluralWeekdays(Persian.normalize(chunk).trim().removePrefix("و "))
+            val phrase = SpokenClock.expandQuarter(normalizedChunk)
                 .replace(Regex("^(?:بعدش|همچنین|سپس|بعد هم) +"),"")
             if (phrase.isBlank() || onlyJoins.matches(phrase)) continue
             val current = StringBuilder()
             var endsAction = false
-            for (word in SpokenClock.clauses(phrase,countdown,datePattern)) {
+            for (word in SpokenClock.clauses(phrase,countdown,datePattern,repeatSpan)) {
                 val tail = word.trim()
                 if (onlyJoins.matches(tail)) continue
                 val sharedWeek = !endsAction && weekday.matchAt(tail,0) != null &&
@@ -215,14 +380,14 @@ object QuickParser {
                 val prefixPart = (if (r.text.isEmpty()) part else part.removeSuffix(r.text)).trim()
                 val hadAnd = prefixPart.endsWith(" و") || r.text.startsWith("و ")
                 val after = r.text.removePrefix("و ").trim()
-                val afterNoSched = after.replace(clock, "").replace(datePattern, "").trim()
+                val afterNoSched = after.replace(clock, "").replace(datePattern, "").replace(repeatSpan, "").trim()
                 if (after.isEmpty() || (hadAnd && (afterNoSched.isEmpty() || verb.matches(afterNoSched)))) r else null
             } else null
             val hoistDest = previous != null && (routeForTail != null || (prevNoVerb && !destHeader.containsMatchIn(previous) &&
                 !standaloneNominal.containsMatchIn(previous) && destHeader.containsMatchIn(part) &&
                 (part.startsWith("برای ") || part.startsWith("واسه ") || part.startsWith("توی ") ||
                  part.startsWith("تو ") || part.startsWith("در ") || part.startsWith("داخل ") ||
-                 verb.containsMatchIn(part) || datePattern.containsMatchIn(part))))
+                 verb.containsMatchIn(part) || datePattern.containsMatchIn(part) || repeatSpan.containsMatchIn(part))))
             if (hoistDest && previous != null) {
                 val route = routeForTail ?: probeHeader(part)
                 val rawPrefix = (if (route.text.isEmpty()) part else part.removeSuffix(route.text)).trim()
@@ -286,11 +451,26 @@ object QuickParser {
         }.sortedWith(compareByDescending<Hit> { it.score }.thenByDescending { it.text.length })
     }
 
+    internal fun resolveDateTime(expr: String, today: LocalDate, prefs: Map<String, String>): Pair<LocalDate?, LocalTime?>? {
+        val norm = SpeechText.normalizeCompounds(expr)
+            .replace(Regex("[،,]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        if (norm.isBlank()) return null
+        val probe = parse("$norm پیگیری", today, emptyList(), voice = true, schedulePrefs = prefs).singleOrNull()
+        if (probe != null && !probe.needsReview && probe.ambiguousHour == null && (probe.date != null || probe.time != null)) {
+            if (probe.defaultedTime && probe.time != null && DayParts.span.find(norm) == null && !norm.contains("امشب")) {
+                return probe.date to null
+            }
+            return probe.date to probe.time
+        }
+        return null
+    }
+
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null, schedulePrefs: Map<String,String>? = null): List<Suggestion> {
         val discourse = Discourse(projects,sections,currentProject,initialSection)
-        val rawInput = if (voice) SpeechText.normalizeColloquial(input) else input
+        val rawInput = if (voice) SpeechText.normalizeColloquial(input) else SpeechText.normalizeCompounds(input)
         val transcript = (if (voice) SpeechText.taskBatch(rawInput,discourse.destinationKeys) else rawInput).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
@@ -336,9 +516,11 @@ object QuickParser {
             if ((leads.isEmpty() && remind.containsMatchIn(text)) || SpokenAlert.atDue.containsMatchIn(text)) leads.add(0)
             text = text.replace(remind," ").replace(Regex("\\s+")," ").trim()
                 .replace(Regex("(?: و)++$"),"")
-            val pattern = repeatPattern.find(text)
-            val freq = pattern?.groupValues?.get(1)
-            if (pattern != null) text = text.replace(pattern.value,if (Regex(weekdays).matches(freq!!)) freq else " ")
+            val recurrence = extractRecurrence(text)
+            val freq = recurrence?.freq
+            val freqInterval = recurrence?.interval ?: 1
+            val solarMonthDay = recurrence?.solarMonthDay
+            if (recurrence != null) text = recurrence.body.replace(Regex("\\s+"), " ").trim()
             val timers = countdown.findAll(text).take(2).toList()
             val timer = timers.firstOrNull()
             if (timer != null) {
@@ -356,8 +538,8 @@ object QuickParser {
             }
             var at: LocalTime? = null
             var ambiguous: Int? = null
-            // Normalize a leading period before a clock, including after a voice pause.
-            if (schedulePrefs != null) text = text.replace(Regex("(?<!\\S)(${DayParts.phrase}) +ساعت +(${SpokenClock.num}(?::[0-9]{1,2}| و (?:نیم|ربع|${SpokenClock.num} دقیقه))?)(?!\\S)")) { m ->
+            // Always normalize a leading period before a clock, e.g. «صبح ساعت ۸».
+            text = text.replace(Regex("(?<!\\S)(${DayParts.phrase}) +ساعت +(${SpokenClock.num}(?::[0-9]{1,2}| و (?:نیم|ربع|${SpokenClock.num} دقیقه))?)(?!\\S)")) { m ->
                 val period = when (DayParts.key(m.groupValues[1])) {
                     "early", "morning" -> "صبح"
                     "evening" -> "عصر"
@@ -381,7 +563,7 @@ object QuickParser {
                 val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || (tonight && !dawn) || text.contains("عصر ")
                 val am = dawn || period in listOf("صبح","قبل از ظهر") || text.contains("صبح ")
                 if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
-                val compatible24 = schedulePrefs != null && (pm && h in 13..23 || am && h == 0)
+                val compatible24 = (pm && h in 13..23) || (am && h == 0)
                 if (pm && am || period.isNotEmpty() && h !in 1..12 && !compatible24 || tonight && period == "ظهر") h = -1
                 if (pm && h in 1..11) h += 12
                 if ((am || period == "شب" || tonight) && h == 12) h = 0
@@ -424,10 +606,18 @@ object QuickParser {
                     warnings += "ساعت را بررسی کنید"
                 }
             }
-            if (day == null && (at != null || freq != null) && dated == null) day = today
+            if (dated == null && solarMonthDay != null) {
+                val intervalPart = if (freqInterval > 1) ";INTERVAL=$freqInterval" else ""
+                val solarRule = "FREQ=MONTHLY$intervalPart;BYMONTHDAY=$solarMonthDay;X-CAL=SOLAR"
+                val firstOccurrence = Recurrence.firstOnOrAfter(today, solarRule, now, at)
+                if (firstOccurrence != null) day = firstOccurrence
+                else warnings += "تاریخ را بررسی کنید"
+            } else if (day == null && (at != null || freq != null) && dated == null) {
+                day = today
+            }
             val malformed = malformedTime.findAll(text).any { !clock.matches(it.value) }
             if (malformed) warnings += "ساعت را بررسی کنید"
-            val checkDate = dated != null && day == null
+            val checkDate = (dated != null || solarMonthDay != null) && day == null
             var defaulted = false
             var conflict = false
             var bands = emptyList<String>()
@@ -446,12 +636,12 @@ object QuickParser {
                     if (!conflict && (bands.isNotEmpty() || explicitLead || schedulePrefs["undated"] == "on" || (dated != null && freq == null))) {
                         val preferred = DayParts.clock(schedulePrefs,key)
                         day = day ?: today
-                        if (day == today && dated == null && bands.isNotEmpty() && preferred <= current && SolarDate.supports(today.plusDays(1))) day = today.plusDays(1)
+                        if (day == today && dated == null && solarMonthDay == null && bands.isNotEmpty() && preferred <= current && SolarDate.supports(today.plusDays(1))) day = today.plusDays(1)
                         at = DayParts.fallback(day,today,current,preferred)
                         if (periods.isNotEmpty()) text = DayParts.span.replace(text," ")
                         defaulted = true
                     }
-                } else if (dated == null && timer == null && day == today && ambiguous == null && at <= current && SolarDate.supports(today.plusDays(1))) {
+                } else if (dated == null && solarMonthDay == null && timer == null && day == today && ambiguous == null && at <= current && SolarDate.supports(today.plusDays(1))) {
                     day = today.plusDays(1)
                 }
                 if (at != null && day != null && (!defaulted || bands.isNotEmpty() || explicitLead)) {
@@ -460,20 +650,31 @@ object QuickParser {
                 }
             }
             val minutes = leads.firstOrNull()
-            seriesDay = day.takeIf { at != null && (!defaulted || dated != null) }
+            seriesDay = day.takeIf { at != null && (!defaulted || dated != null || solarMonthDay != null) }
             seriesOwner = scope
+            val intervalPart = if (freqInterval > 1) ";INTERVAL=$freqInterval" else ""
             val repeat = when {
                 freq == null -> null
-                freq == "روز" -> "FREQ=DAILY"
-                freq == "ماه" -> "FREQ=MONTHLY;BYMONTHDAY=${day?.dayOfMonth ?: today.dayOfMonth}"
-                freq == "سال" -> "FREQ=YEARLY"
-                else -> "FREQ=WEEKLY;" + (if (freq.startsWith("دو هفته")) "INTERVAL=2;" else "") + "BYDAY=${Recurrence.weekday(day ?: today)}"
+                freq == "روز" -> "FREQ=DAILY$intervalPart"
+                freq == "ماه" && solarMonthDay != null -> "FREQ=MONTHLY$intervalPart;BYMONTHDAY=$solarMonthDay;X-CAL=SOLAR"
+                freq == "ماه" && dated?.hasNamedMonth == true && day != null -> "FREQ=MONTHLY$intervalPart;BYMONTHDAY=${SolarDate.from(day).day};X-CAL=SOLAR"
+                freq == "ماه" -> "FREQ=MONTHLY$intervalPart;BYMONTHDAY=${day?.dayOfMonth ?: today.dayOfMonth}"
+                freq == "سال" && dated?.hasNamedMonth == true && day != null -> {
+                    val s = SolarDate.from(day)
+                    "FREQ=YEARLY$intervalPart;BYMONTH=${s.month};BYMONTHDAY=${s.day};X-CAL=SOLAR"
+                }
+                freq == "سال" -> "FREQ=YEARLY$intervalPart"
+                freq == "هفته" -> "FREQ=WEEKLY$intervalPart;BYDAY=${Recurrence.weekday(day ?: today)}"
+                else -> "FREQ=WEEKLY$intervalPart;BYDAY=${Recurrence.weekday(day ?: today)}"
             }
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
-            val title = text.replace(Regex("\\s+")," ").trim()
+            var title = text.replace(Regex("\\s+")," ").trim()
                 .removePrefix("یادم باشه ").removePrefix("یادم نره ").removePrefix("فراموش نکنم ")
                 .removePrefix("لطفا ").removePrefix("که ")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
+            if (title.startsWith("باید ") && title.removePrefix("باید ").trim().contains(' ')) {
+                title = title.removePrefix("باید ").trim()
+            }
             if (title.isEmpty() && original.isBlank()) return@mapIndexedNotNull null
             val linked = speech.linked(original)
             val summary = if (linked) speech.restore(title) else if (compact) discourse.summarize(title) else title

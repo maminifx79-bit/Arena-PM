@@ -980,6 +980,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             "یادآوری", "یادم", "بنداز", "میخوام", "میخواهم", "باید", "لطفا", "سلام",
             "قبض", "برق", "تلفن", "اینترنت", "نان", "شیر", "دکتر", "پزشک", "دارو", "باشگاه",
             "بایگانی", "آرشیو", "کپی", "منتقل", "جابجا", "جابهجا", "ویرایش", "عنوان", "ورودی",
+            "هرماه", "ماهانه", "هفتگی", "روزانه", "سالانه", "یکم", "اول", "آخر", "دوازدهم", "پانزدهم",
+            "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند",
         )
         private const val TASK_SYSTEM_PROMPT = """فقط دادهٔ درخواست را تحلیل کن و یک شیء JSON با schema_version="2.0" برگردان.
 انتخاب intent از میان:
@@ -988,13 +990,14 @@ create_project, rename_project, archive_project, unarchive_project, delete_proje
 اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود استفاده کن.
 قوانین مهم:
 ۱. فقط شناسه‌های projects، archived_projects، open_tasks_for_commands و completed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
-۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null.
+۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی).
 ۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده.
-۴. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار.
-۵. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
-۶. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project) و tasks=[] باشد.
-۷. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands باشد.
-۸. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ archive_project/delete_project با target_project_id از projects؛ unarchive_project با target_project_id از archived_projects و tasks=[]."""
+۴. اگر کار تکرارشونده است (مثل هر روز، هر هفته، هر ماه یکم، آخر هر ماه، هر سه ماه، هر سال) recurrence_rule را با فرمت RRULE بنویس؛ برای تکرارهای ماهانه یا سالانهٔ تقویم شمسی حتماً `;X-CAL=SOLAR` در انتهای آن بیاور (مثل `FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR` یا `FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR`) و due_date را اولین رخداد از now_local به بعد بگذار.
+۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار.
+۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
+۷. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project) و tasks=[] باشد.
+۸. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands باشد.
+۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ archive_project/delete_project با target_project_id از projects؛ unarchive_project با target_project_id از archived_projects و tasks=[]."""
 
         private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل و ویرایش هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
 {

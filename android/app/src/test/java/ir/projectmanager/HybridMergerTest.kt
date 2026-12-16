@@ -168,4 +168,48 @@ class HybridMergerTest {
         assertNull(sanitizedTask.time)
         assertNull(sanitizedTask.reminder)
     }
+
+    @Test fun solarRecurrenceAndDateFallbackWhenCloudOmitsThem() {
+        val responseJson = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "1")
+                    .put("title", "صورت وضعیت بزنم")
+                    .put("source_span", "هرماه یکم صبح ساعت ۸ صورت وضعیت بزنم")
+                    .put("confidence", 0.92)
+                    .put("project", JSONObject().put("project_id", "p1").put("project_name", "کاری"))
+                    .put("due_date", JSONObject.NULL)
+                    .put("due_time", "08:00")
+                    .put("time_hint", JSONObject.NULL)
+                    .put("priority", "none")
+            ))
+        val raw = OnlineTaskRawResult(
+            transcript = "پروژه کاری هرماه یکم صبح ساعت ۸ صورت وضعیت بزنم",
+            requestJson = JSONObject(),
+            responseJson = responseJson,
+            usedAudioStt = false,
+        )
+        val outcome = HybridTaskMerger.merge(
+            raw = raw,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            tasks = tasks,
+            today = today,
+            zone = zone,
+            currentProject = null,
+            defaultDay = null,
+            initialSection = null,
+            compact = true,
+            schedulePrefs = mapOf("automatic" to "0"),
+        )
+        val row = outcome.suggestions.single()
+        assertEquals("FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR", row.repeat)
+        assertEquals(LocalDate.of(2026, 12, 22), row.date)
+        assertEquals(LocalTime.of(8, 0), row.time)
+        assertEquals(0, row.reminder)
+    }
 }

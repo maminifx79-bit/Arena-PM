@@ -64,4 +64,45 @@ class StoreTest {
             db.close()
         }
     }
+
+    @Test fun solarMonthlyCompletionSpawnsNextMonthAndPreservesReminders() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), Store::class.java).build()
+        try {
+            val dao = db.records()
+            val zone = java.time.ZoneId.of("Asia/Tehran")
+            val dey1 = java.time.LocalDate.of(2026, 12, 22)
+            val dueUtc = dey1.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+            val task = Task(
+                title = "صورت وضعیت",
+                due_date = dey1.toString(),
+                due_time = "08:00",
+                due_at_utc = dueUtc,
+                timezone = zone.id,
+                recurrence_rule = "FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR",
+                series_id = newId(),
+                occurrence_date = dey1.toString(),
+            )
+            dao.save(task, emptyList(), emptyList(), listOf(-30, 0))
+            dao.setCompleted(task.id, true)
+            val bahmanTask = dao.tasksIncludingTrash().first().single { !it.is_completed }
+            assertEquals("2027-01-21", bahmanTask.due_date)
+            assertEquals("08:00", bahmanTask.due_time)
+            val expectedBahmanUtc = java.time.LocalDate.of(2027, 1, 21).atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+            assertEquals(expectedBahmanUtc, bahmanTask.due_at_utc)
+            assertEquals(
+                listOf(expectedBahmanUtc - 30 * 60_000L, expectedBahmanUtc),
+                dao.reminders(bahmanTask.id).map { it.reminder_at_utc }.sorted()
+            )
+
+            dao.setCompleted(bahmanTask.id, true)
+            val esfandTask = dao.tasksIncludingTrash().first().single { !it.is_completed }
+            assertEquals("2027-02-20", esfandTask.due_date)
+
+            dao.setCompleted(esfandTask.id, true)
+            val farvardinTask = dao.tasksIncludingTrash().first().single { !it.is_completed }
+            assertEquals("2027-03-21", farvardinTask.due_date)
+        } finally {
+            db.close()
+        }
+    }
 }

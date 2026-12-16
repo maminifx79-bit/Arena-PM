@@ -829,7 +829,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                                 Text(row.title,fontWeight = FontWeight.Medium,maxLines = if (rows.size == 1) Int.MAX_VALUE else 3,overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(p?.let { "# ${it.displayName}" } ?: row.newProject?.let { tr("New project: $it", "پروژهٔ جدید: $it") } ?: tr("Inbox", "ورودی"),sections.find { it.id == row.section }?.let { "/ ${it.name}" },row.date?.let { shortDate(it,today) },
                                     row.time?.toString()?.faDigits()?.takeIf { row.ambiguousHour == null },priorities[row.priority]?.takeIf { row.priority != "none" },
-                                    if (row.defaultedTime) tr("Suggested time", "ساعت پیشنهادی") else null,row.reminderPreview(zone),row.repeat?.let { tr("Repeat", "تکرار") },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint?.let { localizedWarnings(it) }).joinToString("  ·  "),
+                                    if (row.defaultedTime) tr("Suggested time", "ساعت پیشنهادی") else null,row.reminderPreview(zone),row.repeat?.let { Recurrence.describe(it) },row.tags.joinToString(" ") { "@$it" }.ifEmpty { null },row.projectHint?.let { localizedWarnings(it) }).joinToString("  ·  "),
                                     style = MaterialTheme.typography.bodyMedium,color = colors.primary)
                                 if (row.hasPastAlert(zone)) Text(tr("A reminder time has passed. Change it to receive an alert.", "زمان یکی از هشدارها گذشته است؛ برای دریافت آن، زمان را تغییر دهید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                                 if (row.note.isNotEmpty()) Text(localizedWarnings(row.note),color = colors.error,style = MaterialTheme.typography.bodySmall)
@@ -911,9 +911,16 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
             Field(tr("24-hour time, e.g. 18:30", "ساعت ۲۴ ساعته، مثلاً ۱۸:۳۰"),hour) { hour = it }
             Choice(tr("Priority", "اولویت"),row.priority,priorities) { row = row.copy(priority = it) }
             Field(tr("Tags, separated by commas", "برچسب‌ها با ویرگول"),labels) { labels = it }
-            val repeats = linkedMapOf("" to tr("None", "ندارد"), "FREQ=DAILY" to tr("Every day", "هر روز"), "FREQ=YEARLY" to tr("Every year", "هر سال"))
-            day?.let { repeats["FREQ=WEEKLY;BYDAY=${Recurrence.weekday(it)}"] = tr("Every week", "هر هفته") }
-            row.repeat?.let { repeats.putIfAbsent(it,tr("As dictated", "طبق گفتار")) }
+            val repeats = linkedMapOf("" to tr("None", "ندارد"), "FREQ=DAILY" to tr("Every day", "هر روز"))
+            day?.let {
+                val solar = SolarDate.from(it)
+                repeats["FREQ=WEEKLY;BYDAY=${Recurrence.weekday(it)}"] = tr("Every week", "هر هفته")
+                repeats["FREQ=MONTHLY;BYMONTHDAY=${solar.day};X-CAL=SOLAR"] = tr("Every Solar month (day ${solar.day})", "هر ماه شمسی (روز ${solar.day})").faDigits()
+                repeats["FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR"] = tr("Last day of every Solar month", "آخر هر ماه شمسی")
+                repeats["FREQ=YEARLY;X-CAL=SOLAR"] = tr("Every Solar year", "هر سال شمسی")
+            }
+            repeats["FREQ=YEARLY"] = tr("Every year (Gregorian)", "هر سال (میلادی)")
+            row.repeat?.let { repeats.putIfAbsent(it, Recurrence.describe(it)) }
             Choice(tr("Repeat", "تکرار"),row.repeat.orEmpty(),repeats) { row = row.copy(repeat = it.ifEmpty { null }) }
             val options = linkedMapOf("" to tr("None", "ندارد"),"0" to tr("At due time", "سر موعد"),"-10" to tr("10 minutes before", "۱۰ دقیقه قبل"),"-30" to tr("30 minutes before", "نیم ساعت قبل"),"-60" to tr("1 hour before", "یک ساعت قبل"))
             row.reminder?.let { options.putIfAbsent(it.toString(),tr("${-it} min before", "${-it} دقیقه قبل").faDigits()) }

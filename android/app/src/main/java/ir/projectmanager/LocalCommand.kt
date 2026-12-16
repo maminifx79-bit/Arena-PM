@@ -217,8 +217,9 @@ internal data class LocalCommand(
             // Check date + time
             val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(cleaned)
             if (tail != null) {
-                val newDay = RelativeDates.resolve(tail.groupValues[1], today)
-                if (newDay.day != null && newDay.through == null) {
+                val newDay = RelativeDates.resolve(tail.groupValues[1], today).takeIf { it.day != null && it.through == null }
+                    ?: QuickParser.resolveDateTime(tail.groupValues[1], today, prefs)?.first?.let { DateHint(it) }
+                if (newDay?.day != null && newDay.through == null) {
                     val whenText = tail.groupValues[2]
                     val time = if (DayParts.span.matches(whenText)) DayParts.clock(prefs, DayParts.key(whenText))
                     else {
@@ -228,9 +229,12 @@ internal data class LocalCommand(
                     if (time != null) return newDay.day to time
                 }
             }
-            // Date only
+            // Date only (supports relative dates, solar month names, ordinals, etc.)
             val hint = RelativeDates.resolve(cleaned, today)
             if (hint.day != null && hint.through == null) return hint.day to null
+            QuickParser.resolveDateTime(cleaned, today, prefs)?.let { (d, t) ->
+                if (d != null || t != null) return d to t
+            }
             // Time only
             val timeCandidate = if (cleaned.startsWith("ساعت ") || cleaned.contains(":")) cleaned else "ساعت $cleaned"
             val parsedTime = QuickParser.parse("فردا $timeCandidate پیگیری", today, emptyList(), schedulePrefs = prefs).singleOrNull()
@@ -241,30 +245,31 @@ internal data class LocalCommand(
         }
 
         private fun parseProjectCommand(text: String): LocalCommand? {
+            fun hasTaskMarker(s: String) = s.startsWith("کار ") || s.startsWith("تسک ") || " کار " in s || " تسک " in s
             unarchiveProject.matchEntire(text)?.let { m ->
                 val name = cleanEntityName(m.groupValues[1])
-                if (name.isNotBlank()) return LocalCommand("unarchive_project", target = name, projectTarget = name)
+                if (name.isNotBlank() && !hasTaskMarker(name)) return LocalCommand("unarchive_project", target = name, projectTarget = name)
             }
             archiveProject.matchEntire(text)?.let { m ->
                 val name = cleanEntityName(m.groupValues[1])
-                if (name.isNotBlank()) return LocalCommand("archive_project", target = name, projectTarget = name)
+                if (name.isNotBlank() && !hasTaskMarker(name)) return LocalCommand("archive_project", target = name, projectTarget = name)
             }
             renameProject.matchEntire(text)?.let { m ->
                 val oldName = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[3]))
                 val newName = cleanEntityName(firstNonEmpty(m.groupValues[2], m.groupValues[4]))
-                if (oldName.isNotBlank() && newName.isNotBlank()) {
+                if (oldName.isNotBlank() && newName.isNotBlank() && !hasTaskMarker(oldName)) {
                     return LocalCommand("rename_project", target = oldName, projectTarget = oldName, newProjectName = newName)
                 }
             }
             deleteProject.matchEntire(text)?.let { m ->
                 val name = cleanEntityName(m.groupValues[1])
                 val withTasks = m.groupValues[2].isNotBlank() || text.contains("با کارهاش") || text.contains("با تسک‌هاش")
-                if (name.isNotBlank()) return LocalCommand("delete_project", target = name, projectTarget = name, keepTasksOnDelete = !withTasks)
+                if (name.isNotBlank() && !hasTaskMarker(name)) return LocalCommand("delete_project", target = name, projectTarget = name, keepTasksOnDelete = !withTasks)
             }
             createProject.matchEntire(text)?.let { m ->
                 val name = cleanEntityName(firstNonEmpty(m.groupValues[1], m.groupValues[2], m.groupValues[3]))
                 val words = name.split(' ').filter { it.isNotBlank() }
-                if (name.isNotBlank() && words.size in 1..6 && name !in listOf("جدید", "جدیدم", "نامشخص", "نامعلوم") && !text.contains(" و برای ") && !text.contains(" و یه کار")) {
+                if (name.isNotBlank() && !hasTaskMarker(name) && words.size in 1..6 && name !in listOf("جدید", "جدیدم", "نامشخص", "نامعلوم") && !text.contains(" و برای ") && !text.contains(" و یه کار")) {
                     return LocalCommand("create_project", newProjectName = name)
                 }
             }
@@ -277,7 +282,7 @@ internal data class LocalCommand(
             val rhs = m.groupValues[2].trim()
             if (target.isBlank() || rhs.isBlank()) return null
             // Split on " و " only before modifier/action clause cues
-            val boundary = Regex(" +و +(?=(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|اولویتش|پروژه(?:‌اش|اش)?|بخشش|اسمش|عنوانش|توضیحاتش|توضیحش|یادداشتش|ببرش|ببر|منتقل|انتقال|جابجا|جابه‌جا|عوض|تغییر|بذار|بگذار|بکن|کپی|برای|به|توی|تو|در|فوری|مهم|ساعت|تاریخ|مهلت)\\b)")
+            val boundary = Regex(" +و +(?=(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|اولویتش|پروژه(?:‌اش|اش)?|بخشش|اسمش|عنوانش|توضیحاتش|توضیحش|یادداشتش|ببرش|ببر|منتقل|انتقال|جابجا|جابه‌جا|عوض|تغییر|بذار|بگذار|بکن|کپی|برای|به|توی|تو|در|فوری|مهم|ساعت|تاریخ|مهلت)(?![\\p{L}\\p{N}‌]))")
             val clauses = rhs.split(boundary).map { it.trim() }.filter { it.isNotBlank() }
             if (clauses.size < 2) return null
 
@@ -316,7 +321,7 @@ internal data class LocalCommand(
                             }
                         }
                     }
-                    Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)\\b").containsMatchIn(c) &&
+                    Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)(?![\\p{L}\\p{N}‌])").containsMatchIn(c) &&
                         (c.contains("پروژه") || c.contains("سکشن") || c.contains("بخش") || c.contains("ورودی")) -> {
                         val tail = c.replace(Regex("^(?:ببرش|ببر|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز|بذار|بگذار)\\s*(?:به |توی |تو |در |داخل )?"), "")
                         val (p, s, clr) = parseDestinationTail(tail)
@@ -530,7 +535,10 @@ internal data class LocalCommand(
             if (update != null && moveTarget != null) {
                 // Keep a date-only move distinct from an explicit new time.
                 val tail = Regex("^(.+?) +((?:${DayParts.phrase} +)?(?:${SpokenClock.expression}|${DayParts.phrase}))$").matchEntire(day)
-                val newDay = tail?.let { RelativeDates.resolve(it.groupValues[1], today) }
+                val newDay = tail?.let {
+                    RelativeDates.resolve(it.groupValues[1], today).takeIf { h -> h.day != null && h.through == null }
+                        ?: QuickParser.resolveDateTime(it.groupValues[1], today, prefs)?.first?.let { d -> DateHint(d) }
+                }
                 if (tail != null && newDay?.day != null && newDay.through == null) {
                     val whenText = tail.groupValues[2]
                     val time = if (DayParts.span.matches(whenText)) DayParts.clock(prefs, DayParts.key(whenText)) else {
@@ -542,9 +550,11 @@ internal data class LocalCommand(
                 }
             }
             val hint = RelativeDates.resolve(day, today)
-            if (hint.day == null || hint.through != null) return LocalCommand("needs_clarification")
-            return if (update == null || moveTarget == null) LocalCommand("query_tasks", date = hint.day)
-            else LocalCommand("update_task", moveTarget, hint.day)
+            if (hint.through != null) return LocalCommand("needs_clarification")
+            val resolvedDay = hint.day ?: QuickParser.resolveDateTime(day, today, prefs)?.first
+            if (resolvedDay == null) return LocalCommand("needs_clarification")
+            return if (update == null || moveTarget == null) LocalCommand("query_tasks", date = resolvedDay)
+            else LocalCommand("update_task", moveTarget, resolvedDay)
         }
     }
 }
