@@ -29,15 +29,15 @@ internal fun ExcludeWindowScrollCapture() {
         SideEffect {
             val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
                 android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
-            var current: android.view.ViewParent? = view
-            while (current is android.view.View) {
+            var current: android.view.View? = view
+            while (current != null) {
                 if (current.scrollCaptureHint != hint) current.scrollCaptureHint = hint
                 val p = current.parent
                 if (p is androidx.compose.ui.window.DialogWindowProvider) {
                     val w = p.window
                     if (w.decorView.scrollCaptureHint != hint) w.decorView.scrollCaptureHint = hint
                 }
-                current = p
+                current = p as? android.view.View
             }
             if (view.rootView.scrollCaptureHint != hint) view.rootView.scrollCaptureHint = hint
         }
