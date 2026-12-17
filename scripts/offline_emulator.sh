@@ -2,8 +2,8 @@
 set -euo pipefail
 trap 'echo "::error::Offline setup failed at line $LINENO"' ERR
 [[ "$(adb shell getprop ro.kernel.qemu)" == 1 ]]
-adb shell svc wifi disable
-adb shell svc data disable
+adb shell svc wifi disable || { sleep 3; adb shell svc wifi disable; }
+adb shell svc data disable || { sleep 3; adb shell svc data disable; }
 
 if [[ "$(adb shell getprop ro.build.version.sdk)" -lt 30 ]]; then
     adb shell settings put global airplane_mode_on 1

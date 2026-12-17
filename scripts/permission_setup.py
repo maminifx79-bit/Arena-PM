@@ -49,7 +49,8 @@ def test():
         shell('input','tap',*find('Close'))
         find('Start with voice')
         time.sleep(0.5)
-        shell('input','tap',*find('New task'))
+        new_task_pos = find('New task')
+        shell('input','tap',*new_task_pos)
         if api == 28:
             from editor_pressure import probe
             for retry in range(2):
@@ -60,7 +61,7 @@ def test():
                     if retry == 1:
                         raise
                     time.sleep(0.5)
-                    shell('input','tap',*find('New task'))
+                    shell('input','tap',*new_task_pos)
             shell('input','text','pm6789')
             probe('yes')
         else:

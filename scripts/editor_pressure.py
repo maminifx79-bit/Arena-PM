@@ -29,7 +29,8 @@ def run():
     launch = ['shell','am','start','-W','-n',package + '/ir.projectmanager.MainActivity']
     adb(*launch)
     find('Start with voice')
-    adb('shell','input','tap',*find('New task'))
+    new_task_pos = find('New task')
+    adb('shell','input','tap',*new_task_pos)
     if adb('shell','getprop','ro.build.version.sdk') == '28':
         for retry in range(2):
             try:
@@ -38,7 +39,7 @@ def run():
             except RuntimeError:
                 if retry == 1:
                     raise
-                adb('shell','input','tap',*find('New task'))
+                adb('shell','input','tap',*new_task_pos)
     else:
         find('What needs doing?')
     marker = 'pm6789'
