@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -242,34 +241,53 @@ fun OnlineSetupDialog(
                 }
 
                 if (mode == OnlineMode.OPENAI) {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://api.openai.com/v1"
-                            sttModel = "gpt-4o-transcribe"
-                            llmModel = "gpt-4.1"
-                            testResult = null
-                        }) { Text("OpenAI Max") }
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://api.openai.com/v1"
-                            sttModel = "gpt-4o-transcribe"
-                            llmModel = "gpt-5"
-                            testResult = null
-                        }) { Text("OpenAI GPT-5") }
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://api.groq.com/openai/v1"
-                            sttModel = "whisper-large-v3"
-                            llmModel = "llama-3.3-70b-versatile"
-                            testResult = null
-                        }) { Text("Groq") }
-                        OutlinedButton(onClick = {
-                            baseUrl = "https://openrouter.ai/api/v1"
-                            sttModel = ""
-                            llmModel = "openai/gpt-4.1"
-                            testResult = null
-                        }) { Text("OpenRouter") }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://api.openai.com/v1"
+                                    sttModel = "gpt-4o-transcribe"
+                                    llmModel = "gpt-4.1"
+                                    testResult = null
+                                },
+                            ) { Text("OpenAI Max", maxLines = 1) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://api.openai.com/v1"
+                                    sttModel = "gpt-4o-transcribe"
+                                    llmModel = "gpt-5"
+                                    testResult = null
+                                },
+                            ) { Text("OpenAI GPT-5", maxLines = 1) }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://api.groq.com/openai/v1"
+                                    sttModel = "whisper-large-v3"
+                                    llmModel = "llama-3.3-70b-versatile"
+                                    testResult = null
+                                },
+                            ) { Text("Groq", maxLines = 1) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://openrouter.ai/api/v1"
+                                    sttModel = ""
+                                    llmModel = "openai/gpt-4.1"
+                                    testResult = null
+                                },
+                            ) { Text("OpenRouter", maxLines = 1) }
+                        }
                     }
                 }
 

@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File
 import java.io.IOException
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.*
@@ -33,19 +34,6 @@ internal object PersianModel {
         "ivector/online_cmvn.conf" to 95, "ivector/final.mat" to 44975
     )
     private fun complete(dir: File) = sizes.all { (name,size) -> dir.resolve(name).length() == size.toLong() }
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered(65536).use { input ->
-            val buf = ByteArray(65536)
-            while (true) {
-                val n = input.read(buf)
-                if (n <= 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 
     @Synchronized fun files(context: Context, root: File = context.noBackupFilesDir): File {
         val target = root.resolve(version)
@@ -87,20 +75,29 @@ internal object PersianModel {
             } catch (_: IOException) {
                 return null
             }
+            val digests = mutableMapOf<String, String>()
             ZipInputStream(stream.buffered()).use { zip ->
+                val buf = ByteArray(65536)
                 while (true) {
                     val item = zip.nextEntry ?: break
                     val name = item.name.substringAfterLast('/')
                     if (name != "model.int8.onnx" && name != "tokens.txt") continue
                     val out = stage.resolve(name)
                     out.parentFile?.mkdirs()
-                    out.outputStream().use { zip.copyTo(it, 65536) }
+                    val md = MessageDigest.getInstance("SHA-256")
+                    out.outputStream().use { dst ->
+                        val dis = DigestInputStream(zip, md)
+                        while (true) {
+                            val n = dis.read(buf)
+                            if (n <= 0) break
+                            dst.write(buf, 0, n)
+                        }
+                    }
+                    digests[name] = md.digest().joinToString("") { "%02x".format(it) }
                 }
             }
-            val stagedModel = stage.resolve("model.int8.onnx")
-            val stagedTokens = stage.resolve("tokens.txt")
-            if (!stagedModel.isFile || !stagedTokens.isFile) return null
-            if (sha256(stagedModel) != shenavaModelSha || sha256(stagedTokens) != shenavaTokensSha) {
+            if ("model.int8.onnx" !in digests || "tokens.txt" !in digests) return null
+            if (digests["model.int8.onnx"] != shenavaModelSha || digests["tokens.txt"] != shenavaTokensSha) {
                 throw IOException("Incomplete Shenava neural model")
             }
             stage.resolve("ready.sha256").writeText(shenavaModelSha)
@@ -112,14 +109,13 @@ internal object PersianModel {
     private fun openShenava(context: Context): OfflineRecognizer? {
         return try {
             val dir = shenavaFiles(context) ?: return null
-            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             OfflineRecognizer(
                 assetManager = null,
                 config = OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(
                         nemo = OfflineNemoEncDecCtcModelConfig(model = dir.resolve("model.int8.onnx").absolutePath),
                         tokens = dir.resolve("tokens.txt").absolutePath,
-                        numThreads = threads,
+                        numThreads = 2,
                         provider = "cpu",
                     ),
                     decodingMethod = "greedy_search",
@@ -133,31 +129,43 @@ internal object PersianModel {
     // Serialize sessions and reuse the expensive native models only for nearby dictations.
     private val lock = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val shenavaIo = Dispatchers.IO.limitedParallelism(1)
     private var idle: Job? = null
+    private var shenavaJob: Job? = null
     private var loaded: Model? = null
-    private var loadedShenava: OfflineRecognizer? = null
+    @Volatile private var loadedShenava: OfflineRecognizer? = null
+
+    private fun warmShenavaAsync(context: Context) {
+        if (loadedShenava != null || shenavaJob?.isActive == true) return
+        val appContext = context.applicationContext
+        shenavaJob = cleanup.launch(shenavaIo) {
+            delay(350)
+            if (loadedShenava == null) {
+                loadedShenava = openShenava(appContext)
+            }
+        }
+    }
 
     suspend fun session(context: Context, notes: Boolean = false, enhanced: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             try {
-                val (model, shenava) = coroutineScope {
-                    val voskJob = async { loaded ?: Model(files(context).absolutePath).also { loaded = it } }
-                    val shenavaJob = async { loadedShenava ?: openShenava(context)?.also { loadedShenava = it } }
-                    voskJob.await() to shenavaJob.await()
-                }
+                val model = loaded ?: Model(files(context).absolutePath).also { loaded = it }
+                warmShenavaAsync(context)
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
                     recognizer.setEndpointerDelays(10f,if (notes) 1.35f else 1.25f,15f)
-                    block(PersianDecoder(recognizer,model,shenava,notes,enhanced))
+                    block(PersianDecoder(recognizer, model, { loadedShenava }, notes, enhanced))
                 }
             } finally {
                 idle = cleanup.launch {
                     delay(60000)
                     lock.withLock {
                         ensureActive()
+                        shenavaJob?.cancel()
                         loaded?.close()
                         loaded = null
                         loadedShenava?.release()
@@ -300,7 +308,7 @@ internal object DualEngineFusion {
 internal class PersianDecoder(
     private val engine: Recognizer,
     private val model: Model,
-    private val shenava: OfflineRecognizer? = null,
+    private val shenavaProvider: () -> OfflineRecognizer? = { null },
     private val notes: Boolean = false,
     private val enhanced: Boolean = false,
 ) {
@@ -327,7 +335,7 @@ internal class PersianDecoder(
     }
 
     private fun decodeShenava(samples: ShortArray, count: Int): String {
-        val rec = shenava ?: return ""
+        val rec = shenavaProvider() ?: return ""
         if (count < 4800) return ""
         val padded = FloatArray(count + 4800)
         for (i in 0 until count) {
@@ -360,6 +368,7 @@ internal class PersianDecoder(
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
+            val shenava = shenavaProvider()
             if (shenava != null && !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))) {
                 val shenavaText = decodeShenava(buffer, length)
                 if (shenavaText.isNotBlank()) {
