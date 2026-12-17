@@ -1,6 +1,5 @@
 """CI-only, public synthetic sentences. Never opens recordings from the app."""
 import gc
-import inspect
 import json
 import sys
 import time
@@ -131,12 +130,11 @@ gc.collect()
 print(f'::notice::Synthesized {len(corpus)} paired Persian utterances', flush=True)
 
 
-def evaluate_model(name, decode_fn, subset=None):
-    items = corpus if subset is None else subset
+def evaluate_model(name, decode_fn):
     by_cond = {}
     tot = [0, 0, 0, 0, 0.0]
     outs = []
-    for spk, kind, label, text, pcm in items:
+    for spk, kind, label, text, pcm in corpus:
         t0 = time.monotonic()
         out = decode_fn(pcm)
         dt = time.monotonic() - t0
@@ -154,7 +152,7 @@ def evaluate_model(name, decode_fn, subset=None):
         for k, v in sorted(by_cond.items())
     )
     print(f'SCORES {name}: {cond_str}', flush=True)
-    print(f'::notice::MODEL {name} (n={len(items)}): CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s', flush=True)
+    print(f'::notice::MODEL {name}: CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s', flush=True)
     return outs
 
 
@@ -192,7 +190,6 @@ evaluate_model('vosk_v3', vosk_only)
 del base_vosk
 gc.collect()
 
-# Test any full Vosk Persian models downloaded from alphacephei
 for full_root in sorted(Path().glob('full-vosk-model*')):
     sub = next((p for p in full_root.iterdir() if p.is_dir()), full_root)
     try:
@@ -204,64 +201,25 @@ for full_root in sorted(Path().glob('full-vosk-model*')):
     except Exception as e:
         print(f'::notice::Skip {full_root.name}: {e}', flush=True)
 
-# Evaluate Shenava koochik int8 and compute confidence-gated Vosk+Shenava hybrid
-koochik_dir = next(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*'))
-koochik_onnx = next(koochik_dir.glob('*.onnx'))
-koochik_rec = so.OfflineRecognizer.from_nemo_ctc(str(koochik_onnx), str(koochik_dir / 'tokens.txt'), num_threads=4)
-def dec_koochik(samples):
-    s = koochik_rec.create_stream()
-    s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-    koochik_rec.decode_stream(s)
-    return s.result.text.strip()
-koochik_outs = evaluate_model('shenava-koochik-int8', dec_koochik)
-del koochik_rec
-gc.collect()
+shenava_outs = {}
+for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*')):
+    m = next(d.glob('*.onnx'))
+    tag = 'koochik-int8' if 'int8' in m.name else 'koochik-fp32'
+    rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
+    def _dec(samples, model=rec):
+        s = model.create_stream()
+        s.accept_waveform(16000, samples.astype(np.float32) / 32768)
+        model.decode_stream(s)
+        return s.result.text.strip()
+    shenava_outs[tag] = evaluate_model(tag, _dec)
+    del rec
+    gc.collect()
 
-# Confidence-gated hybrid: when Vosk has low min confidence (<0.80) or low avg confidence (<0.90), check Shenava
-for thresh in (0.75, 0.85, 0.90):
-    ce_tot = ct_tot = we_tot = wt_tot = 0
-    for (spk, kind, label, text, _), (v_txt, min_c, avg_c), k_txt in zip(corpus, vosk_details, koochik_outs):
-        chosen = k_txt if (min_c < thresh and len(norm(k_txt)) >= len(norm(v_txt)) * 0.7) else v_txt
-        ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
-        we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
-    print(f'::notice::HYBRID vosk+koochik (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
-
-# Probe Dolphin CTC if supported in sherpa-onnx 2.0.4
-ddir = next(Path().glob('sherpa-onnx-dolphin-*'), None)
-if ddir is not None and hasattr(so.OfflineRecognizer, 'from_dolphin_ctc'):
-    d_onnx = next(ddir.glob('*.onnx'), None)
-    if d_onnx and (ddir / 'tokens.txt').exists():
-        try:
-            drec = so.OfflineRecognizer.from_dolphin_ctc(str(d_onnx), str(ddir / 'tokens.txt'), num_threads=4)
-            def dec_d(samples):
-                s = drec.create_stream()
-                s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-                drec.decode_stream(s)
-                return s.result.text.strip()
-            evaluate_model('dolphin-small-probe24', dec_d, subset=[item for item in corpus if item[0].endswith('ganji-medium-int8')][:24])
-            del drec
-            gc.collect()
-        except Exception as e:
-            print(f'::notice::Skip dolphin: {e}', flush=True)
-
-# Probe Whisper large-v3 on 24 representative utterances (first 4 of each category, ganji clean & noise)
-probe_subset = [item for item in corpus if item[0].endswith('ganji-medium-int8')][:24]
-wdir = next(Path().glob('sherpa-onnx-whisper-large-v3*'), None)
-if wdir is not None:
-    tokens = next(wdir.glob('*tokens.txt'), None)
-    enc = next(wdir.glob('*encoder*.onnx'), None)
-    dec = wdir / enc.name.replace('encoder', 'decoder') if enc else None
-    if tokens and enc and dec and dec.exists():
-        sig = inspect.signature(so.OfflineRecognizer.from_whisper)
-        kw = dict(encoder=str(enc), decoder=str(dec), tokens=str(tokens), language='fa', task='transcribe', num_threads=4)
-        if 'tail_paddings' in sig.parameters:
-            kw['tail_paddings'] = 800
-        rec = so.OfflineRecognizer.from_whisper(**kw)
-        def dec_wl(samples):
-            s = rec.create_stream()
-            s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-            rec.decode_stream(s)
-            return s.result.text.strip()
-        evaluate_model('whisper-large-v3-probe24', dec_wl, subset=probe_subset)
-        del rec
-        gc.collect()
+for tag, k_outs in shenava_outs.items():
+    for thresh in (0.75, 0.85, 0.90):
+        ce_tot = ct_tot = we_tot = wt_tot = 0
+        for (spk, kind, label, text, _), (v_txt, min_c, avg_c), k_txt in zip(corpus, vosk_details, k_outs):
+            chosen = k_txt if (min_c < thresh and len(norm(k_txt)) >= len(norm(v_txt)) * 0.7) else v_txt
+            ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
+            we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
+        print(f'::notice::HYBRID vosk+{tag} (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
