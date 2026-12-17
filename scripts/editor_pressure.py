@@ -28,9 +28,17 @@ def run():
         raise RuntimeError('Only on an offline preview emulator')
     launch = ['shell','am','start','-W','-n',package + '/ir.projectmanager.MainActivity']
     adb(*launch)
+    find('Start with voice')
     adb('shell','input','tap',*find('New task'))
     if adb('shell','getprop','ro.build.version.sdk') == '28':
-        probe('no')
+        for retry in range(2):
+            try:
+                probe('no')
+                break
+            except RuntimeError:
+                if retry == 1:
+                    raise
+                adb('shell','input','tap',*find('New task'))
     else:
         find('What needs doing?')
     marker = 'pm6789'

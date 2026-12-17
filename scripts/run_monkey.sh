@@ -20,7 +20,7 @@ adb shell monkey "${args[@]}" -p "$pkg" -s "$seed" --throttle 15 -v "$count" > "
 if ((result != 0)) || ! grep -q "Events injected: $count" "$logs" || grep -Eq 'ANR in ir.projectmanager|CRASH: ir.projectmanager|NOT RESPONDING: ir.projectmanager|Monkey aborted' "$logs"; then
     echo "::error::Monkey failed (status $result, seed $seed)"
     # Preserve the app exception and top stack frames before less specific diagnostics.
-    adb logcat -b crash -d -v brief | grep -A 12 -F "Process: $pkg," | head -13 | tr '\n' ' ' | cut -c1-1800 | sed 's/^/::notice::App exception: /' || true
+    adb logcat -b crash -d -v brief | grep -A 12 -F "Process: $pkg," | head -13 | tr '\n' ' ' | cut -c1-1800 | sed 's/^/::error::App exception: /' || true
     adb shell dumpsys window lastanr | grep -E 'mCurrentFocus=|mFocusedApp=|AtchDlg:|mLastFocus=' | cut -c1-220 | head -10 | sed 's/^/::notice::/' || true
     adb shell dumpsys gfxinfo "$pkg" | grep -E 'DecorView|PopupLayout|Window: ' | head -12 | cut -c1-180 | sed 's/^/::notice::/' || true
     # Retain only the tested process main stack from this disposable emulator.
@@ -41,7 +41,7 @@ PYTHON
     grep -E 'ANR in |CRASH: |NOT RESPONDING: |Reason: |Events injected:|appears to have crashed' "$logs" | tail -8 | cut -c1-450 | sed 's/^/::notice::/' || true
     adb logcat -b events -d | grep -E 'am_anr|am_crash' | tail -6 | sed 's/^/::notice::/' || true
     adb logcat -d | grep -E 'ANR in |Reason: Input dispatching|FATAL EXCEPTION|am_crash|Fatal signal' | tail -8 | cut -c1-360 | sed 's/^/::notice::/' || true
-    grep -A 25 -F "// CRASH: $pkg" "$logs" | head -26 | tr '\n' ' ' | cut -c1-1800 | sed 's/^/::notice::Monkey crash: /' || true
+    grep -A 25 -F "// CRASH: $pkg" "$logs" | head -26 | tr '\n' ' ' | cut -c1-1800 | sed 's/^/::error::Monkey crash: /' || true
     grep -E 'ANR in |CRASH: |NOT RESPONDING: |Monkey aborted|Events injected:|Exception|// Reason:|// Short Msg:|// Long Msg:' "$logs" | tail -16 | cut -c1-300 | sed 's/^/::notice::/' || true
     exit 1
 fi
