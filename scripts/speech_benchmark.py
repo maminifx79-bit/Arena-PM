@@ -128,44 +128,24 @@ for speaker, voice in voices():
                 corpus.append((speaker.name, kind, label, text, pcm))
     del voice
 gc.collect()
-print(f'::notice::Synthesized {len(corpus)} paired Persian utterances', flush=True)
 
 
-def evaluate_model(name, decode_fn):
-    by_cond = {}
-    tot = [0, 0, 0, 0, 0.0]
-    outs = []
-    for spk, kind, label, text, pcm in corpus:
-        t0 = time.monotonic()
-        out = decode_fn(pcm)
-        dt = time.monotonic() - t0
-        outs.append(out)
-        ce = errors(norm(text), norm(out))
-        ct = len(norm(text))
-        we, wt = wer(text, out)
-        bucket = by_cond.setdefault((spk, kind, label), [0, 0, 0, 0, 0.0])
-        bucket[0] += ce; bucket[1] += ct; bucket[2] += we; bucket[3] += wt; bucket[4] += dt
-        tot[0] += ce; tot[1] += ct; tot[2] += we; tot[3] += wt; tot[4] += dt
-    cer = 100.0 * tot[0] / tot[1]
-    wer_pct = 100.0 * tot[2] / tot[3]
-    cond_str = ' | '.join(
-        f'{k[1]}/{k[2]}({k[0].split("-")[2]}):{v[0]}/{v[1]}'
-        for k, v in sorted(by_cond.items())
-    )
-    print(f'SCORES {name}: {cond_str}', flush=True)
-    print(f'::notice::MODEL {name}: CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s', flush=True)
-    return outs
+def eval_texts(outs):
+    ce = ct = we = wt = 0
+    for (_, _, _, text, _), out in zip(corpus, outs):
+        ce += errors(norm(text), norm(out)); ct += len(norm(text))
+        w1, w2 = wer(text, out); we += w1; wt += w2
+    return 100.0 * ce / ct, ce, ct, 100.0 * we / wt, we, wt
 
 
-vosk.SetLogLevel(-1)
-
-
-def run_vosk_with_conf(model):
-    def _dec(samples):
-        r = vosk.KaldiRecognizer(model, 16000)
+def run_vosk_model(model_dir):
+    m = vosk.Model(str(model_dir))
+    details = []
+    t0 = time.monotonic()
+    for _, _, _, _, samples in corpus:
+        r = vosk.KaldiRecognizer(m, 16000)
         r.SetWords(True)
-        chunks = []
-        words = []
+        chunks, words = [], []
         for pos in range(0, len(samples), 1600):
             if r.AcceptWaveform(samples[pos:pos + 1600].tobytes()):
                 obj = json.loads(r.Result())
@@ -175,47 +155,46 @@ def run_vosk_with_conf(model):
         chunks.append(obj['text'])
         words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
         confs = [c for _, c in words]
-        avg_conf = (sum(confs) / len(confs)) if confs else 0.0
-        return ' '.join(chunks).strip(), min(confs, default=0.0), avg_conf, words
-    return _dec
+        details.append((' '.join(chunks).strip(), min(confs, default=0.0), (sum(confs) / len(confs)) if confs else 0.0, words))
+    dt = time.monotonic() - t0
+    del m
+    gc.collect()
+    return details, dt
 
 
-folder = next(Path().glob('vosk-model*'))
-base_vosk = vosk.Model(str(folder))
-vosk_dec = run_vosk_with_conf(base_vosk)
-vosk_details = []
-def vosk_only(samples):
-    txt, min_c, avg_c, words = vosk_dec(samples)
-    vosk_details.append((txt, min_c, avg_c, words))
-    return txt
-evaluate_model('vosk_v3', vosk_only)
-del base_vosk
-gc.collect()
+vosk.SetLogLevel(-1)
+vosk_runs = {}
+for label, root in [
+    ('vosk_v3', next(Path().glob('vosk-model*'))),
+    ('vosk_small_05', next((p for p in (Path('small-fa-0.5').glob('*') if Path('small-fa-0.5').exists() else []) if p.is_dir()), None)),
+    ('vosk_full_05', next((p for p in (Path('full-fa-0.5').glob('*') if Path('full-fa-0.5').exists() else []) if p.is_dir()), None)),
+]:
+    if root is None:
+        continue
+    details, dt = run_vosk_model(root)
+    outs = [d[0] for d in details]
+    cer, ce, ct, wer_p, we, wt = eval_texts(outs)
+    vosk_runs[label] = details
+    print(f'::notice::MODEL {label}: CER={cer:.2f}% ({ce}/{ct}), WER={wer_p:.2f}% ({we}/{wt}), time={dt:.1f}s', flush=True)
 
-for full_root in sorted(Path().glob('full-vosk-model*')):
-    sub = next((p for p in full_root.iterdir() if p.is_dir()), full_root)
-    try:
-        m = vosk.Model(str(sub))
-        d = run_vosk_with_conf(m)
-        evaluate_model(full_root.name, lambda s, fn=d: fn(s)[0])
-        del m
-        gc.collect()
-    except Exception as e:
-        print(f'::notice::Skip {full_root.name}: {e}', flush=True)
-
-shenava_outs = {}
+shenava_runs = {}
 for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*')):
     m = next(d.glob('*.onnx'))
-    tag = 'koochik-int8' if 'int8' in m.name else 'koochik-fp32'
+    tag = 'koochik_int8' if 'int8' in m.name else 'koochik_fp32'
     rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
-    def _dec(samples, model=rec):
-        s = model.create_stream()
+    t0 = time.monotonic()
+    outs = []
+    for _, _, _, _, samples in corpus:
+        s = rec.create_stream()
         s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-        model.decode_stream(s)
-        return s.result.text.strip()
-    shenava_outs[tag] = evaluate_model(tag, _dec)
+        rec.decode_stream(s)
+        outs.append(s.result.text.strip())
+    dt = time.monotonic() - t0
     del rec
     gc.collect()
+    cer, ce, ct, wer_p, we, wt = eval_texts(outs)
+    shenava_runs[tag] = outs
+    print(f'::notice::MODEL {tag}: CER={cer:.2f}% ({ce}/{ct}), WER={wer_p:.2f}% ({we}/{wt}), time={dt:.1f}s', flush=True)
 
 
 def word_hybrid(vosk_words, k_txt, thresh):
@@ -232,34 +211,26 @@ def word_hybrid(vosk_words, k_txt, thresh):
         if tag == 'equal':
             out.extend(v_tokens[i1:i2])
         elif tag == 'insert':
-            # Shenava heard extra word(s) that Vosk missed (e.g. clipped or noisy)
             out.extend(k_tokens[j1:j2])
         elif tag == 'delete':
-            # Vosk has extra word(s); keep only if Vosk was highly confident
             for idx in range(i1, i2):
                 if v_confs[idx] >= thresh:
                     out.append(v_tokens[idx])
         else:
             seg_conf = min(v_confs[i1:i2], default=0.0)
-            if seg_conf < thresh:
-                out.extend(k_tokens[j1:j2])
-            else:
-                out.extend(v_tokens[i1:i2])
+            out.extend(k_tokens[j1:j2] if seg_conf < thresh else v_tokens[i1:i2])
     return ' '.join(out)
 
 
-for tag, k_outs in shenava_outs.items():
-    for thresh in (0.75, 0.85, 0.90):
-        ce_tot = ct_tot = we_tot = wt_tot = 0
-        for (spk, kind, label, text, _), (v_txt, min_c, avg_c, _), k_txt in zip(corpus, vosk_details, k_outs):
-            chosen = k_txt if (min_c < thresh and len(norm(k_txt)) >= len(norm(v_txt)) * 0.7) else v_txt
-            ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
-            we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
-        print(f'::notice::HYBRID-SENT vosk+{tag} (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
-    for thresh in (0.80, 0.90, 0.95):
-        ce_tot = ct_tot = we_tot = wt_tot = 0
-        for (spk, kind, label, text, _), (v_txt, min_c, avg_c, v_words), k_txt in zip(corpus, vosk_details, k_outs):
-            chosen = word_hybrid(v_words, k_txt, thresh)
-            ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
-            we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
-        print(f'::notice::HYBRID-WORD vosk+{tag} (conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
+hybrids = []
+for v_name, v_details in vosk_runs.items():
+    for s_name, k_outs in shenava_runs.items():
+        for t in (0.75, 0.85):
+            outs = [k if (mc < t and len(norm(k)) >= len(norm(vt)) * 0.7) else vt for (vt, mc, _, _), k in zip(v_details, k_outs)]
+            cer, ce, ct, wer_p, we, wt = eval_texts(outs)
+            hybrids.append(f'SENT({v_name}+{s_name}@{t})={cer:.2f}%/{wer_p:.2f}%')
+        for t in (0.85, 0.92):
+            outs = [word_hybrid(vw, k, t) for (_, _, _, vw), k in zip(v_details, k_outs)]
+            cer, ce, ct, wer_p, we, wt = eval_texts(outs)
+            hybrids.append(f'WORD({v_name}+{s_name}@{t})={cer:.2f}%/{wer_p:.2f}%')
+print(f'::notice::HYBRIDS: {" | ".join(hybrids)}', flush=True)
