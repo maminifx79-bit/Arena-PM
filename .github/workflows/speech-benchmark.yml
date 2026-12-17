@@ -9,26 +9,26 @@ permissions:
 jobs:
   paired:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Benchmark Vosk (small & full), Shenava (fp32 & int8) and Dual-Engine Hybrid
+      - name: Benchmark Vosk, Shenava (fp32 & int8) and Dual-Engine Hybrid
         run: |
           set -eo pipefail
           cd "$RUNNER_TEMP"
           trap 'echo "::error::benchmark failed at line $LINENO"' ERR
-          vosk_fa_urls=$(curl -fsSL https://alphacephei.com/vosk/models | grep -oE 'https://alphacephei\.com/vosk/models/vosk-model[^"<>]*fa[^"<>]*\.zip' | sort -u || true)
+          vosk_fa_urls=$(curl -fsSL --max-time 15 https://alphacephei.com/vosk/models | grep -oE 'https://alphacephei\.com/vosk/models/vosk-model[^"<>]*fa[^"<>]*\.zip' | sort -u || true)
           echo "::notice::Vosk Persian URLs: $(echo "$vosk_fa_urls" | tr '\n' ' ')"
           for u in $vosk_fa_urls; do
             fname=$(basename "$u")
             if [[ "$fname" == *"small"* ]]; then continue; fi
-            size=$(curl -fsSLI "$u" | grep -i '^content-length:' | tail -1 | awk '{print $2}' | tr -d '\r' || echo 0)
+            size=$(curl -fsSLI --max-time 15 "$u" | grep -i '^content-length:' | tail -1 | awk '{print $2}' | tr -d '\r' || echo 0)
             echo "::notice::Candidate $fname size=$size bytes"
-            if [ "${size:-0}" -gt 0 ] && [ "${size:-0}" -lt 1600000000 ]; then
-              curl -fsSL --retry 3 "$u" -o "$fname"
+            if [ "${size:-0}" -gt 0 ] && [ "${size:-0}" -lt 500000000 ]; then
+              curl -fsSL --max-time 120 --retry 2 "$u" -o "$fname" || continue
               mkdir -p "full-$fname"
               unzip -q "$fname" -d "full-$fname"
               rm -f "$fname"
@@ -46,8 +46,7 @@ jobs:
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26.tar.bz2 34a045797b95371b791ca86e336198d27ae7fe6320b37f2615889bb97d134439
           for d in sherpa-onnx-nemo-*/; do
-            sha256sum "$d"*.onnx "$d"*tokens.txt | tr '\n' ' ' | sed 's/^/::notice::SHAS /'
-            echo ""
+            echo "::notice::SHA $d $(sha256sum "$d"*.onnx "$d"*tokens.txt | awk '{print $2":"$1}' | tr '\n' ' ')"
           done
           get tts-models vits-piper-fa_IR-ganji-medium-int8.tar.bz2 2ae4658c3a69ef4f92e09d0014f4af31ca6c95e9ae417de3c34544b5e3a98120
           get tts-models vits-piper-fa_IR-reza_ibrahim-medium-int8.tar.bz2 82d19a4011d6ca75a755057adff6480eb2e8bacf0c5edb7dad788cd3168234ca

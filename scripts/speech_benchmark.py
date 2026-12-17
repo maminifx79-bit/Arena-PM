@@ -1,4 +1,5 @@
 """CI-only, public synthetic sentences. Never opens recordings from the app."""
+import difflib
 import gc
 import json
 import sys
@@ -164,17 +165,18 @@ def run_vosk_with_conf(model):
         r = vosk.KaldiRecognizer(model, 16000)
         r.SetWords(True)
         chunks = []
-        confs = []
+        words = []
         for pos in range(0, len(samples), 1600):
             if r.AcceptWaveform(samples[pos:pos + 1600].tobytes()):
                 obj = json.loads(r.Result())
                 chunks.append(obj['text'])
-                confs.extend(w.get('conf', 1.0) for w in obj.get('result', []))
+                words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
         obj = json.loads(r.FinalResult())
         chunks.append(obj['text'])
-        confs.extend(w.get('conf', 1.0) for w in obj.get('result', []))
+        words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
+        confs = [c for _, c in words]
         avg_conf = (sum(confs) / len(confs)) if confs else 0.0
-        return ' '.join(chunks).strip(), min(confs, default=0.0), avg_conf
+        return ' '.join(chunks).strip(), min(confs, default=0.0), avg_conf, words
     return _dec
 
 
@@ -183,8 +185,8 @@ base_vosk = vosk.Model(str(folder))
 vosk_dec = run_vosk_with_conf(base_vosk)
 vosk_details = []
 def vosk_only(samples):
-    txt, min_c, avg_c = vosk_dec(samples)
-    vosk_details.append((txt, min_c, avg_c))
+    txt, min_c, avg_c, words = vosk_dec(samples)
+    vosk_details.append((txt, min_c, avg_c, words))
     return txt
 evaluate_model('vosk_v3', vosk_only)
 del base_vosk
@@ -215,11 +217,49 @@ for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*')):
     del rec
     gc.collect()
 
+
+def word_hybrid(vosk_words, k_txt, thresh):
+    v_tokens = [w for w, _ in vosk_words if w]
+    v_confs = [c for w, c in vosk_words if w]
+    k_tokens = [w for w in k_txt.split() if w]
+    if not v_tokens:
+        return k_txt
+    if not k_tokens:
+        return ' '.join(v_tokens)
+    sm = difflib.SequenceMatcher(None, v_tokens, k_tokens)
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == 'equal':
+            out.extend(v_tokens[i1:i2])
+        elif tag == 'insert':
+            # Shenava heard extra word(s) that Vosk missed (e.g. clipped or noisy)
+            out.extend(k_tokens[j1:j2])
+        elif tag == 'delete':
+            # Vosk has extra word(s); keep only if Vosk was highly confident
+            for idx in range(i1, i2):
+                if v_confs[idx] >= thresh:
+                    out.append(v_tokens[idx])
+        else:
+            seg_conf = min(v_confs[i1:i2], default=0.0)
+            if seg_conf < thresh:
+                out.extend(k_tokens[j1:j2])
+            else:
+                out.extend(v_tokens[i1:i2])
+    return ' '.join(out)
+
+
 for tag, k_outs in shenava_outs.items():
     for thresh in (0.75, 0.85, 0.90):
         ce_tot = ct_tot = we_tot = wt_tot = 0
-        for (spk, kind, label, text, _), (v_txt, min_c, avg_c), k_txt in zip(corpus, vosk_details, k_outs):
+        for (spk, kind, label, text, _), (v_txt, min_c, avg_c, _), k_txt in zip(corpus, vosk_details, k_outs):
             chosen = k_txt if (min_c < thresh and len(norm(k_txt)) >= len(norm(v_txt)) * 0.7) else v_txt
             ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
             we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
-        print(f'::notice::HYBRID vosk+{tag} (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
+        print(f'::notice::HYBRID-SENT vosk+{tag} (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
+    for thresh in (0.80, 0.90, 0.95):
+        ce_tot = ct_tot = we_tot = wt_tot = 0
+        for (spk, kind, label, text, _), (v_txt, min_c, avg_c, v_words), k_txt in zip(corpus, vosk_details, k_outs):
+            chosen = word_hybrid(v_words, k_txt, thresh)
+            ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
+            we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
+        print(f'::notice::HYBRID-WORD vosk+{tag} (conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
