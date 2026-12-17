@@ -54,6 +54,11 @@ class Context(BaseModel):
 
 class Request(Context):
     transcript: str = Field(min_length=1, max_length=60000)
+    offline_transcript: str | None = Field(default=None, max_length=60000)
+    offline_alternatives: list[str] = Field(default_factory=list, max_length=10)
+    sections_by_project: dict[str, list[str]] = Field(default_factory=dict)
+    today_solar: str | None = None
+    today_weekday: str | None = None
 
 
 class Match(BaseModel):

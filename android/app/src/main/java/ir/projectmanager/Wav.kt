@@ -18,6 +18,15 @@ object Wav {
             putShort(2); putShort(16); put("data".toByteArray()); putInt(size)
         }.array()
     }
+
+    fun wrapPcm(pcm: ByteArray): ByteArray {
+        val h = header(pcm.size)
+        return ByteArray(h.size + pcm.size).also {
+            h.copyInto(it, 0)
+            pcm.copyInto(it, h.size)
+        }
+    }
+
     fun finish(file: File) {
         RandomAccessFile(file, "rw").use { it.write(header(it.length().toInt() - 44)) }
     }

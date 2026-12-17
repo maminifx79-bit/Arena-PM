@@ -141,6 +141,22 @@ def test_enhance_note_rejects_empty_transcript_and_retries_invalid(note_api):
         assert empty.status_code == 422
         assert empty.json()["code"] == "TRANSCRIPT_EMPTY"
 
+        rich = api.post(
+            "/v1/notes/enhance",
+            json={
+                "now_local": "2026-12-13T10:00:00+03:30",
+                "timezone": "Asia/Tehran",
+                "mode": "smart_format",
+                "transcript": "امروز درباره برنامه فروش صحبت کردیم",
+                "offline_transcript": "امروز در باره برنامه فروش صحبت کردیم",
+                "projects": [{"id": "p1", "name": "کاری"}],
+                "sections_by_project": {"p1": ["فروش"]},
+                "today_solar": "1405/09/22",
+                "today_weekday": "یکشنبه",
+            },
+        )
+        assert rich.status_code == 200
+
         ai.note_result = {}
         invalid = api.post(
             "/v1/notes/enhance",
@@ -148,4 +164,4 @@ def test_enhance_note_rejects_empty_transcript_and_retries_invalid(note_api):
         )
         assert invalid.status_code == 422
         assert invalid.json()["code"] == "EXTRACTION_FAILED"
-        assert ai.calls == 3
+        assert ai.calls == 4

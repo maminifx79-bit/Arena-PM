@@ -32,6 +32,7 @@ class Dictation {
     var elapsed by mutableIntStateOf(0)
     var level by mutableFloatStateOf(0f)
     var recordedWav by mutableStateOf<ByteArray?>(null)
+    var recordedWavChunks by mutableStateOf<List<ByteArray>>(emptyList())
     var audioTruncated by mutableStateOf(false)
     var cloudAlternatives by mutableStateOf<List<String>>(emptyList())
     var activeEngine by mutableStateOf("")
@@ -103,6 +104,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         voice.error = ""
         voice.partial = ""
         voice.recordedWav = null
+        voice.recordedWavChunks = emptyList()
         voice.audioTruncated = false
         voice.cloudAlternatives = emptyList()
         voice.activeEngine = ""
@@ -111,22 +113,51 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
         voice.listening = true
         scope.launch {
             var received = false
+            val segmentLimitBytes = 240 * Wav.BYTES_PER_SECOND
+            val maxSegments = 12
+            val wavChunks = mutableListOf<ByteArray>()
             val pcmStream = if (captureAudio) java.io.ByteArrayOutputStream(64 * 1024) else null
             var truncated = false
             var cloudBridge: OnlineSpeechBridge? = null
+            val cloudCollected = mutableListOf<String>()
+            fun flushChunk(minBytes: Int) {
+                val out = pcmStream ?: return
+                if (out.size() < minBytes) return
+                if (wavChunks.size >= maxSegments) {
+                    truncated = true
+                    out.reset()
+                    return
+                }
+                val rawPcm = out.toByteArray()
+                val usableLen = rawPcm.size and 1.inv()
+                if (usableLen >= minBytes) {
+                    val trimmed = if (usableLen == rawPcm.size) rawPcm else rawPcm.copyOf(usableLen)
+                    wavChunks += Wav.wrapPcm(trimmed)
+                }
+                out.reset()
+            }
             fun appendPcm(samples: ShortArray) {
                 val out = pcmStream ?: return
-                val room = Wav.MAX_BYTES - out.size()
-                if (room < 2) { truncated = true; return }
-                val count = minOf(samples.size, room / 2)
-                if (count < samples.size) truncated = true
-                val bytes = ByteArray(count * 2)
-                for (i in 0 until count) {
-                    val s = samples[i].toInt()
-                    bytes[i * 2] = (s and 0xFF).toByte()
-                    bytes[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                if (wavChunks.size >= maxSegments) { truncated = true; return }
+                var offset = 0
+                while (offset < samples.size) {
+                    val room = segmentLimitBytes - out.size()
+                    if (room < 2) {
+                        flushChunk(3200)
+                        if (wavChunks.size >= maxSegments) { truncated = true; return }
+                        continue
+                    }
+                    val count = minOf(samples.size - offset, room / 2)
+                    val bytes = ByteArray(count * 2)
+                    for (i in 0 until count) {
+                        val s = samples[offset + i].toInt()
+                        bytes[i * 2] = (s and 0xFF).toByte()
+                        bytes[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                    }
+                    out.write(bytes)
+                    offset += count
+                    if (out.size() >= segmentLimitBytes) flushChunk(3200)
                 }
-                out.write(bytes)
             }
             fun deliver(segment: Transcript) {
                 val options = segment.choices()
@@ -162,7 +193,6 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 var needVosk = !tryDirectOnlineMic
                 if (tryDirectOnlineMic) {
                     voice.activeEngine = "online_cloud"
-                    val cloudCollected = mutableListOf<String>()
                     val outcome = OnlineMicSession.run(
                         context = ctx.applicationContext,
                         continuous = keepGoing,
@@ -226,22 +256,25 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                                     if (result != null) deliver(result) else if (voice.partial != partial) voice.partial = partial
                                 }
                             }
+                            if (notes && useOnlineSpeech && useful && cloudBridge != null && !stop.get()) {
+                                val finishedBridge = cloudBridge
+                                cloudBridge = null
+                                val segAlts = finishedBridge?.finishAndCollect().orEmpty()
+                                if (segAlts.isNotEmpty()) cloudCollected.addAll(segAlts)
+                                cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
+                            }
                         }
                         val tail = decoder.finish()
                         val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
                         cloudBridge = null
-                        val wavBytes = pcmStream?.takeIf { it.size() >= 3200 }?.let { out ->
-                            val pcm = out.toByteArray()
-                            val header = Wav.header(pcm.size)
-                            ByteArray(header.size + pcm.size).also {
-                                header.copyInto(it, 0)
-                                pcm.copyInto(it, header.size)
-                            }
-                        }
+                        if (cloudAlts.isNotEmpty()) cloudCollected.addAll(cloudAlts)
+                        flushChunk(3200)
+                        val finishedChunks = wavChunks.toList()
                         withContext(Dispatchers.Main) {
-                            voice.cloudAlternatives = (voice.cloudAlternatives + cloudAlts).distinctBy(Persian::key)
+                            voice.cloudAlternatives = (voice.cloudAlternatives + cloudCollected).distinctBy(Persian::key)
                             deliver(tail)
-                            voice.recordedWav = wavBytes
+                            voice.recordedWav = finishedChunks.firstOrNull()
+                            voice.recordedWavChunks = finishedChunks
                             voice.audioTruncated = truncated
                         }
                     }

@@ -4,7 +4,7 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ABIS = {'armeabi-v7a': (1, 40), 'arm64-v8a': (2, 183), 'x86': (1, 3), 'x86_64': (2, 62)}
-REQUIRED = {'libvosk.so', 'libjnidispatch.so', 'libandroidx.graphics.path.so'}
+REQUIRED = {'libvosk.so', 'libjnidispatch.so', 'libandroidx.graphics.path.so', 'libsherpa-onnx-jni.so'}
 
 
 def check_elf(data, abi, name):
@@ -33,7 +33,7 @@ def check_apk(path, abi_filter=None):
     with ZipFile(path) as apk:
         if len(apk.namelist()) != len(set(apk.namelist())):
             raise ValueError('Duplicate archive members')
-        for name in ('AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/fa.zip'):
+        for name in ('AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/fa.zip', 'assets/shenava.zip'):
             if not apk.getinfo(name).file_size:
                 raise ValueError(f'Empty {name}')
         found = {}

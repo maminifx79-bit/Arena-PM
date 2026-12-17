@@ -114,7 +114,11 @@ def test_combined(setup):
         response = api.post(
             "/v1/voice/process",
             files={"audio": ("a.wav", wave_bytes())},
-            data={"request_id": str(uuid4()), "context": json.dumps(context)},
+            data={
+                "request_id": str(uuid4()),
+                "context": json.dumps(context),
+                "offline_transcript": "متن آفلاین خرید و تماس",
+            },
         )
         assert len(response.json()["result"]["tasks"]) == 2
         assert ai.calls == 2

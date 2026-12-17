@@ -71,4 +71,22 @@ class NoteIntelligenceTest {
         assertEquals(LocalDate.of(2026, 12, 14), reportTask.date)
         assertEquals(LocalTime.of(10, 0), reportTask.time)
     }
+
+    @Test fun extractsMultipleTasksFromCompoundSentenceAndPassiveAction() {
+        val note = "فردا فاکتور خرید را پرداخت کنم و شنبه با سارا تماس بگیرم. ضمناً طراحی صفحه اول تا آخر هفته تکمیل بشه."
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "کارهای هفته",
+            notebookName = "",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = emptyMap(),
+        )
+        val titles = analysis.extractedTasks.map { it.title }
+        assertTrue(titles.any { it.contains("فاکتور") }, titles.toString())
+        assertTrue(titles.any { it.contains("سارا") }, titles.toString())
+        assertTrue(titles.any { it.contains("طراحی") }, titles.toString())
+    }
 }

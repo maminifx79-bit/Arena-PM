@@ -35,6 +35,11 @@ class Problem(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+def _is_reasoning_model(model: str) -> bool:
+    base = model.strip().lower().rsplit("/", 1)[-1]
+    return base.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
 class OpenAICompatible:
     def __init__(self, base, secret, stt, llm):
         self.base, self.secret, self.stt, self.llm = base.rstrip("/"), secret, stt, llm
@@ -66,14 +71,45 @@ class OpenAICompatible:
             pass
         raise Problem(502, "PROVIDER_UNAVAILABLE", "سرویس موقتاً در دسترس نیست.")
 
-    async def transcribe(self, audio):
-        result = await self.post(
-            "/audio/transcriptions",
-            60,
-            files={"file": ("audio.wav", audio, "audio/wav")},
-            data={"language": "fa", "model": self.stt},
-        )
+    async def transcribe(self, audio, prompt: str = ""):
+        data = {"language": "fa", "model": self.stt}
+        if prompt:
+            data["prompt"] = prompt[:450]
+        try:
+            result = await self.post(
+                "/audio/transcriptions",
+                120,
+                files={"file": ("audio.wav", audio, "audio/wav")},
+                data=data,
+            )
+        except Problem as exc:
+            if exc.status == 502 and self.stt in ("gpt-4o-transcribe", "gpt-4o-mini-transcribe"):
+                fallback_data = {"language": "fa", "model": "whisper-1"}
+                if prompt:
+                    fallback_data["prompt"] = prompt[:450]
+                result = await self.post(
+                    "/audio/transcriptions",
+                    120,
+                    files={"file": ("audio.wav", audio, "audio/wav")},
+                    data=fallback_data,
+                )
+            else:
+                raise
         return result.get("text") if isinstance(result, dict) else None
+
+    def _chat_payload(self, system: str, user: str) -> dict:
+        payload = {
+            "model": self.llm,
+            "max_completion_tokens": 8192,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        if not _is_reasoning_model(self.llm):
+            payload["temperature"] = 0
+        return payload
 
     async def extract(self, request, retry):
         system = SYSTEM + (
@@ -81,17 +117,8 @@ class OpenAICompatible:
         )
         result = await self.post(
             "/chat/completions",
-            30,
-            json={
-                "model": self.llm,
-                "temperature": 0,
-                "max_completion_tokens": 6000,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": request.model_dump_json()},
-                ],
-            },
+            90,
+            json=self._chat_payload(system, request.model_dump_json()),
         )
         try:
             return result["choices"][0]["message"]["content"]
@@ -104,17 +131,8 @@ class OpenAICompatible:
         )
         result = await self.post(
             "/chat/completions",
-            35,
-            json={
-                "model": self.llm,
-                "temperature": 0,
-                "max_completion_tokens": 6000,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": request.model_dump_json()},
-                ],
-            },
+            90,
+            json=self._chat_payload(system, request.model_dump_json()),
         )
         try:
             return result["choices"][0]["message"]["content"]

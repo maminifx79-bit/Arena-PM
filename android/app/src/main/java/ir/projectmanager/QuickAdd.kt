@@ -392,7 +392,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
         }
     }
-    fun triggerOnlineAnalysis(wav: ByteArray?, snapshot: String, holdAuto: Boolean) {
+    fun triggerOnlineAnalysis(wav: ByteArray?, snapshot: String, holdAuto: Boolean, wavChunks: List<ByteArray> = listOfNotNull(wav)) {
         if (!onlineTasks || snapshot.isBlank() || onlineAnalyzing) return
         if (!CloudVault.hasNetwork(ctx)) {
             onlineNotice = tr("Offline — using offline analysis", "بدون اینترنت — تحلیل آفلاین حفظ شد")
@@ -433,6 +433,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     initialSection = initial,
                     compact = compact,
                     adaptivePatterns = patternsPref,
+                    wavChunks = wavChunks,
                 )
             }.onSuccess { outcome ->
                 if (input == snapshot) {
@@ -472,7 +473,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             wasListening = false
             if (voiceRawSnapshot == null && input.isNotBlank()) voiceRawSnapshot = input
             if (onlineTasks && input.isNotBlank()) {
-                triggerOnlineAnalysis(speech.recordedWav, input, holdAuto = true)
+                triggerOnlineAnalysis(speech.recordedWav, input, holdAuto = true, wavChunks = speech.recordedWavChunks)
             } else {
                 holdingAutoFile = false
             }

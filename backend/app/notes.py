@@ -19,6 +19,9 @@ class NoteContext(BaseModel):
     mode: NoteMode = "smart_format"
     dictionary: dict[str, str] = Field(default_factory=dict, max_length=100)
     projects: list[Project] = Field(default_factory=list, max_length=200)
+    sections_by_project: dict[str, list[str]] = Field(default_factory=dict)
+    today_solar: str | None = None
+    today_weekday: str | None = None
 
     @field_validator("timezone")
     @classmethod

@@ -144,20 +144,27 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         }
     }
 
-    suspend fun analyzeTasks(config: OnlineConfig, req: OnlineTaskRequest, wav: ByteArray?): OnlineTaskRawResult = withContext(Dispatchers.IO) {
+    suspend fun analyzeTasks(
+        config: OnlineConfig,
+        req: OnlineTaskRequest,
+        wav: ByteArray?,
+        wavChunks: List<ByteArray> = listOfNotNull(wav),
+    ): OnlineTaskRawResult = withContext(Dispatchers.IO) {
         val base = config.cleanBaseUrl
         val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
         val requestJson = buildTaskContextJson(req)
         if (config.mode == OnlineMode.BACKEND) {
             val rid = UUID.randomUUID().toString()
-            val responseJson = if (wav != null && config.sendAudio) {
+            val activeChunks = if (config.sendAudio) wavChunks.filter { it.size > 44 } else emptyList()
+            val responseJson = if (activeChunks.size == 1) {
                 val contextOnly = JSONObject(requestJson.toString()).apply { remove("transcript") }
                 val body = multipartBody(
                     boundary = "pm-${UUID.randomUUID()}",
                     parts = listOf(
                         MultipartPart.Text("request_id", rid),
                         MultipartPart.Text("context", contextOnly.toString()),
-                        MultipartPart.File("audio", "voice.wav", "audio/wav", wav),
+                        MultipartPart.Text("offline_transcript", req.offlineTranscript),
+                        MultipartPart.File("audio", "voice.wav", "audio/wav", activeChunks.first()),
                     )
                 )
                 val resp = transport.execute(
@@ -165,7 +172,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                         "POST", "$base/v1/voice/process",
                         headers = auth,
                         body = body.bytes,
-                        contentType = "multipart/form-data; boundary=${body.boundary}"
+                        contentType = "multipart/form-data; boundary=${body.boundary}",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 120000,
                     )
                 )
                 ensureOk(resp)
@@ -175,13 +184,36 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 requestJson.put("transcript", cloudText)
                 VoiceContract.verify(inner, requestJson)
                 return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
+            } else if (activeChunks.size > 1) {
+                val cloudText = transcribeChunksBackend(base, auth, rid, activeChunks).ifBlank { req.transcript }
+                requestJson.put("transcript", cloudText)
+                val extractReq = JSONObject(requestJson.toString()).apply {
+                    put("offline_transcript", req.offlineTranscript)
+                    if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives))
+                }
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/tasks/extract",
+                        headers = auth,
+                        body = extractReq.toString().toByteArray(Charsets.UTF_8),
+                        contentType = "application/json; charset=utf-8",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 90000,
+                    )
+                )
+                ensureOk(resp)
+                val inner = JSONObject(stripFences(resp.body))
+                VoiceContract.verify(inner, requestJson)
+                return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
             } else {
                 val resp = transport.execute(
                     OnlineHttpRequest(
                         "POST", "$base/v1/tasks/extract",
                         headers = auth,
                         body = requestJson.toString().toByteArray(Charsets.UTF_8),
-                        contentType = "application/json; charset=utf-8"
+                        contentType = "application/json; charset=utf-8",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 90000,
                     )
                 )
                 ensureOk(resp)
@@ -194,9 +226,10 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         // Direct OpenAI-compatible mode
         var effectiveTranscript = req.transcript
         var usedStt = false
-        if (wav != null && config.sendAudio && config.sttModel.isNotBlank()) {
+        val activeChunks = if (config.sendAudio && config.sttModel.isNotBlank()) wavChunks.filter { it.size > 44 } else emptyList()
+        if (activeChunks.isNotEmpty()) {
             val hint = buildSpeechHint(req.projects, req.aliases, req.sections)
-            val stt = transcribeOpenAi(base, auth, config.sttModel.trim(), wav, hint)
+            val stt = transcribeChunksOpenAi(base, auth, config.sttModel.trim(), activeChunks, hint)
             if (stt.isNotBlank()) {
                 effectiveTranscript = stt
                 usedStt = true
@@ -242,12 +275,19 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
     }
 
-    suspend fun enhanceNote(config: OnlineConfig, req: OnlineNoteRequest, wav: ByteArray?): OnlineNoteOutcome = withContext(Dispatchers.IO) {
+    suspend fun enhanceNote(
+        config: OnlineConfig,
+        req: OnlineNoteRequest,
+        wav: ByteArray?,
+        wavChunks: List<ByteArray> = listOfNotNull(wav),
+        cloudAlternatives: List<String> = emptyList(),
+    ): OnlineNoteOutcome = withContext(Dispatchers.IO) {
         val base = config.cleanBaseUrl
         val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
         if (config.mode == OnlineMode.BACKEND) {
             val rid = UUID.randomUUID().toString()
-            val payload = if (wav != null && config.sendAudio) {
+            val activeChunks = if (config.sendAudio) wavChunks.filter { it.size > 44 } else emptyList()
+            val payload = if (activeChunks.size == 1) {
                 val ctx = buildNoteContextJson(req)
                 val body = multipartBody(
                     boundary = "pm-${UUID.randomUUID()}",
@@ -255,7 +295,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                         MultipartPart.Text("request_id", rid),
                         MultipartPart.Text("context", ctx.toString()),
                         MultipartPart.Text("offline_transcript", req.offlineTranscript),
-                        MultipartPart.File("audio", "note.wav", "audio/wav", wav),
+                        MultipartPart.File("audio", "note.wav", "audio/wav", activeChunks.first()),
                     )
                 )
                 val resp = transport.execute(
@@ -263,12 +303,33 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                         "POST", "$base/v1/notes/process",
                         headers = auth,
                         body = body.bytes,
-                        contentType = "multipart/form-data; boundary=${body.boundary}"
+                        contentType = "multipart/form-data; boundary=${body.boundary}",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 120000,
                     )
                 )
                 ensureOk(resp)
                 val outer = JSONObject(stripFences(resp.body))
                 val inner = outer.getJSONObject("result")
+                return@withContext HybridNoteMerger.parse(inner, req, usedAudioStt = true)
+            } else if (activeChunks.size > 1) {
+                val cloudText = transcribeChunksBackend(base, auth, rid, activeChunks).ifBlank { req.transcript }
+                val body = buildNoteContextJson(req).apply {
+                    put("transcript", cloudText)
+                    if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
+                }
+                val resp = transport.execute(
+                    OnlineHttpRequest(
+                        "POST", "$base/v1/notes/enhance",
+                        headers = auth,
+                        body = body.toString().toByteArray(Charsets.UTF_8),
+                        contentType = "application/json; charset=utf-8",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 90000,
+                    )
+                )
+                ensureOk(resp)
+                val inner = JSONObject(stripFences(resp.body))
                 return@withContext HybridNoteMerger.parse(inner, req, usedAudioStt = true)
             } else {
                 val body = buildNoteContextJson(req).apply {
@@ -280,7 +341,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                         "POST", "$base/v1/notes/enhance",
                         headers = auth,
                         body = body.toString().toByteArray(Charsets.UTF_8),
-                        contentType = "application/json; charset=utf-8"
+                        contentType = "application/json; charset=utf-8",
+                        connectTimeoutMs = 15000,
+                        readTimeoutMs = 90000,
                     )
                 )
                 ensureOk(resp)
@@ -292,10 +355,11 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         // Direct OpenAI-compatible mode
         var effectiveTranscript = req.transcript
         var usedStt = false
-        if (wav != null && config.sendAudio && config.sttModel.isNotBlank()) {
-            val hint = (listOf(req.title, req.notebook) + req.dictionary.values + req.projects.map { it.name })
+        val activeChunks = if (config.sendAudio && config.sttModel.isNotBlank()) wavChunks.filter { it.size > 44 } else emptyList()
+        if (activeChunks.isNotEmpty()) {
+            val hint = (listOf(req.title, req.notebook) + req.dictionary.values + req.projects.map { it.name } + req.sections.map { it.name })
                 .filter { it.isNotBlank() }.distinct().joinToString("، ").take(450)
-            val stt = transcribeOpenAi(base, auth, config.sttModel.trim(), wav, hint)
+            val stt = transcribeChunksOpenAi(base, auth, config.sttModel.trim(), activeChunks, hint)
             if (stt.isNotBlank()) {
                 effectiveTranscript = stt
                 usedStt = true
@@ -304,7 +368,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val payload = buildNoteContextJson(req).apply {
             put("transcript", effectiveTranscript)
             if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
-            put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+            if (cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(cloudAlternatives.take(5)))
         }
         val content = chatJson(base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString())
         val parsed = JSONObject(stripFences(content))
@@ -324,10 +388,11 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         compact: Boolean = true,
         usedCloudMic: Boolean = false,
         adaptivePatterns: String = "",
+        wavChunks: List<ByteArray> = listOfNotNull(wav),
     ): HybridTaskOutcome = withContext(Dispatchers.IO) {
         val today = req.now.toLocalDate()
         if (config != null && config.isValid()) {
-            val raw = analyzeTasks(config, req, wav)
+            val raw = analyzeTasks(config, req, wav, wavChunks)
             val merged = HybridTaskMerger.merge(
                 raw = raw,
                 projects = req.projects,
@@ -420,13 +485,20 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         adaptiveWords: String = "",
         adaptiveProjects: Map<String, List<String>> = emptyMap(),
         usedCloudMic: Boolean = false,
+        wavChunks: List<ByteArray> = listOfNotNull(wav),
     ): OnlineNoteOutcome = withContext(Dispatchers.IO) {
         if (config != null && config.isValid()) {
-            return@withContext enhanceNote(config, req, wav)
+            return@withContext enhanceNote(config, req, wav, wavChunks, cloudAlternatives)
         }
         val knownTerms = buildSet {
-            req.projects.filterNot { it.is_archived }.forEach { add(Persian.key(it.name)) }
-            req.sections.filterNot { it.archived }.forEach { add(Persian.key(it.name)) }
+            req.projects.filterNot { it.is_archived }.forEach {
+                add(Persian.key(it.name))
+                it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
+            req.sections.filterNot { it.archived }.forEach {
+                add(Persian.key(it.name))
+                it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
             req.dictionary.values.forEach { add(Persian.key(it)) }
         }
         val resolved = resolveAlternatives(
@@ -453,10 +525,10 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         )
         val formatted = analysis.formattedBody.ifBlank { NoteLanguage.spacing(cleaned) }
         val suggestedTitle = if (req.title.isBlank()) analysis.suggestedTitle else null
-        val summary = if (req.mode == "summarize" || (req.mode == "dictation" && formatted.length >= 260)) {
+        val summary = if (req.mode == "summarize" || (req.mode == "dictation" && formatted.length >= 220)) {
             analysis.summary ?: buildExtractiveSummary(formatted)
         } else null
-        val extracted = if (req.mode == "extract_tasks") analysis.extractedTasks else emptyList()
+        val extracted = if (req.mode == "extract_tasks" || req.mode == "smart_format") analysis.extractedTasks else emptyList()
         OnlineNoteOutcome(
             correctedTranscript = cleaned,
             suggestedTitle = suggestedTitle,
@@ -482,7 +554,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             .filter { it.isNotBlank() }
 
         val allowWholeLineCloudReplace = '\n' !in raw
-        var queriesLeft = if ('\n' in raw) 6 else 4
+        var queriesLeft = if ('\n' in raw || raw.length > 80) 12 else 5
 
         fun resolveLine(initialLine: String): String {
             var base = initialLine.trim()
@@ -760,49 +832,141 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         return if (picked.length > 260) picked.take(257).trimEnd() + "…" else picked
     }
 
-    private fun transcribeOpenAi(base: String, auth: Map<String, String>, model: String, wav: ByteArray, prompt: String): String {
-        val parts = mutableListOf(
-            MultipartPart.Text("model", model),
-            MultipartPart.Text("language", "fa"),
-            MultipartPart.File("file", "audio.wav", "audio/wav", wav),
-        )
-        if (prompt.isNotBlank()) parts += MultipartPart.Text("prompt", prompt)
-        val body = multipartBody("pm-${UUID.randomUUID()}", parts)
-        val resp = transport.execute(
-            OnlineHttpRequest(
-                "POST", "$base/audio/transcriptions",
-                headers = auth,
-                body = body.bytes,
-                contentType = "multipart/form-data; boundary=${body.boundary}",
-                connectTimeoutMs = 15000,
-                readTimeoutMs = 60000
+    private fun transcribeChunksOpenAi(
+        base: String,
+        auth: Map<String, String>,
+        model: String,
+        chunks: List<ByteArray>,
+        basePrompt: String,
+    ): String {
+        if (chunks.size == 1) return transcribeOpenAi(base, auth, model, chunks.first(), basePrompt)
+        val out = StringBuilder()
+        for (chunk in chunks) {
+            val tail = out.toString().takeLast(180).trim()
+            val prompt = listOf(basePrompt, tail).filter { it.isNotBlank() }.joinToString(" | ").take(450)
+            val part = transcribeOpenAi(base, auth, model, chunk, prompt)
+            if (part.isNotBlank()) {
+                if (out.isNotEmpty()) out.append(' ')
+                out.append(part)
+            }
+        }
+        return out.toString().trim()
+    }
+
+    private fun transcribeChunksBackend(
+        base: String,
+        auth: Map<String, String>,
+        rid: String,
+        chunks: List<ByteArray>,
+    ): String {
+        val out = StringBuilder()
+        for ((index, chunk) in chunks.withIndex()) {
+            val body = multipartBody(
+                boundary = "pm-${UUID.randomUUID()}",
+                parts = listOf(
+                    MultipartPart.Text("request_id", rid),
+                    MultipartPart.Text("segment_index", index.toString()),
+                    MultipartPart.Text("segment_count", chunks.size.toString()),
+                    MultipartPart.Text("language", "fa"),
+                    MultipartPart.File("audio", "audio-$index.wav", "audio/wav", chunk),
+                )
             )
-        )
+            val resp = transport.execute(
+                OnlineHttpRequest(
+                    "POST", "$base/v1/speech/transcribe",
+                    headers = auth + ("Idempotency-Key" to "$rid:$index"),
+                    body = body.bytes,
+                    contentType = "multipart/form-data; boundary=${body.boundary}",
+                    connectTimeoutMs = 15000,
+                    readTimeoutMs = 120000,
+                )
+            )
+            ensureOk(resp)
+            val part = JSONObject(stripFences(resp.body)).optString("transcript").trim()
+                .replace('ي', 'ی').replace('ك', 'ک')
+            if (part.isNotBlank()) {
+                if (out.isNotEmpty()) out.append(' ')
+                out.append(part)
+            }
+        }
+        return out.toString().trim()
+    }
+
+    private fun transcribeOpenAi(base: String, auth: Map<String, String>, model: String, wav: ByteArray, prompt: String): String {
+        fun call(targetModel: String): OnlineHttpResponse {
+            val parts = mutableListOf(
+                MultipartPart.Text("model", targetModel),
+                MultipartPart.Text("language", "fa"),
+                MultipartPart.File("file", "audio.wav", "audio/wav", wav),
+            )
+            if (prompt.isNotBlank()) parts += MultipartPart.Text("prompt", prompt)
+            val body = multipartBody("pm-${UUID.randomUUID()}", parts)
+            return transport.execute(
+                OnlineHttpRequest(
+                    "POST", "$base/audio/transcriptions",
+                    headers = auth,
+                    body = body.bytes,
+                    contentType = "multipart/form-data; boundary=${body.boundary}",
+                    connectTimeoutMs = 15000,
+                    readTimeoutMs = 120000
+                )
+            )
+        }
+        var resp = call(model)
+        if (resp.code in listOf(400, 404) && model in listOf("gpt-4o-transcribe", "gpt-4o-mini-transcribe")) {
+            resp = call("whisper-1")
+        }
         ensureOk(resp)
         val text = JSONObject(stripFences(resp.body)).optString("text").trim()
         return text.replace('ي', 'ی').replace('ك', 'ک')
     }
 
+    private fun isReasoningModel(model: String): Boolean {
+        val base = model.trim().lowercase().substringAfterLast('/')
+        return base.startsWith("gpt-5") || base.startsWith("o1") || base.startsWith("o3") || base.startsWith("o4")
+    }
+
     private fun chatJson(base: String, auth: Map<String, String>, model: String, system: String, user: String): String {
-        val body = JSONObject()
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", user))
+
+        fun buildBody(reasoning: Boolean): JSONObject = JSONObject()
             .put("model", model)
-            .put("temperature", 0)
-            .put("max_tokens", 4096)
+            .apply {
+                if (reasoning) {
+                    put("max_completion_tokens", 8192)
+                } else {
+                    put("temperature", 0)
+                    put("max_tokens", 6144)
+                }
+            }
             .put("response_format", JSONObject().put("type", "json_object"))
-            .put(
-                "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", user))
-            )
-        val resp = transport.execute(
+            .put("messages", messages)
+
+        val preferReasoning = isReasoningModel(model)
+        var resp = transport.execute(
             OnlineHttpRequest(
                 "POST", "$base/chat/completions",
                 headers = auth,
-                body = body.toString().toByteArray(Charsets.UTF_8),
-                contentType = "application/json; charset=utf-8"
+                body = buildBody(preferReasoning).toString().toByteArray(Charsets.UTF_8),
+                contentType = "application/json; charset=utf-8",
+                connectTimeoutMs = 15000,
+                readTimeoutMs = 90000,
             )
         )
+        if (resp.code == 400 && preferReasoning) {
+            resp = transport.execute(
+                OnlineHttpRequest(
+                    "POST", "$base/chat/completions",
+                    headers = auth,
+                    body = buildBody(false).toString().toByteArray(Charsets.UTF_8),
+                    contentType = "application/json; charset=utf-8",
+                    connectTimeoutMs = 15000,
+                    readTimeoutMs = 90000,
+                )
+            )
+        }
         ensureOk(resp)
         val json = JSONObject(resp.body)
         return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
@@ -856,12 +1020,15 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         return JSONObject()
             .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
             .put("timezone", req.zone.id)
+            .put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+            .put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
             .put("title", req.title.take(200))
             .put("notebook", req.notebook.take(120))
             .put("preceding_context", req.precedingContext.takeLast(3500))
             .put("mode", req.mode)
             .put("dictionary", JSONObject(req.dictionary))
             .put("projects", projectsArr)
+            .put("sections_by_project", buildSectionsJson(req.sections))
     }
 
     private fun buildSectionsJson(sections: List<Section>): JSONObject {
@@ -1014,17 +1181,17 @@ needs_clarification, unsupported.
 ۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ update_project با target_project_id و فیلدهای تغییریافته (new_project_name, description, clear_description, color_index 0..4, is_default, add_aliases, remove_aliases, add_keywords, remove_keywords)؛ archive_project/delete_project با target_project_id از projects (و در delete_project اختیاری keep_tasks یا move_to_project_id)؛ unarchive_project با target_project_id از archived_projects.
 ۱۰. برای مدیریت بخش (section): create_section با new_section_name و project_id؛ سایر دستورات بخش با target_section_id از sections (یا target_section_name) و فیلد مربوطه (new_section_name، destination_project_id، reorder_delta) و tasks=[]."""
 
-        private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل و ویرایش هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
+        private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل، ویرایش و ساختاردهی هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
 {
   "schema_version": "1.0",
-  "corrected_transcript": "متن اصلاح‌شدهٔ گفتار یا یادداشت با حفظ دقیق منظور",
-  "suggested_title": "عنوان کوتاه پیشنهادی در صورت خالی بودن عنوان، وگرنه null",
-  "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری، و ساختاردهی تمیز (تیتر/فهرست در صورت نیاز)",
-  "summary": "خلاصهٔ کوتاه فقط در صورت mode=summarize یا یادداشت بلند، وگرنه null",
+  "corrected_transcript": "متن اصلاح‌شدهٔ گفتار یا یادداشت با تلفیق transcript و offline_transcript و واژه‌نامه با حفظ دقیق منظور",
+  "suggested_title": "عنوان کوتاه و گویای پیشنهادی (حداکثر ۶ کلمه) در صورت خالی بودن عنوان، وگرنه null",
+  "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری استاندارد، تبدیل شمارش‌های گفتاری به فهرست تمیز و پاراگراف‌بندی/تیترگذاری منطقی",
+  "summary": "خلاصهٔ دقیق بولت‌پوینتِ نکات کلیدی، تصمیمات و اقدامات (در mode=summarize یا یادداشت‌های بیش از ۲ جمله)، وگرنه null",
   "extracted_tasks": [
-    {"title": "عنوان کار", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش یا null"}
+    {"title": "عنوان کار اقدام‌پذیر", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش از sections_by_project یا null"}
   ]
 }
-قوانین: هیچ واقعیت یا عدد یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. اگر mode برابر extract_tasks است حتماً تمام کارهای اقدام‌پذیر متن را استخراج کن."""
+قوانین: هیچ واقعیت، عدد، تاریخ یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. برای تبدیل تاریخ شمسی یا روز هفته از now_local و today_solar و today_weekday استفاده کن. جملات گزارشی گذشته را به‌عنوان کار استخراج نکن. اگر mode برابر extract_tasks یا smart_format است تمام کارهای اقدام‌پذیر و مشخص متن را استخراج کن."""
     }
 }

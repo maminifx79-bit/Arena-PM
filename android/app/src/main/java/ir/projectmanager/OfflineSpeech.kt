@@ -1,8 +1,13 @@
 package ir.projectmanager
 
 import android.content.Context
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -11,9 +16,13 @@ import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 
-/** Extract only the pinned model files. Never publish a partial installation. */
+/** Extract only the pinned offline speech models. Never publish a partial installation. */
 internal object PersianModel {
     private const val version = "fa-0.42-977cb5fa"
+    private const val shenavaVersion = "shenava-koochik-int8-v1"
+    private const val shenavaModelSha = "9d487fc2aa8cdb742a6e2f000be4c25e6b620faf73c9a335fdb310cc7879182e"
+    private const val shenavaTokensSha = "8e192963f6e666dfa5721e5cbd4710bc1ef592460a45f08cefc94b2db16a6954"
+
     private val sizes = mapOf(
         "am/final.mdl" to 15379548, "graph/disambig_tid.int" to 50,
         "graph/HCLr.fst" to 33718634, "graph/Gr.fst" to 41476165,
@@ -24,6 +33,19 @@ internal object PersianModel {
         "ivector/online_cmvn.conf" to 95, "ivector/final.mat" to 44975
     )
     private fun complete(dir: File) = sizes.all { (name,size) -> dir.resolve(name).length() == size.toLong() }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(65536).use { input ->
+            val buf = ByteArray(65536)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     @Synchronized fun files(context: Context, root: File = context.noBackupFilesDir): File {
         val target = root.resolve(version)
@@ -47,22 +69,89 @@ internal object PersianModel {
         } finally { stage.deleteRecursively() }
     }
 
-    // Serialize sessions and reuse the expensive native model only for nearby dictations.
+    @Synchronized fun shenavaFiles(context: Context, root: File = context.noBackupFilesDir): File? {
+        val target = root.resolve(shenavaVersion)
+        val marker = target.resolve("ready.sha256")
+        val modelFile = target.resolve("model.int8.onnx")
+        val tokensFile = target.resolve("tokens.txt")
+        if (marker.isFile && marker.readText().trim() == shenavaModelSha &&
+            modelFile.length() > 100_000_000L && tokensFile.length() > 1000L) {
+            return target
+        }
+        val stage = root.resolve("$shenavaVersion.tmp")
+        stage.deleteRecursively()
+        target.deleteRecursively()
+        try {
+            val stream = try {
+                context.assets.open("shenava.zip")
+            } catch (_: IOException) {
+                return null
+            }
+            ZipInputStream(stream.buffered()).use { zip ->
+                while (true) {
+                    val item = zip.nextEntry ?: break
+                    val name = item.name.substringAfterLast('/')
+                    if (name != "model.int8.onnx" && name != "tokens.txt") continue
+                    val out = stage.resolve(name)
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { zip.copyTo(it, 65536) }
+                }
+            }
+            val stagedModel = stage.resolve("model.int8.onnx")
+            val stagedTokens = stage.resolve("tokens.txt")
+            if (!stagedModel.isFile || !stagedTokens.isFile) return null
+            if (sha256(stagedModel) != shenavaModelSha || sha256(stagedTokens) != shenavaTokensSha) {
+                throw IOException("Incomplete Shenava neural model")
+            }
+            stage.resolve("ready.sha256").writeText(shenavaModelSha)
+            if (!stage.renameTo(target)) throw IOException("Unable to activate Shenava neural model")
+            return target
+        } finally { stage.deleteRecursively() }
+    }
+
+    private fun openShenava(context: Context): OfflineRecognizer? {
+        return try {
+            val dir = shenavaFiles(context) ?: return null
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            OfflineRecognizer(
+                assetManager = null,
+                config = OfflineRecognizerConfig(
+                    modelConfig = OfflineModelConfig(
+                        nemo = OfflineNemoEncDecCtcModelConfig(model = dir.resolve("model.int8.onnx").absolutePath),
+                        tokens = dir.resolve("tokens.txt").absolutePath,
+                        numThreads = threads,
+                        provider = "cpu",
+                    ),
+                    decodingMethod = "greedy_search",
+                ),
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    // Serialize sessions and reuse the expensive native models only for nearby dictations.
     private val lock = Mutex()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var idle: Job? = null
     private var loaded: Model? = null
+    private var loadedShenava: OfflineRecognizer? = null
+
     suspend fun session(context: Context, notes: Boolean = false, enhanced: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             try {
-                val model = loaded ?: Model(files(context).absolutePath).also { loaded = it }
+                val (model, shenava) = coroutineScope {
+                    val voskJob = async { loaded ?: Model(files(context).absolutePath).also { loaded = it } }
+                    val shenavaJob = async { loadedShenava ?: openShenava(context)?.also { loadedShenava = it } }
+                    voskJob.await() to shenavaJob.await()
+                }
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
                     recognizer.setEndpointerDelays(10f,if (notes) 1.35f else 1.25f,15f)
-                    block(PersianDecoder(recognizer,model,notes,enhanced))
+                    block(PersianDecoder(recognizer,model,shenava,notes,enhanced))
                 }
             } finally {
                 idle = cleanup.launch {
@@ -71,6 +160,8 @@ internal object PersianModel {
                         ensureActive()
                         loaded?.close()
                         loaded = null
+                        loadedShenava?.release()
+                        loadedShenava = null
                     }
                 }
             }
@@ -78,8 +169,16 @@ internal object PersianModel {
     }
 }
 
-internal data class Transcript(val words: String, val uncertain: Boolean, val alternatives: List<String> = emptyList(),
-                               val replay: List<String> = emptyList(),val weak: Set<Int> = emptySet()) {
+internal data class VoskToken(val word: String, val conf: Double)
+
+internal data class Transcript(
+    val words: String,
+    val uncertain: Boolean,
+    val alternatives: List<String> = emptyList(),
+    val replay: List<String> = emptyList(),
+    val weak: Set<Int> = emptySet(),
+    val wordTokens: List<VoskToken> = emptyList(),
+) {
     fun choices() = SpeechReplay.merge(words,alternatives,replay,weak)
     // Even high-posterior synthetic «ده» can sound like «نه». Require manual review.
     fun confusableClock() = Regex("(?:^| )(?:ساعت )?(?:نه|ده)(?: |$)").containsMatchIn(words)
@@ -91,29 +190,126 @@ internal data class Transcript(val words: String, val uncertain: Boolean, val al
             val tokens = result.optJSONArray("result")
             // Vosk alternatives have uncalibrated lattice scores. Use per-word posteriors instead.
             if (tokens == null || tokens.length() == 0) return Transcript(words,true)
-            val weak = (0 until tokens.length()).filterNot {
-                tokens.getJSONObject(it).optDouble("conf") in 0.85..1.0
-            }.toSet()
+            val parsedTokens = (0 until tokens.length()).map { i ->
+                val obj = tokens.getJSONObject(i)
+                VoskToken(
+                    word = obj.optString("word").trim().replace('ي','ی').replace('ك','ک'),
+                    conf = obj.optDouble("conf"),
+                )
+            }
+            val weak = parsedTokens.indices.filterNot { parsedTokens[it].conf in 0.85..1.0 }.toSet()
             val aligned = words.split(' ').let { parts ->
-                parts.size == tokens.length() && parts.indices.all {
-                    Persian.key(tokens.getJSONObject(it).optString("word")) == Persian.key(parts[it])
+                parts.size == parsedTokens.size && parts.indices.all {
+                    Persian.key(parsedTokens[it].word) == Persian.key(parts[it])
                 }
             }
-            return Transcript(words,weak.isNotEmpty(),weak=if (aligned) weak else emptySet())
+            return Transcript(
+                words = words,
+                uncertain = weak.isNotEmpty(),
+                weak = if (aligned) weak else emptySet(),
+                wordTokens = parsedTokens.filter { it.word.isNotBlank() },
+            )
         }
     }
 }
 
-/** A second search only for uncertain, short utterances. Replay the same PCM
- * in memory against the shared model. Lattice likelihoods are not posteriors:
- * retain the primary word confidence, never auto-file a speculative repair. */
-internal class PersianDecoder(private val engine: Recognizer,private val model: Model,private val notes: Boolean,private val enhanced: Boolean = false) {
+/** Word-level confidence-gated fusion between Vosk Kaldi streaming ASR and Shenava NeMo CTC. */
+internal object DualEngineFusion {
+    private val spaces = Regex("\\s+")
+
+    fun normalizeTokens(text: String): List<String> = text
+        .replace('\u2581', ' ')
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .trim()
+        .split(spaces)
+        .filter { it.isNotBlank() }
+
+    fun merge(
+        voskTokens: List<VoskToken>,
+        voskText: String,
+        shenavaText: String,
+        threshold: Double = 0.92,
+    ): String {
+        val kTokens = normalizeTokens(shenavaText)
+        val vTokens = if (voskTokens.isNotEmpty()) voskTokens.map { it.word.replace('ي', 'ی').replace('ك', 'ک') } else normalizeTokens(voskText)
+        val vConfs = if (voskTokens.isNotEmpty()) voskTokens.map { it.conf } else List(vTokens.size) { 0.80 }
+        if (vTokens.isEmpty()) return kTokens.joinToString(" ")
+        if (kTokens.isEmpty()) return vTokens.joinToString(" ")
+
+        val n = vTokens.size
+        val m = kTokens.size
+        val dp = Array(n + 1) { IntArray(m + 1) }
+        for (i in n - 1 downTo 0) {
+            for (j in m - 1 downTo 0) {
+                dp[i][j] = if (vTokens[i] == kTokens[j]) dp[i + 1][j + 1] + 1
+                else maxOf(dp[i + 1][j], dp[i][j + 1])
+            }
+        }
+
+        val anchors = mutableListOf<Pair<Int, Int>>()
+        var i = 0
+        var j = 0
+        while (i < n && j < m) {
+            when {
+                vTokens[i] == kTokens[j] -> { anchors += i to j; i++; j++ }
+                dp[i + 1][j] >= dp[i][j + 1] -> i++
+                else -> j++
+            }
+        }
+        anchors += n to m
+
+        val out = mutableListOf<String>()
+        var vi = 0
+        var kj = 0
+        for ((ai, aj) in anchors) {
+            if (vi < ai || kj < aj) {
+                when {
+                    vi == ai -> {
+                        // Shenava heard word(s) missed by Vosk.
+                        out.addAll(kTokens.subList(kj, aj))
+                    }
+                    kj == aj -> {
+                        // Extra word(s) in Vosk not present in Shenava: keep only high-confidence words.
+                        for (idx in vi until ai) {
+                            if (vConfs[idx] >= threshold) out.add(vTokens[idx])
+                        }
+                    }
+                    else -> {
+                        val minConf = (vi until ai).minOf { vConfs[it] }
+                        if (minConf < threshold) out.addAll(kTokens.subList(kj, aj))
+                        else out.addAll(vTokens.subList(vi, ai))
+                    }
+                }
+            }
+            if (ai < n && aj < m) {
+                out.add(vTokens[ai])
+                vi = ai + 1
+                kj = aj + 1
+            } else {
+                vi = ai
+                kj = aj
+            }
+        }
+        return out.joinToString(" ")
+    }
+}
+
+/** Dual-engine offline decoder: streams through Vosk for instant partials and verifies
+ * completed utterances with Shenava NeMo CTC + acoustic replay in memory. */
+internal class PersianDecoder(
+    private val engine: Recognizer,
+    private val model: Model,
+    private val shenava: OfflineRecognizer? = null,
+    private val notes: Boolean = false,
+    private val enhanced: Boolean = false,
+) {
     init {
         // Short commands often start in the very first audio frame. Supply
         // quiet context at the edge, not between actual words of a sentence.
         engine.acceptWaveForm(ShortArray(3200),3200)
     }
-    private val buffer = ShortArray(16000*15)
+    private val buffer = ShortArray(16000*24)
     private var length = 0
     private var overflow = false
     fun feed(samples: ShortArray): Transcript? {
@@ -130,21 +326,78 @@ internal class PersianDecoder(private val engine: Recognizer,private val model: 
         return resolve(engine.finalResult)
     }
 
+    private fun decodeShenava(samples: ShortArray, count: Int): String {
+        val rec = shenava ?: return ""
+        if (count < 4800) return ""
+        val padded = FloatArray(count + 4800)
+        for (i in 0 until count) {
+            padded[3200 + i] = samples[i] / 32768f
+        }
+        return try {
+            val stream = rec.createStream()
+            try {
+                stream.acceptWaveform(padded, 16000)
+                rec.decode(stream)
+                rec.getResult(stream).text.trim().replace('ي', 'ی').replace('ك', 'ک')
+            } finally {
+                stream.release()
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun hasVoiceEnergy(samples: ShortArray, count: Int): Boolean {
+        var peak = 0
+        for (i in 0 until count) {
+            val v = kotlin.math.abs(samples[i].toInt())
+            if (v > peak) peak = v
+            if (peak >= 450) return true
+        }
+        return false
+    }
+
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
+            if (shenava != null && !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))) {
+                val shenavaText = decodeShenava(buffer, length)
+                if (shenavaText.isNotBlank()) {
+                    val voskText = primary.words
+                    val fused = DualEngineFusion.merge(primary.wordTokens, voskText, shenavaText)
+                    if (fused.isNotBlank()) {
+                        val alts = (listOfNotNull(voskText.takeIf { it.isNotBlank() }, shenavaText) + primary.alternatives)
+                            .filter { Persian.key(it) != Persian.key(fused) }
+                            .distinctBy(Persian::key)
+                        val changed = Persian.key(fused) != Persian.key(voskText)
+                        val agreement = Persian.key(voskText) == Persian.key(shenavaText)
+                        primary = primary.copy(
+                            words = fused,
+                            uncertain = if (agreement) false else primary.uncertain,
+                            alternatives = alts,
+                            weak = if (changed) emptySet() else primary.weak,
+                        )
+                    }
+                }
+            }
+
             val hasDestinationMarker = !notes && ("پروژه" in primary.words || "بخش" in primary.words || "سکشن" in primary.words)
             if (!overflow && length >= 12000 && (notes || primary.uncertain || hasDestinationMarker) && NoteAudio.noisy(buffer,length)) {
                 // A different acoustic view, never an instruction or a generated sentence.
                 val filtered = NoteAudio.filter(buffer,length)
                 try {
-                    val cleaned = Recognizer(model,16000f).use { decoder ->
+                    val cleanedVosk = Recognizer(model,16000f).use { decoder ->
                         decoder.setWords(true)
                         decoder.acceptWaveForm(ShortArray(3200),3200)
                         decoder.acceptWaveForm(filtered,length)
                         decoder.acceptWaveForm(ShortArray(9600),9600)
                         Transcript.parse(decoder.finalResult)
                     }
+                    val cleanedShenava = if (shenava != null) decodeShenava(filtered, length) else ""
+                    val cleaned = if (cleanedShenava.isNotBlank()) {
+                        val cleanedFused = DualEngineFusion.merge(cleanedVosk.wordTokens, cleanedVosk.words, cleanedShenava)
+                        if (cleanedFused.isNotBlank()) cleanedVosk.copy(words = cleanedFused) else cleanedVosk
+                    } else cleanedVosk
                     if (notes) primary = NoteAudio.choose(primary,cleaned)
                     else if (cleaned.words.isNotBlank() && Persian.key(cleaned.words) != Persian.key(primary.words)) {
                         primary = primary.copy(alternatives = (primary.alternatives + cleaned.words).distinctBy(Persian::key))

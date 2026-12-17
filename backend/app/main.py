@@ -231,7 +231,7 @@ def create_app(env=None, provider=None):
         return await attempt(call, estimate if cost_in and cost_out else 0)
 
     async def recognize(audio, rid, index, count, key):
-        if not 0 <= index < count <= 3 or key != f"{rid}:{index}":
+        if not 0 <= index < count <= 12 or key != f"{rid}:{index}":
             raise Problem(422, "INVALID_INPUT", "شناسه یا ترتیب قطعه معتبر نیست.")
         if len(audio) > size:
             raise Problem(413, "SIZE_LIMIT", "حجم فایل بیش از حد مجاز است.")
@@ -298,6 +298,7 @@ def create_app(env=None, provider=None):
         audio: list[UploadFile] = File(),
         request_id: UUID = Form(),
         context: str = Form(),
+        offline_transcript: str = Form(""),
     ):
         try:
             metadata = Context.model_validate_json(context)
@@ -318,7 +319,13 @@ def create_app(env=None, provider=None):
             raise Problem(413, "SIZE_LIMIT", "متن طولانی است.")
         return {
             "transcript": text,
-            "result": await extract(Request(**metadata.model_dump(), transcript=text)),
+            "result": await extract(
+                Request(
+                    **metadata.model_dump(),
+                    transcript=text,
+                    offline_transcript=offline_transcript.strip() or None,
+                )
+            ),
         }
 
     @app.post("/v1/notes/enhance", response_model=NoteEnhanceResult)

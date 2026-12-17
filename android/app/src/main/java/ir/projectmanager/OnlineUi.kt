@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,8 +129,8 @@ fun OnlineSetupDialog(
     var mode by remember { mutableStateOf(OnlineMode.OPENAI) }
     var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
     var secret by remember { mutableStateOf("") }
-    var sttModel by remember { mutableStateOf("whisper-1") }
-    var llmModel by remember { mutableStateOf("gpt-4.1-mini") }
+    var sttModel by remember { mutableStateOf("gpt-4o-transcribe") }
+    var llmModel by remember { mutableStateOf("gpt-4.1") }
     var sendAudio by remember { mutableStateOf(true) }
     var useForTasks by remember { mutableStateOf(true) }
     var useForNotes by remember { mutableStateOf(true) }
@@ -242,15 +243,21 @@ fun OnlineSetupDialog(
 
                 if (mode == OnlineMode.OPENAI) {
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         OutlinedButton(onClick = {
                             baseUrl = "https://api.openai.com/v1"
-                            sttModel = "whisper-1"
-                            llmModel = "gpt-4.1-mini"
+                            sttModel = "gpt-4o-transcribe"
+                            llmModel = "gpt-4.1"
                             testResult = null
-                        }) { Text("OpenAI") }
+                        }) { Text("OpenAI Max") }
+                        OutlinedButton(onClick = {
+                            baseUrl = "https://api.openai.com/v1"
+                            sttModel = "gpt-4o-transcribe"
+                            llmModel = "gpt-5"
+                            testResult = null
+                        }) { Text("OpenAI GPT-5") }
                         OutlinedButton(onClick = {
                             baseUrl = "https://api.groq.com/openai/v1"
                             sttModel = "whisper-large-v3"
@@ -260,7 +267,7 @@ fun OnlineSetupDialog(
                         OutlinedButton(onClick = {
                             baseUrl = "https://openrouter.ai/api/v1"
                             sttModel = ""
-                            llmModel = "openai/gpt-4.1-mini"
+                            llmModel = "openai/gpt-4.1"
                             testResult = null
                         }) { Text("OpenRouter") }
                     }

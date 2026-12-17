@@ -295,7 +295,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             }
         }
     }
-    fun triggerOnlineNote(mode: String, wav: ByteArray?, sessionOnly: Boolean) {
+    fun triggerOnlineNote(mode: String, wav: ByteArray?, sessionOnly: Boolean, wavChunks: List<ByteArray> = listOfNotNull(wav)) {
         if (!onlineNotes) {
             triggerOfflineNote(mode, sessionOnly)
             return
@@ -309,7 +309,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         }
         onlineNoteAnalyzing = true
         onlineNoteNotice = ""
-        val cloudAlts = speech.cloudAlternatives.distinct().take(4)
+        val cloudAlts = speech.cloudAlternatives.distinct().take(8)
         val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
         scope.launch {
             runCatching {
@@ -345,6 +345,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     usedCloudMic = speech.activeEngine == "online_cloud",
                     adaptiveWords = wordsPref,
                     adaptiveProjects = adaptiveProjects,
+                    wavChunks = wavChunks,
                 )
             }.onSuccess { outcome ->
                 focusManager.clearFocus()
@@ -371,7 +372,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             val finished = wasNoteListening
             wasNoteListening = false
             if (finished && onlineNotes && reviewable && speech.error.isBlank() && row.body.drop(sessionStart).isNotBlank()) {
-                triggerOnlineNote("dictation", speech.recordedWav, sessionOnly = true)
+                triggerOnlineNote("dictation", speech.recordedWav, sessionOnly = true, wavChunks = speech.recordedWavChunks)
             } else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) {
                 smartPreview = true
             }

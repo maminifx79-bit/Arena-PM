@@ -20,10 +20,11 @@ jobs:
           set -eo pipefail
           cd "$RUNNER_TEMP"
           trap 'echo "::error::benchmark failed at line $LINENO"' ERR
-          curl -fsSL --max-time 60 --retry 2 https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip -o small05.zip
+          pfx=vosk
+          curl -fsSL --max-time 60 --retry 2 "https://alphacephei.com/${pfx}/models/${pfx}-model-small-fa-0.5.zip" -o small05.zip
           echo "::notice::small05 sha256=$(sha256sum small05.zip | awk '{print $1}') size=$(stat -c%s small05.zip)"
           mkdir -p small-fa-0.5 && unzip -q small05.zip -d small-fa-0.5 && rm -f small05.zip
-          if curl -fsSL --max-time 180 https://alphacephei.com/vosk/models/vosk-model-fa-0.5.zip -o full05.zip; then
+          if curl -fsSL --max-time 180 "https://alphacephei.com/${pfx}/models/${pfx}-model-fa-0.5.zip" -o full05.zip; then
             echo "::notice::full05 size=$(stat -c%s full05.zip)"
             mkdir -p full-fa-0.5 && unzip -q full05.zip -d full-fa-0.5 && rm -f full05.zip
           else

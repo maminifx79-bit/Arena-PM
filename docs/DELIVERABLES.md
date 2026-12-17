@@ -165,6 +165,7 @@
 - `android/app/src/test/java/ir/projectmanager/CommunicationTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DatesTest.kt`
 - `android/app/src/test/java/ir/projectmanager/DefaultScheduleTest.kt`
+- `android/app/src/test/java/ir/projectmanager/DualEngineFusionTest.kt`
 - `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`

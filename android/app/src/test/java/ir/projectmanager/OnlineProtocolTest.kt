@@ -378,4 +378,103 @@ class OnlineProtocolTest {
         assertTrue(resolved.contains("تلگرام."), "Trailing punctuation must be preserved: $resolved")
         assertTrue(resolved.contains("گزارش را بفرستیم"), "Later lines must not be dropped: $resolved")
     }
+
+    @Test fun transcribeFallbacksFromGpt4oTranscribeAndReasoningModelUsesCompletionTokens() = runBlocking {
+        val sttModels = mutableListOf<String>()
+        var chatBody = ""
+        val contractReply = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "t1")
+                    .put("title", "ارسال فاکتور")
+                    .put("source_span", "فردا ارسال فاکتور")
+                    .put("confidence", 0.95)
+                    .put("due_date", "2026-12-14")
+                    .put("due_time", JSONObject.NULL)
+                    .put("priority", "normal")
+            ))
+        val client = OnlineClient { req ->
+            when {
+                req.url.endsWith("/audio/transcriptions") -> {
+                    val bodyText = String(req.body ?: ByteArray(0), Charsets.UTF_8)
+                    val modelLine = Regex("name=\"model\"\\r\\n\\r\\n([^\\r\\n]+)").find(bodyText)?.groupValues?.get(1).orEmpty()
+                    sttModels += modelLine
+                    if (modelLine == "gpt-4o-transcribe") OnlineHttpResponse(404, "{\"error\":\"model not found\"}")
+                    else OnlineHttpResponse(200, JSONObject().put("text", "فردا ارسال فاکتور").toString())
+                }
+                req.url.endsWith("/chat/completions") -> {
+                    chatBody = String(req.body ?: ByteArray(0), Charsets.UTF_8)
+                    OnlineHttpResponse(
+                        200,
+                        JSONObject().put(
+                            "choices",
+                            JSONArray().put(JSONObject().put("message", JSONObject().put("content", contractReply.toString())))
+                        ).toString()
+                    )
+                }
+                else -> error("Unexpected url")
+            }
+        }
+        val cfg = OnlineConfig(
+            mode = OnlineMode.OPENAI,
+            baseUrl = "https://api.example.test/v1",
+            secret = "test-secret",
+            sttModel = "gpt-4o-transcribe",
+            llmModel = "gpt-5",
+            sendAudio = true,
+        )
+        val req = OnlineTaskRequest(now, zone, "فردا ارسال فاکتور", "فردا ارسال فاکتور", emptyList(), projects, emptyList(), sections, tasks, emptyMap())
+        val wav = Wav.wrapPcm(ByteArray(3200))
+        val res = client.analyzeTasks(cfg, req, wav)
+        assertEquals(listOf("gpt-4o-transcribe", "whisper-1"), sttModels)
+        assertTrue(res.usedAudioStt)
+        val chatJson = JSONObject(chatBody)
+        assertTrue(chatJson.has("max_completion_tokens"))
+        assertFalse(chatJson.has("temperature"))
+    }
+
+    @Test fun multiChunkAudioTranscribesSequentiallyWithPromptContinuity() = runBlocking {
+        val sttPrompts = mutableListOf<String>()
+        var chunkIdx = 0
+        val noteJson = JSONObject()
+            .put("schema_version", "1.0")
+            .put("corrected_transcript", "بخش اول یادداشت. بخش دوم یادداشت.")
+            .put("suggested_title", "خلاصه جلسه")
+            .put("formatted_body", "بخش اول یادداشت.\nبخش دوم یادداشت.")
+            .put("summary", "• نکته اول")
+            .put("extracted_tasks", JSONArray())
+        val client = OnlineClient { req ->
+            when {
+                req.url.endsWith("/audio/transcriptions") -> {
+                    val bodyText = String(req.body ?: ByteArray(0), Charsets.UTF_8)
+                    val prompt = Regex("name=\"prompt\"\\r\\n\\r\\n([^\\r\\n]+)").find(bodyText)?.groupValues?.get(1).orEmpty()
+                    sttPrompts += prompt
+                    chunkIdx++
+                    OnlineHttpResponse(200, JSONObject().put("text", if (chunkIdx == 1) "بخش اول یادداشت." else "بخش دوم یادداشت.").toString())
+                }
+                req.url.endsWith("/chat/completions") -> {
+                    val bodyObj = JSONObject(String(req.body!!, Charsets.UTF_8))
+                    val userObj = JSONObject(bodyObj.getJSONArray("messages").getJSONObject(1).getString("content"))
+                    assertTrue(userObj.has("sections_by_project"))
+                    assertEquals("بخش اول یادداشت. بخش دوم یادداشت.", userObj.getString("transcript"))
+                    OnlineHttpResponse(
+                        200,
+                        JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", noteJson.toString())))).toString()
+                    )
+                }
+                else -> error("Unexpected url")
+            }
+        }
+        val cfg = OnlineConfig(OnlineMode.OPENAI, "https://api.example.test/v1", "test-secret", "gpt-4o-transcribe", "gpt-4.1", true)
+        val noteReq = OnlineNoteRequest(now, zone, "smart_format", "متن آفلاین", "متن آفلاین", "", "کاری", "", emptyMap(), projects, sections, emptyMap())
+        val c1 = Wav.wrapPcm(ByteArray(3200))
+        val c2 = Wav.wrapPcm(ByteArray(3200))
+        val out = client.enhanceNote(cfg, noteReq, c1, wavChunks = listOf(c1, c2))
+        assertTrue(out.usedAudioStt)
+        assertEquals(2, sttPrompts.size)
+        assertTrue(sttPrompts[1].contains("بخش اول یادداشت."), sttPrompts.toString())
+    }
 }
