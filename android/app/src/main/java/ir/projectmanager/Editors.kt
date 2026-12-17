@@ -22,23 +22,54 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private class TrackballThrottledCallback(
+    private val delegate: android.view.Window.Callback,
+) : android.view.Window.Callback by delegate {
+    private var lastTrackballAt = 0L
+
+    override fun dispatchTrackballEvent(event: android.view.MotionEvent): Boolean {
+        if (event.isFromSource(android.view.InputDevice.SOURCE_TRACKBALL) &&
+            event.actionMasked == android.view.MotionEvent.ACTION_MOVE
+        ) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastTrackballAt < android.view.ViewConfiguration.getKeyRepeatDelay()) {
+                return true
+            }
+            lastTrackballAt = now
+        }
+        return delegate.dispatchTrackballEvent(event)
+    }
+}
+
 @Composable
 internal fun ExcludeWindowScrollCapture() {
-    if (android.os.Build.VERSION.SDK_INT in 31..35) {
-        val view = androidx.compose.ui.platform.LocalView.current
-        SideEffect {
-            val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
-                android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
-            var current: android.view.View? = view
-            while (current != null) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    SideEffect {
+        var current: android.view.View? = view
+        while (current != null) {
+            if (android.os.Build.VERSION.SDK_INT in 31..35) {
+                val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
+                    android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
                 if (current.scrollCaptureHint != hint) current.scrollCaptureHint = hint
-                val p = current.parent
-                if (p is androidx.compose.ui.window.DialogWindowProvider) {
-                    val w = p.window
+            }
+            val p = current.parent
+            if (p is androidx.compose.ui.window.DialogWindowProvider) {
+                val w = p.window
+                if (android.os.Build.VERSION.SDK_INT in 31..35) {
+                    val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
+                        android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
                     if (w.decorView.scrollCaptureHint != hint) w.decorView.scrollCaptureHint = hint
                 }
-                current = p as? android.view.View
+                val cb = w.callback
+                if (cb != null && cb !is TrackballThrottledCallback) {
+                    w.callback = TrackballThrottledCallback(cb)
+                }
             }
+            current = p as? android.view.View
+        }
+        if (android.os.Build.VERSION.SDK_INT in 31..35) {
+            val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
+                android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
             if (view.rootView.scrollCaptureHint != hint) view.rootView.scrollCaptureHint = hint
         }
     }
