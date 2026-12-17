@@ -463,6 +463,45 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 )
             }
         } else Surface(Modifier.fillMaxSize()) {
+            val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
+            val noteMenuItems: @Composable () -> Unit = {
+                if (!onlineNotes && row.body.isNotBlank()) {
+                    DropdownMenuItem(
+                        text = { Text(tr("Smart edit", "ویرایش هوشمند")) },
+                        onClick = { menu = false; triggerOfflineNote("smart_format", sessionOnly = false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(tr("Summarize note", "خلاصهٔ هوشمند")) },
+                        onClick = { menu = false; triggerOfflineNote("summarize", sessionOnly = false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(tr("Extract tasks", "استخراج کارها")) },
+                        onClick = { menu = false; triggerOfflineNote("extract_tasks", sessionOnly = false) },
+                    )
+                }
+                if (onlineOutcome != null) {
+                    DropdownMenuItem(
+                        text = { Text(if (onlineOutcomeIsCloud) tr("View AI result", "نمایش نتیجهٔ آنلاین") else tr("View analysis", "نمایش تحلیل")) },
+                        onClick = { menu = false; focusManager.clearFocus(); onlineReviewOpen = true },
+                    )
+                }
+                val priorMenuBody = undoOnlineBody
+                if (priorMenuBody != null) {
+                    DropdownMenuItem(
+                        text = { Text(tr("Undo smart edit", "بازگرداندن متن قبلی")) },
+                        onClick = {
+                            menu = false
+                            row = row.copy(body = priorMenuBody, title = undoOnlineTitle ?: row.title)
+                            undoOnlineBody = null
+                            undoOnlineTitle = null
+                            scope.launch { persist() }
+                        },
+                    )
+                }
+                DropdownMenuItem(text = { Text(tr("Export text", "خروجی متن")) },onClick = { menu = false; export.launch("Project-Manager-${LocalDate.now(zone)}.txt") })
+                DropdownMenuItem(text = { Text(tr("Delete note", "حذف یادداشت"),color = colors.error) },onClick = { menu = false; delete = true })
+            }
+            Box(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ leave() },enabled = !busy && !speech.listening,modifier = Modifier.testTag("saveNote")) { Icon(Icons.Rounded.Check,tr("Save and close", "ذخیره و بستن"),tint = colors.primary) }
@@ -473,44 +512,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     IconButton({ row = row.copy(pinned = !row.pinned) }) { Icon(Icons.Rounded.PushPin,tr("Pin", "سنجاق"),tint = if (row.pinned) colors.primary else colors.outline) }
                     IconButton({ alarm = true },enabled = !speech.listening) { Icon(Icons.Rounded.NotificationsNone,tr("Note reminder", "یادآور یادداشت"),tint = if (row.remind != null) colors.primary else colors.onSurface) }
                     Box {
-                        IconButton({ menu = true },enabled = !speech.listening) { Icon(Icons.Rounded.MoreHoriz,tr("Note options", "گزینه‌های یادداشت")) }
-                        DropdownMenu(menu,{ menu = false }) {
-                            if (!onlineNotes && row.body.isNotBlank()) {
-                                DropdownMenuItem(
-                                    text = { Text(tr("Smart edit", "ویرایش هوشمند")) },
-                                    onClick = { menu = false; triggerOfflineNote("smart_format", sessionOnly = false) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr("Summarize note", "خلاصهٔ هوشمند")) },
-                                    onClick = { menu = false; triggerOfflineNote("summarize", sessionOnly = false) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(tr("Extract tasks", "استخراج کارها")) },
-                                    onClick = { menu = false; triggerOfflineNote("extract_tasks", sessionOnly = false) },
-                                )
-                            }
-                            if (onlineOutcome != null) {
-                                DropdownMenuItem(
-                                    text = { Text(if (onlineOutcomeIsCloud) tr("View AI result", "نمایش نتیجهٔ آنلاین") else tr("View analysis", "نمایش تحلیل")) },
-                                    onClick = { menu = false; focusManager.clearFocus(); onlineReviewOpen = true },
-                                )
-                            }
-                            val priorMenuBody = undoOnlineBody
-                            if (priorMenuBody != null) {
-                                DropdownMenuItem(
-                                    text = { Text(tr("Undo smart edit", "بازگرداندن متن قبلی")) },
-                                    onClick = {
-                                        menu = false
-                                        row = row.copy(body = priorMenuBody, title = undoOnlineTitle ?: row.title)
-                                        undoOnlineBody = null
-                                        undoOnlineTitle = null
-                                        scope.launch { persist() }
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(text = { Text(tr("Export text", "خروجی متن")) },onClick = { menu = false; export.launch("Project-Manager-${LocalDate.now(zone)}.txt") })
-                            DropdownMenuItem(text = { Text(tr("Delete note", "حذف یادداشت"),color = colors.error) },onClick = { menu = false; delete = true })
-                        }
+                        IconButton({ menu = if (inlineMenu) !menu else true },enabled = !speech.listening) { Icon(Icons.Rounded.MoreHoriz,tr("Note options", "گزینه‌های یادداشت")) }
+                        if (!inlineMenu) DropdownMenu(menu,{ menu = false }) { noteMenuItems() }
                     }
                 }
                 row.remind?.let { time -> Text(tr("Reminder • ${noteTime(time,zone)}", "یادآور • ${noteTime(time,zone)}"),Modifier.clickable(enabled = !speech.listening) { alarm = true },color = colors.primary) }
@@ -665,6 +668,20 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     Spacer(Modifier.weight(1f))
                     Text("${row.body.length} ${tr("characters", "نویسه")}  ·  ${if (row == last) tr("Saved", "ذخیره شد") else tr("Saving", "در حال ذخیره")}".faDigits(),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
                 }
+            }
+            if (inlineMenu && menu) {
+                androidx.activity.compose.BackHandler { menu = false }
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null,
+                        onClickLabel = tr("Dismiss menu", "بستن فهرست")) { menu = false })
+                    Surface(Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp).widthIn(max = 264.dp),
+                        shape = RoundedCornerShape(16.dp), shadowElevation = 8.dp, tonalElevation = 3.dp) {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                            noteMenuItems()
+                        }
+                    }
+                }
+            }
             }
         }
         if (smartPreview && reviewable && !conflict && !busy && !speech.listening) {

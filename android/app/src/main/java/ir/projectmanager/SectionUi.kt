@@ -26,21 +26,35 @@ fun SectionTitle(row: Section, count: Int, folded: Boolean, toggle: () -> Unit, 
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (folded) Icons.Rounded.KeyboardArrowLeft else Icons.Rounded.ExpandMore,tr("Expand or collapse", "باز و بسته کردن"),tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(row.name,Modifier.weight(1f,fill = false).padding(horizontal = 6.dp),fontWeight = FontWeight.Bold,maxLines = 1,overflow = TextOverflow.Ellipsis)
-            Text(if (row.archived) tr("Archive", "بایگانی") else count.toString().faDigits(),style = MaterialTheme.typography.labelMedium,color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
+    val items: @Composable () -> Unit = {
+        DropdownMenuItem(text = { Text(tr("Edit or move", "ویرایش یا انتقال")) },onClick = { menu = false; edit(false) })
+        DropdownMenuItem(text = { Text(tr("Duplicate with tasks", "ساخت کپی با کارها")) },onClick = { menu = false; edit(true) })
+        for (delta in listOf(-1,1)) DropdownMenuItem(text = { Text(if (delta < 0) tr("Move up", "بالاتر") else tr("Move down", "پایین‌تر")) },onClick = { menu = false; scope.launch { dao.reorderSection(row,delta) } })
+        DropdownMenuItem(text = { Text(if (row.archived) tr("Unarchive", "بازگرداندن") else tr("Archive", "بایگانی")) },onClick = { menu = false; scope.launch { dao.saveSection(row.copy(archived = !row.archived)) } })
+        DropdownMenuItem(text = { Text(tr("Delete section", "حذف سکشن"),color = MaterialTheme.colorScheme.error) },onClick = { menu = false; remove = true })
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (folded) Icons.Rounded.KeyboardArrowLeft else Icons.Rounded.ExpandMore,tr("Expand or collapse", "باز و بسته کردن"),tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(row.name,Modifier.weight(1f,fill = false).padding(horizontal = 6.dp),fontWeight = FontWeight.Bold,maxLines = 1,overflow = TextOverflow.Ellipsis)
+                Text(if (row.archived) tr("Archive", "بایگانی") else count.toString().faDigits(),style = MaterialTheme.typography.labelMedium,color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!row.archived) IconButton(add) { Icon(Icons.Rounded.Add,tr("Add to ${row.name}", "افزودن به ${row.name}"),tint = MaterialTheme.colorScheme.primary) }
+            Box {
+                IconButton({ menu = if (inlineMenu) !menu else true }) { Icon(Icons.Rounded.MoreHoriz,tr("Manage ${row.name}", "مدیریت ${row.name}")) }
+                if (!inlineMenu) DropdownMenu(menu,{ menu = false }) { items() }
+            }
         }
-        if (!row.archived) IconButton(add) { Icon(Icons.Rounded.Add,tr("Add to ${row.name}", "افزودن به ${row.name}"),tint = MaterialTheme.colorScheme.primary) }
-        Box {
-            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz,tr("Manage ${row.name}", "مدیریت ${row.name}")) }
-            DropdownMenu(menu,{ menu = false }) {
-                DropdownMenuItem(text = { Text(tr("Edit or move", "ویرایش یا انتقال")) },onClick = { menu = false; edit(false) })
-                DropdownMenuItem(text = { Text(tr("Duplicate with tasks", "ساخت کپی با کارها")) },onClick = { menu = false; edit(true) })
-                for (delta in listOf(-1,1)) DropdownMenuItem(text = { Text(if (delta < 0) tr("Move up", "بالاتر") else tr("Move down", "پایین‌تر")) },onClick = { menu = false; scope.launch { dao.reorderSection(row,delta) } })
-                DropdownMenuItem(text = { Text(if (row.archived) tr("Unarchive", "بازگرداندن") else tr("Archive", "بایگانی")) },onClick = { menu = false; scope.launch { dao.saveSection(row.copy(archived = !row.archived)) } })
-                DropdownMenuItem(text = { Text(tr("Delete section", "حذف سکشن"),color = MaterialTheme.colorScheme.error) },onClick = { menu = false; remove = true })
+        if (inlineMenu && menu) {
+            Surface(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+            ) {
+                Column(Modifier.padding(vertical = 4.dp)) { items() }
             }
         }
     }

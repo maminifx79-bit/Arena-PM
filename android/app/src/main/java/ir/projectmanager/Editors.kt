@@ -81,15 +81,35 @@ fun Field(label: String, value: String, single: Boolean = true, change: (String)
 @Composable
 fun Choice(label: String, value: String, options: Map<String, String>, choose: (String) -> Unit) {
     var visible by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { visible = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("$label: ${options[value].orEmpty()}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Default.ArrowDropDown, label)
+    val inlineMenu = android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.R
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box {
+            OutlinedButton(onClick = { visible = if (inlineMenu) !visible else true }, modifier = Modifier.fillMaxWidth()) {
+                Text("$label: ${options[value].orEmpty()}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.ArrowDropDown, label)
+            }
+            if (!inlineMenu) {
+                DropdownMenu(visible, { visible = false }) {
+                    options.forEach { (id, name) ->
+                        DropdownMenuItem(text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { choose(id); visible = false })
+                    }
+                }
+            }
         }
-        DropdownMenu(visible, { visible = false }) {
-            options.forEach { (id, name) ->
-                DropdownMenuItem(text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = { choose(id); visible = false })
+        if (inlineMenu && visible) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+            ) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    options.forEach { (id, name) ->
+                        DropdownMenuItem(text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { choose(id); visible = false })
+                    }
+                }
             }
         }
     }
