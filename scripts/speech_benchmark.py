@@ -116,9 +116,8 @@ if len(sys.argv) in (2, 3):
                         print(file, kind, 'noise' if noisy else 'clean', text, sep='\t', file=index)
     sys.exit(0)
 
-# Pre-synthesize corpus once and free TTS voices so only one ASR model lives in RAM at a time.
 all_sets = {**sentences, **hard_sentences}
-corpus = []  # (speaker_name, kind, noisy_label, text, padded_pcm)
+corpus = []
 rng = np.random.default_rng(45)
 for speaker, voice in voices():
     for kind, texts in all_sets.items():
@@ -132,22 +131,22 @@ gc.collect()
 print(f'::notice::Synthesized {len(corpus)} paired Persian utterances', flush=True)
 
 
-def evaluate_model(name, decode_fn):
+def evaluate_model(name, decode_fn, subset=None):
+    items = corpus if subset is None else subset
     by_cond = {}
     tot = [0, 0, 0, 0, 0.0]
-    samples = {}
-    for spk, kind, label, text, pcm in corpus:
+    outs = []
+    for spk, kind, label, text, pcm in items:
         t0 = time.monotonic()
         out = decode_fn(pcm)
         dt = time.monotonic() - t0
+        outs.append(out)
         ce = errors(norm(text), norm(out))
         ct = len(norm(text))
         we, wt = wer(text, out)
         bucket = by_cond.setdefault((spk, kind, label), [0, 0, 0, 0, 0.0])
         bucket[0] += ce; bucket[1] += ct; bucket[2] += we; bucket[3] += wt; bucket[4] += dt
         tot[0] += ce; tot[1] += ct; tot[2] += we; tot[3] += wt; tot[4] += dt
-        if spk.endswith('ganji-medium-int8') and label == 'clean' and kind not in samples:
-            samples[kind] = f'{text} => {out}'
     cer = 100.0 * tot[0] / tot[1]
     wer_pct = 100.0 * tot[2] / tot[3]
     cond_str = ' | '.join(
@@ -155,70 +154,114 @@ def evaluate_model(name, decode_fn):
         for k, v in sorted(by_cond.items())
     )
     print(f'SCORES {name}: {cond_str}', flush=True)
-    print(f'::notice::MODEL {name}: CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s | ex: {samples.get("hard_persian", "")[:220]}', flush=True)
+    print(f'::notice::MODEL {name} (n={len(items)}): CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s', flush=True)
+    return outs
 
 
 vosk.SetLogLevel(-1)
-folder = next(Path().glob('vosk-model*'))
-base_vosk = vosk.Model(str(folder))
 
 
-def run_vosk(model):
+def run_vosk_with_conf(model):
     def _dec(samples):
         r = vosk.KaldiRecognizer(model, 16000)
         r.SetWords(True)
         chunks = []
+        confs = []
         for pos in range(0, len(samples), 1600):
             if r.AcceptWaveform(samples[pos:pos + 1600].tobytes()):
-                chunks.append(json.loads(r.Result())['text'])
-        chunks.append(json.loads(r.FinalResult())['text'])
-        return ' '.join(chunks).strip()
+                obj = json.loads(r.Result())
+                chunks.append(obj['text'])
+                confs.extend(w.get('conf', 1.0) for w in obj.get('result', []))
+        obj = json.loads(r.FinalResult())
+        chunks.append(obj['text'])
+        confs.extend(w.get('conf', 1.0) for w in obj.get('result', []))
+        avg_conf = (sum(confs) / len(confs)) if confs else 0.0
+        return ' '.join(chunks).strip(), min(confs, default=0.0), avg_conf
     return _dec
 
 
-evaluate_model('vosk_v3', run_vosk(base_vosk))
+folder = next(Path().glob('vosk-model*'))
+base_vosk = vosk.Model(str(folder))
+vosk_dec = run_vosk_with_conf(base_vosk)
+vosk_details = []
+def vosk_only(samples):
+    txt, min_c, avg_c = vosk_dec(samples)
+    vosk_details.append((txt, min_c, avg_c))
+    return txt
+evaluate_model('vosk_v3', vosk_only)
 del base_vosk
 gc.collect()
 
-for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-*/')):
-    for m in sorted(d.glob('*.onnx')):
-        tag = d.name.replace('sherpa-onnx-nemo-ctc-fa-', '').replace('-v1.0-non-streaming', '').replace('-2026-06-26', '')
-        tag = f'{tag}-{"int8" if "int8" in m.name else "fp32"}'
-        rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
-        def _dec_so(samples, model=rec):
-            s = model.create_stream()
-            s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-            model.decode_stream(s)
-            return s.result.text.strip()
-        evaluate_model(tag, _dec_so)
-        del rec
+# Test any full Vosk Persian models downloaded from alphacephei
+for full_root in sorted(Path().glob('full-vosk-model*')):
+    sub = next((p for p in full_root.iterdir() if p.is_dir()), full_root)
+    try:
+        m = vosk.Model(str(sub))
+        d = run_vosk_with_conf(m)
+        evaluate_model(full_root.name, lambda s, fn=d: fn(s)[0])
+        del m
         gc.collect()
+    except Exception as e:
+        print(f'::notice::Skip {full_root.name}: {e}', flush=True)
 
-whisper_sig = inspect.signature(so.OfflineRecognizer.from_whisper)
-for d in sorted(Path().glob('sherpa-onnx-whisper-*/')):
-    tokens = next(d.glob('*tokens.txt'), None)
-    if tokens is None:
-        continue
-    # Evaluate int8 variants (mobile-viable) and base fp32; skip slow >1GB fp32 encoders if int8 exists for small/turbo.
-    encoders = sorted(d.glob('*encoder*.onnx'))
-    for enc in encoders:
-        is_int8 = 'int8' in enc.name
-        if not is_int8 and d.name != 'sherpa-onnx-whisper-base' and any('int8' in e.name for e in encoders):
-            continue
-        dec = d / enc.name.replace('encoder', 'decoder')
-        if not dec.exists():
-            continue
-        quant = 'int8' if is_int8 else 'fp32'
-        tag = f'{d.name.replace("sherpa-onnx-", "")}-{quant}'
-        kwargs = dict(encoder=str(enc), decoder=str(dec), tokens=str(tokens), language='fa', task='transcribe', num_threads=4)
-        if 'tail_paddings' in whisper_sig.parameters:
-            kwargs['tail_paddings'] = 800
-        rec = so.OfflineRecognizer.from_whisper(**kwargs)
-        def _dec_w(samples, model=rec):
-            s = model.create_stream()
+# Evaluate Shenava koochik int8 and compute confidence-gated Vosk+Shenava hybrid
+koochik_dir = next(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*'))
+koochik_onnx = next(koochik_dir.glob('*.onnx'))
+koochik_rec = so.OfflineRecognizer.from_nemo_ctc(str(koochik_onnx), str(koochik_dir / 'tokens.txt'), num_threads=4)
+def dec_koochik(samples):
+    s = koochik_rec.create_stream()
+    s.accept_waveform(16000, samples.astype(np.float32) / 32768)
+    koochik_rec.decode_stream(s)
+    return s.result.text.strip()
+koochik_outs = evaluate_model('shenava-koochik-int8', dec_koochik)
+del koochik_rec
+gc.collect()
+
+# Confidence-gated hybrid: when Vosk has low min confidence (<0.80) or low avg confidence (<0.90), check Shenava
+for thresh in (0.75, 0.85, 0.90):
+    ce_tot = ct_tot = we_tot = wt_tot = 0
+    for (spk, kind, label, text, _), (v_txt, min_c, avg_c), k_txt in zip(corpus, vosk_details, koochik_outs):
+        chosen = k_txt if (min_c < thresh and len(norm(k_txt)) >= len(norm(v_txt)) * 0.7) else v_txt
+        ce_tot += errors(norm(text), norm(chosen)); ct_tot += len(norm(text))
+        we, wt = wer(text, chosen); we_tot += we; wt_tot += wt
+    print(f'::notice::HYBRID vosk+koochik (min_conf<{thresh}): CER={100.0*ce_tot/ct_tot:.2f}% ({ce_tot}/{ct_tot}), WER={100.0*we_tot/wt_tot:.2f}% ({we_tot}/{wt_tot})', flush=True)
+
+# Probe Dolphin CTC if supported in sherpa-onnx 2.0.4
+ddir = next(Path().glob('sherpa-onnx-dolphin-*'), None)
+if ddir is not None and hasattr(so.OfflineRecognizer, 'from_dolphin_ctc'):
+    d_onnx = next(ddir.glob('*.onnx'), None)
+    if d_onnx and (ddir / 'tokens.txt').exists():
+        try:
+            drec = so.OfflineRecognizer.from_dolphin_ctc(str(d_onnx), str(ddir / 'tokens.txt'), num_threads=4)
+            def dec_d(samples):
+                s = drec.create_stream()
+                s.accept_waveform(16000, samples.astype(np.float32) / 32768)
+                drec.decode_stream(s)
+                return s.result.text.strip()
+            evaluate_model('dolphin-small-probe24', dec_d, subset=[item for item in corpus if item[0].endswith('ganji-medium-int8')][:24])
+            del drec
+            gc.collect()
+        except Exception as e:
+            print(f'::notice::Skip dolphin: {e}', flush=True)
+
+# Probe Whisper large-v3 on 24 representative utterances (first 4 of each category, ganji clean & noise)
+probe_subset = [item for item in corpus if item[0].endswith('ganji-medium-int8')][:24]
+wdir = next(Path().glob('sherpa-onnx-whisper-large-v3*'), None)
+if wdir is not None:
+    tokens = next(wdir.glob('*tokens.txt'), None)
+    enc = next(wdir.glob('*encoder*.onnx'), None)
+    dec = wdir / enc.name.replace('encoder', 'decoder') if enc else None
+    if tokens and enc and dec and dec.exists():
+        sig = inspect.signature(so.OfflineRecognizer.from_whisper)
+        kw = dict(encoder=str(enc), decoder=str(dec), tokens=str(tokens), language='fa', task='transcribe', num_threads=4)
+        if 'tail_paddings' in sig.parameters:
+            kw['tail_paddings'] = 800
+        rec = so.OfflineRecognizer.from_whisper(**kw)
+        def dec_wl(samples):
+            s = rec.create_stream()
             s.accept_waveform(16000, samples.astype(np.float32) / 32768)
-            model.decode_stream(s)
+            rec.decode_stream(s)
             return s.result.text.strip()
-        evaluate_model(tag, _dec_w)
+        evaluate_model('whisper-large-v3-probe24', dec_wl, subset=probe_subset)
         del rec
         gc.collect()

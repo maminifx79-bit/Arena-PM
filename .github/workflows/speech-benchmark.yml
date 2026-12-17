@@ -9,17 +9,30 @@ permissions:
 jobs:
   paired:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compare candidate offline Persian models on paired 16 kHz audio
+      - name: Probe Vosk full models, Whisper large-v3, Dolphin, Shenava and Hybrid Ensemble
         run: |
           set -eo pipefail
           cd "$RUNNER_TEMP"
           trap 'echo "::error::benchmark failed at line $LINENO"' ERR
+          # Discover all Persian models hosted by alphacephei/vosk
+          vosk_fa_urls=$(curl -fsSL https://alphacephei.com/vosk/models | grep -oE 'https://alphacephei\.com/vosk/models/vosk-model[^"<>]*fa[^"<>]*\.zip' | sort -u || true)
+          echo "::notice::Vosk Persian models found: $(echo "$vosk_fa_urls" | tr '\n' ' ')"
+          for u in $vosk_fa_urls; do
+            fname=$(basename "$u")
+            if [[ "$fname" == *"small"* ]]; then continue; fi
+            echo "Downloading $fname..."
+            curl -fsSL --retry 3 "$u" -o "$fname" || continue
+            mkdir -p "full-$fname"
+            unzip -q "$fname" -d "full-$fname"
+            rm -f "$fname"
+          done
+
           get() {
             curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$1/$2" -o "$2"
             if [ -n "${3:-}" ]; then echo "$3  $2" | sha256sum -c -; fi
@@ -29,10 +42,8 @@ jobs:
             fi
           }
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
-          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26.tar.bz2 34a045797b95371b791ca86e336198d27ae7fe6320b37f2615889bb97d134439
-          get asr-models sherpa-onnx-whisper-base.tar.bz2
-          get asr-models sherpa-onnx-whisper-small.tar.bz2
-          get asr-models sherpa-onnx-whisper-turbo.tar.bz2
+          get asr-models sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02.tar.bz2
+          get asr-models sherpa-onnx-whisper-large-v3.tar.bz2
           for d in sherpa-onnx-*/; do
             echo "::notice::FILES $d: $(ls -lh "$d"*.onnx "$d"*tokens.txt 2>/dev/null | awk '{print $9":"$5}' | tr '\n' ' ')"
           done
