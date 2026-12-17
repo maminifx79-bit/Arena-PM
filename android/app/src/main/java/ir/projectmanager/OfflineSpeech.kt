@@ -77,7 +77,7 @@ internal object PersianModel {
             }
             val digests = mutableMapOf<String, String>()
             ZipInputStream(stream.buffered()).use { zip ->
-                val buf = ByteArray(65536)
+                val buf = ByteArray(16384)
                 while (true) {
                     val item = zip.nextEntry ?: break
                     val name = item.name.substringAfterLast('/')
@@ -85,12 +85,14 @@ internal object PersianModel {
                     val out = stage.resolve(name)
                     out.parentFile?.mkdirs()
                     val md = MessageDigest.getInstance("SHA-256")
+                    var chunks = 0
                     out.outputStream().use { dst ->
                         val dis = DigestInputStream(zip, md)
                         while (true) {
                             val n = dis.read(buf)
                             if (n <= 0) break
                             dst.write(buf, 0, n)
+                            if ((++chunks and 0xFF) == 0) Thread.yield()
                         }
                     }
                     digests[name] = md.digest().joinToString("") { "%02x".format(it) }
@@ -335,11 +337,20 @@ internal class PersianDecoder(
             samples.copyInto(buffer,length)
             length += samples.size
         }
-        if (!warmed && hasVoiceEnergy(samples, samples.size)) {
-            warmed = true
-            warmShenava()
+        val ready = engine.acceptWaveForm(samples, samples.size)
+        if (!warmed) {
+            if (ready) {
+                val res = resolve(engine.result)
+                if (res.words.isNotBlank()) { warmed = true; warmShenava() }
+                return res
+            }
+            if (partial().isNotBlank()) {
+                warmed = true
+                warmShenava()
+            }
+            return null
         }
-        return if (engine.acceptWaveForm(samples,samples.size)) resolve(engine.result) else null
+        return if (ready) resolve(engine.result) else null
     }
     fun partial(): String = JSONObject(engine.partialResult).optString("partial")
     fun finish(): Transcript {
@@ -382,6 +393,10 @@ internal class PersianDecoder(
         var primary = Transcript.parse(json)
         try {
             val shenava = shenavaProvider()
+            if (shenava == null && !warmed && primary.words.isNotBlank()) {
+                warmed = true
+                warmShenava()
+            }
             if (shenava != null && !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))) {
                 val shenavaText = decodeShenava(buffer, length)
                 if (shenavaText.isNotBlank()) {
