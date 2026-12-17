@@ -36,10 +36,11 @@ def run():
             try:
                 probe('no')
                 break
-            except RuntimeError:
+            except RuntimeError as err:
                 if retry == 1:
                     raise
-                adb('shell','input','tap',*new_task_pos)
+                if 'No editor' in str(err):
+                    adb('shell','input','tap',*new_task_pos)
     else:
         find('What needs doing?')
     marker = 'pm6789'

@@ -53,15 +53,17 @@ def test():
         shell('input','tap',*new_task_pos)
         if api == 28:
             from editor_pressure import probe
+            time.sleep(1.0)
             for retry in range(2):
                 try:
                     probe('no')
                     break
-                except RuntimeError:
+                except RuntimeError as err:
                     if retry == 1:
                         raise
                     time.sleep(0.5)
-                    shell('input','tap',*new_task_pos)
+                    if 'No editor' in str(err):
+                        shell('input','tap',*new_task_pos)
             shell('input','text','pm6789')
             probe('yes')
         else:
