@@ -1,4 +1,5 @@
 """CI-only, public synthetic sentences. Never opens recordings from the app."""
+import gc
 import inspect
 import json
 import sys
@@ -115,54 +116,56 @@ if len(sys.argv) in (2, 3):
                         print(file, kind, 'noise' if noisy else 'clean', text, sep='\t', file=index)
     sys.exit(0)
 
+# Pre-synthesize corpus once and free TTS voices so only one ASR model lives in RAM at a time.
+all_sets = {**sentences, **hard_sentences}
+corpus = []  # (speaker_name, kind, noisy_label, text, padded_pcm)
+rng = np.random.default_rng(45)
+for speaker, voice in voices():
+    for kind, texts in all_sets.items():
+        for noisy in (False, True):
+            label = 'noise' if noisy else 'clean'
+            for text in texts:
+                pcm = np.pad(synthesize(text, voice, noisy, rng), (3200, 9600))
+                corpus.append((speaker.name, kind, label, text, pcm))
+    del voice
+gc.collect()
+print(f'::notice::Synthesized {len(corpus)} paired Persian utterances', flush=True)
+
+
+def evaluate_model(name, decode_fn):
+    by_cond = {}
+    tot = [0, 0, 0, 0, 0.0]
+    samples = {}
+    for spk, kind, label, text, pcm in corpus:
+        t0 = time.monotonic()
+        out = decode_fn(pcm)
+        dt = time.monotonic() - t0
+        ce = errors(norm(text), norm(out))
+        ct = len(norm(text))
+        we, wt = wer(text, out)
+        bucket = by_cond.setdefault((spk, kind, label), [0, 0, 0, 0, 0.0])
+        bucket[0] += ce; bucket[1] += ct; bucket[2] += we; bucket[3] += wt; bucket[4] += dt
+        tot[0] += ce; tot[1] += ct; tot[2] += we; tot[3] += wt; tot[4] += dt
+        if spk.endswith('ganji-medium-int8') and label == 'clean' and kind not in samples:
+            samples[kind] = f'{text} => {out}'
+    cer = 100.0 * tot[0] / tot[1]
+    wer_pct = 100.0 * tot[2] / tot[3]
+    cond_str = ' | '.join(
+        f'{k[1]}/{k[2]}({k[0].split("-")[2]}):{v[0]}/{v[1]}'
+        for k, v in sorted(by_cond.items())
+    )
+    print(f'SCORES {name}: {cond_str}', flush=True)
+    print(f'::notice::MODEL {name}: CER={cer:.2f}% ({tot[0]}/{tot[1]}), WER={wer_pct:.2f}% ({tot[2]}/{tot[3]}), time={tot[4]:.1f}s | ex: {samples.get("hard_persian", "")[:220]}', flush=True)
+
+
 vosk.SetLogLevel(-1)
 folder = next(Path().glob('vosk-model*'))
 base_vosk = vosk.Model(str(folder))
-config_file = folder / 'conf/model.conf'
-config_file.write_text(config_file.read_text() + '\n--beam=13.0\n--lattice-beam=6.0\n--max-active=6000\n')
-wide_vosk = vosk.Model(str(folder))
-
-models = {}
-for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-*/')):
-    for m in sorted(d.glob('*.onnx')):
-        tag = d.name.replace('sherpa-onnx-nemo-ctc-fa-', '').replace('-v1.0-non-streaming', '').replace('-2026-06-26', '')
-        tag = f'{tag}-{"int8" if "int8" in m.name else "fp32"}'
-        try:
-            models[tag] = ('ctc', so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4))
-        except Exception as e:
-            print(f'::notice::Skip {tag}: {e}')
-
-whisper_sig = inspect.signature(so.OfflineRecognizer.from_whisper)
-print('::notice::from_whisper params:', list(whisper_sig.parameters.keys()))
-for d in sorted(Path().glob('sherpa-onnx-whisper-*/')):
-    tokens = next(d.glob('*tokens.txt'), None)
-    if tokens is None:
-        continue
-    encoders = sorted(d.glob('*encoder*.onnx'))
-    for enc in encoders:
-        suffix = '.int8.onnx' if enc.name.endswith('.int8.onnx') else '.onnx'
-        dec_name = enc.name.replace('encoder', 'decoder')
-        dec = d / dec_name
-        if not dec.exists():
-            continue
-        quant = 'int8' if 'int8' in enc.name else 'fp32'
-        short = d.name.replace('sherpa-onnx-', '')
-        tag = f'{short}-{quant}'
-        kwargs = dict(encoder=str(enc), decoder=str(dec), tokens=str(tokens), language='fa', task='transcribe', num_threads=4)
-        if 'tail_paddings' in whisper_sig.parameters:
-            kwargs['tail_paddings'] = 800
-        try:
-            models[tag] = ('whisper', so.OfflineRecognizer.from_whisper(**kwargs))
-        except Exception as e:
-            print(f'::notice::Skip {tag}: {e}')
-
-print('::notice::Loaded models:', list(models.keys()))
 
 
-def decode(name, samples):
-    samples = np.pad(samples, (3200, 9600))
-    if name in ('vosk_v3', 'vosk_wide'):
-        r = vosk.KaldiRecognizer(wide_vosk if name == 'vosk_wide' else base_vosk, 16000)
+def run_vosk(model):
+    def _dec(samples):
+        r = vosk.KaldiRecognizer(model, 16000)
         r.SetWords(True)
         chunks = []
         for pos in range(0, len(samples), 1600):
@@ -170,52 +173,52 @@ def decode(name, samples):
                 chunks.append(json.loads(r.Result())['text'])
         chunks.append(json.loads(r.FinalResult())['text'])
         return ' '.join(chunks).strip()
-    kind, model = models[name]
-    stream = model.create_stream()
-    stream.accept_waveform(16000, samples.astype(np.float32) / 32768)
-    model.decode_stream(stream)
-    return stream.result.text.strip()
+    return _dec
 
 
-all_sets = {**sentences, **hard_sentences}
-all_names = ['vosk_v3', 'vosk_wide', *models.keys()]
-summary_totals = {n: [0, 0, 0, 0, 0.0] for n in all_names}  # char_err, char_tot, word_err, word_tot, sec
+evaluate_model('vosk_v3', run_vosk(base_vosk))
+del base_vosk
+gc.collect()
 
-rng = np.random.default_rng(45)
-for speaker, voice in voices():
-    for kind, texts in all_sets.items():
-        for noisy in (False, True):
-            results = {n: [0, 0, 0, 0, 0.] for n in all_names}
-            samples_row = []
-            for idx, text in enumerate(texts):
-                pcm = synthesize(text, voice, noisy, rng)
-                row = [text]
-                for name, stats in results.items():
-                    start = time.monotonic()
-                    out = decode(name, pcm)
-                    dt = time.monotonic() - start
-                    ce = errors(norm(text), norm(out))
-                    ct = len(norm(text))
-                    we, wt = wer(text, out)
-                    stats[0] += ce
-                    stats[1] += ct
-                    stats[2] += we
-                    stats[3] += wt
-                    stats[4] += dt
-                    summary_totals[name][0] += ce
-                    summary_totals[name][1] += ct
-                    summary_totals[name][2] += we
-                    summary_totals[name][3] += wt
-                    summary_totals[name][4] += dt
-                    row.append(f'{name}={out}')
-                if idx == 0:
-                    samples_row = row
-            compact = {n: f'C:{v[0]}/{v[1]} W:{v[2]}/{v[3]} {v[4]:.1f}s' for n, v in results.items()}
-            print(f'SCORES {speaker.name} {kind} {"noise" if noisy else "clean"} {compact}')
-            if speaker.name.endswith('ganji-medium-int8') and not noisy:
-                print('::notice::SAMPLE', kind, ' | '.join(samples_row)[:1200])
+for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-*/')):
+    for m in sorted(d.glob('*.onnx')):
+        tag = d.name.replace('sherpa-onnx-nemo-ctc-fa-', '').replace('-v1.0-non-streaming', '').replace('-2026-06-26', '')
+        tag = f'{tag}-{"int8" if "int8" in m.name else "fp32"}'
+        rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
+        def _dec_so(samples, model=rec):
+            s = model.create_stream()
+            s.accept_waveform(16000, samples.astype(np.float32) / 32768)
+            model.decode_stream(s)
+            return s.result.text.strip()
+        evaluate_model(tag, _dec_so)
+        del rec
+        gc.collect()
 
-for n, (ce, ct, we, wt, sec) in summary_totals.items():
-    cer = (100.0 * ce / ct) if ct else 0.0
-    wer_pct = (100.0 * we / wt) if wt else 0.0
-    print(f'::notice::TOTAL {n}: CER={cer:.2f}% ({ce}/{ct}), WER={wer_pct:.2f}% ({we}/{wt}), time={sec:.1f}s')
+whisper_sig = inspect.signature(so.OfflineRecognizer.from_whisper)
+for d in sorted(Path().glob('sherpa-onnx-whisper-*/')):
+    tokens = next(d.glob('*tokens.txt'), None)
+    if tokens is None:
+        continue
+    # Evaluate int8 variants (mobile-viable) and base fp32; skip slow >1GB fp32 encoders if int8 exists for small/turbo.
+    encoders = sorted(d.glob('*encoder*.onnx'))
+    for enc in encoders:
+        is_int8 = 'int8' in enc.name
+        if not is_int8 and d.name != 'sherpa-onnx-whisper-base' and any('int8' in e.name for e in encoders):
+            continue
+        dec = d / enc.name.replace('encoder', 'decoder')
+        if not dec.exists():
+            continue
+        quant = 'int8' if is_int8 else 'fp32'
+        tag = f'{d.name.replace("sherpa-onnx-", "")}-{quant}'
+        kwargs = dict(encoder=str(enc), decoder=str(dec), tokens=str(tokens), language='fa', task='transcribe', num_threads=4)
+        if 'tail_paddings' in whisper_sig.parameters:
+            kwargs['tail_paddings'] = 800
+        rec = so.OfflineRecognizer.from_whisper(**kwargs)
+        def _dec_w(samples, model=rec):
+            s = model.create_stream()
+            s.accept_waveform(16000, samples.astype(np.float32) / 32768)
+            model.decode_stream(s)
+            return s.result.text.strip()
+        evaluate_model(tag, _dec_w)
+        del rec
+        gc.collect()
