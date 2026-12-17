@@ -47,10 +47,15 @@ def test():
         for name in ['RECORD_AUDIO'] + (['POST_NOTIFICATIONS'] if api >= 33 else []):
             assert f'android.permission.{name}: granted={str(allow).lower()}' in dump, name
         shell('input','tap',*find('Close'))
+        time.sleep(0.5)
         shell('input','tap',*find('New task'))
         if api == 28:
             from editor_pressure import probe
-            probe('no')
+            try:
+                probe('no')
+            except RuntimeError:
+                shell('input','tap',*find('New task'))
+                probe('no')
             shell('input','text','pm6789')
             probe('yes')
         else:

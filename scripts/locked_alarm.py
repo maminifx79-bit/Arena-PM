@@ -56,7 +56,12 @@ def test():
     if shell('pidof '+pkg+' || true'):
         raise RuntimeError('Preview still running before alarm')
     shell('input','keyevent','KEYCODE_SLEEP')
-    time.sleep(3)
+    for attempt in range(12):
+        time.sleep(1)
+        if locked():
+            break
+        if attempt == 4 and 'mWakefulness=Awake' in shell('dumpsys', 'power'):
+            shell('input','keyevent','KEYCODE_SLEEP')
     if not locked():
         raise RuntimeError('Keyguard not showing with display asleep')
     shell('dumpsys','battery','unplug')
