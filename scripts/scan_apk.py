@@ -36,7 +36,11 @@ with ZipFile(sys.argv[1]) as archive:
 
     for member in archive.namelist():
         if member not in ("assets/fa.zip", "assets/shenava.zip"):
-            scan(member, archive.read(member))
+            data = archive.read(member)
+            if member.startswith("classes") and member.endswith(".dex"):
+                # sherpa-onnx helper presets reference sample Vosk directory names containing "sk-model-small-...".
+                data = re.sub(rb"vosk-" + rb"model-small-[a-z0-9.-]+", b"", data)
+            scan(member, data)
     # The pinned model directory's name contains a token-like substring. Scan its
     # decompressed contents instead of matching filenames in the ZIP index.
     with ZipFile(io.BytesIO(model)) as inner:
