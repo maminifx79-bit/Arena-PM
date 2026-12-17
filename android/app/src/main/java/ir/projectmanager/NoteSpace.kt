@@ -131,7 +131,7 @@ fun NoteSpace(
         var name by remember { mutableStateOf(book.name) }
         var confirm by remember { mutableStateOf(false) }
         val valid = Persian.key(name).isNotBlank() && books.none { it.id != book.id && Persian.key(name) == Persian.key(it.name) }
-        AlertDialog(onDismissRequest = { folder = null },title = { Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
+        AlertDialog(onDismissRequest = { folder = null },title = { ExcludeWindowScrollCapture(); Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
             Column {
                 Field(tr("Project name", "نام پروژه"),name) { name = it.take(70) }
                 if (book.name.isNotBlank()) TextButton({
@@ -402,6 +402,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         }
     }
     Dialog(onDismissRequest = { if (onlineReviewOpen) onlineReviewOpen = false else if (speech.listening) speech.finish() else leave() },properties = DialogProperties(usePlatformDefaultWidth = false,dismissOnClickOutside = false)) {
+        ExcludeWindowScrollCapture()
         val view = LocalView.current
         DisposableEffect(view,speech.listening) {
             val old = view.keepScreenOn
@@ -696,13 +697,13 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         }
         LaunchedEffect(Unit) { if (startMic) speech.start() }
         if (alarm) NoteReminder(row.remind,zone,{ alarm = false }) { row = row.copy(remind = it); alarm = false }
-        if (picking) AlertDialog(onDismissRequest = { picking = false },title = { Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
+        if (picking) AlertDialog(onDismissRequest = { picking = false },title = { ExcludeWindowScrollCapture(); Text(tr("Note project", "پروژهٔ یادداشت")) },text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 TextButton({ row = row.copy(book = null); picking = false }) { Text(tr("No project", "بدون پروژه")) }
                 books.forEach { b -> TextButton({ row = row.copy(book = b.id); picking = false }) { Text(b.name) } }
             }
         },confirmButton = { TextButton({ picking = false }) { Text(tr("Close", "بستن")) } })
-        if (conflict) AlertDialog(onDismissRequest = {},title = { Text(tr("This note changed", "یادداشت تغییر کرده است")) },
+        if (conflict) AlertDialog(onDismissRequest = {},title = { ExcludeWindowScrollCapture(); Text(tr("This note changed", "یادداشت تغییر کرده است")) },
             text = { Text(tr("Keep the latest version and save your edits separately without a project or reminder?", "نسخهٔ تازه دست‌نخورده می‌ماند. متن شما در یادداشتی جدا، بدون پروژه و یادآور ذخیره شود؟")) },
             confirmButton = { TextButton({
                 busy = true
@@ -712,7 +713,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 }
             },enabled = !busy && !speech.listening) { Text(tr("Save a copy", "ذخیرهٔ کپی")) } },
             dismissButton = { TextButton({ close(null) },enabled = !busy) { Text(tr("Discard my changes", "صرف‌نظر از تغییرات من")) } })
-        if (delete) AlertDialog(onDismissRequest = { delete = false },title = { Text(tr("Delete this note and its reminder?", "یادداشت و یادآور آن حذف شوند؟")) },
+        if (delete) AlertDialog(onDismissRequest = { delete = false },title = { ExcludeWindowScrollCapture(); Text(tr("Delete this note and its reminder?", "یادداشت و یادآور آن حذف شوند؟")) },
             confirmButton = { TextButton({ leave(true) }) { Text(tr("Delete permanently", "حذف دائمی")) } },dismissButton = { TextButton({ delete = false }) { Text(tr("Cancel", "لغو")) } })
     }
 }
@@ -723,7 +724,7 @@ private fun NoteReminder(value: Long?,zone: ZoneId,close: () -> Unit,set: (Long?
     var day by remember { mutableStateOf(first.toLocalDate().takeIf { SolarDate.supports(it) }?.let { SolarDate.from(it).numeric().faDigits() }.orEmpty()) }
     var time by remember { mutableStateOf(first.format(DateTimeFormatter.ofPattern("HH:mm")).faDigits()) }
     val at = runCatching { SolarDate.parse(day)?.atTime(LocalTime.parse(Persian.normalize(time)))?.atZone(zone)?.toInstant()?.toEpochMilli() }.getOrNull()
-    AlertDialog(onDismissRequest = close,title = { Text(tr("Note reminder", "یادآور یادداشت")) },text = {
+    AlertDialog(onDismissRequest = close,title = { ExcludeWindowScrollCapture(); Text(tr("Note reminder", "یادآور یادداشت")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row { for (minutes in listOf(15,60,1440)) TextButton({ set(ZonedDateTime.now(zone).let { if (minutes == 1440) it.plusDays(1) else it.plusMinutes(minutes.toLong()) }.toInstant().toEpochMilli()) }) {
                 Text(when (minutes) { 15 -> tr("15 minutes", "۱۵ دقیقه"); 60 -> tr("1 hour", "یک ساعت"); else -> tr("Tomorrow", "فردا") })
@@ -743,7 +744,7 @@ private fun NoteOptions(dao: Records,prefs: Map<String,String>,close: () -> Unit
     var values by remember { mutableStateOf(prefs.filterKeys { it.startsWith("note.") }) }
     val dictionary = values["note.words"].orEmpty()
     val valid = remember(dictionary) { SpeechDictionary(dictionary).valid }
-    AlertDialog(onDismissRequest = close,title = { Text(tr("Note settings", "تنظیمات یادداشت")) },text = {
+    AlertDialog(onDismissRequest = close,title = { ExcludeWindowScrollCapture(); Text(tr("Note settings", "تنظیمات یادداشت")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((key,label) in mapOf("note.preview" to tr("Open smart preview after dictation", "باز کردن پیش‌نمایش هوشمند پس از دیکته"), "note.context" to tr("Use earlier phrases in this note for suggestions", "پیشنهاد واژه با توجه به عبارت‌های قبلی همین یادداشت"),"note.clean" to tr("Remove filler words", "حذف مکث‌های نوشتاری"),"note.commands" to tr("Punctuation commands", "فرمان‌های نگارشی"),"note.spacing" to tr("Persian half-spaces (می‌روم، کتاب‌ها)", "نیم‌فاصلهٔ فارسی (می‌روم، کتاب‌ها)"),"note.paragraph" to tr("New paragraph after a pause", "پاراگراف بعد از مکث"),"note.private" to tr("Hide title in notifications", "پنهان کردن عنوان اعلان"))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -780,7 +781,7 @@ internal fun SmartReview(original: String,phrases: List<SpeechPhrase>,prefs: Map
     }
     val candidate = suggestion
     val valid = candidate != null && candidate.isNotBlank() && candidate != original && candidate.length <= available
-    AlertDialog(onDismissRequest=dismiss,title={ Text(tr("Smart formatting", "ویرایش هوشمند")) },text={
+    AlertDialog(onDismissRequest=dismiss,title={ ExcludeWindowScrollCapture(); Text(tr("Smart formatting", "ویرایش هوشمند")) },text={
         Column {
             Text(tr("Only this dictation. Check numbers and times before applying.",
                 "فقط دیکتهٔ اخیر تغییر می‌کند. مبلغ‌ها و ساعت‌ها را بررسی کنید."),style=MaterialTheme.typography.bodySmall)

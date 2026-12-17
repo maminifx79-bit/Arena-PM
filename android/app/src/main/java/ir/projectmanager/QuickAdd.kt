@@ -1107,7 +1107,7 @@ private fun SuggestionEditor(value: Suggestion,projects: List<Project>,sections:
     }
     val time = runCatching { LocalTime.parse(Persian.normalize(hour)) }.getOrNull()
     val valid = row.title.isNotBlank() && row.newProject?.isBlank() != true && (row.repeat == null || day != null) && (date.isBlank() || day != null) && (hour.isBlank() || (time != null && day != null)) && (row.reminder == null || time != null)
-    AlertDialog(onDismissRequest = close, title = { Text(tr("Edit task", "ویرایش کار")) },text = {
+    AlertDialog(onDismissRequest = close, title = { ExcludeWindowScrollCapture(); Text(tr("Edit task", "ویرایش کار")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Field(tr("Title", "عنوان"),row.title) { row = row.copy(title = it) }
             if (row.newProject != null) Field(tr("New project name", "نام پروژهٔ جدید"),row.newProject.orEmpty()) { row = row.copy(newProject = it.take(80)) }
@@ -1174,7 +1174,7 @@ internal fun Alternatives(phrases: List<SpeechPhrase>, showAll: Boolean = false,
                     leadingIcon={ Icon(Icons.Rounded.Edit,tr("Edit phrase", "ویرایش عبارت")) },label={ Text(marked) })
                 if (editing) {
                     var draft by remember { mutableStateOf(item.text) }
-                    AlertDialog(onDismissRequest={ editing=false },title={ Text(tr("Edit phrase", "ویرایش عبارت")) },text={
+                    AlertDialog(onDismissRequest={ editing=false },title={ ExcludeWindowScrollCapture(); Text(tr("Edit phrase", "ویرایش عبارت")) },text={
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             EditorOutline(draft,{ if (it.length <= maxOf(2000,item.text.length)) draft=it.replace('\n',' ').replace('\r',' ') },
                                 modifier=Modifier.fillMaxWidth().testTag("speechCorrection"),limit=maxOf(2000,item.text.length),onePhrase=true,minLines=2,maxLines=6)

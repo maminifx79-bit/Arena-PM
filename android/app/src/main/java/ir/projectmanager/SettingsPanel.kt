@@ -53,6 +53,7 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
         AdaptiveMemory.stats(prefs)
     }
     Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ExcludeWindowScrollCapture()
         if (onlineSetup) OnlineSetupDialog(dao, onlineAssist, { onlineSetup = false }) { enabled ->
             onlineSetup = false
             vaultVersion++

@@ -17,6 +17,7 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 internal fun AboutPanel(close: () -> Unit) {
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ExcludeWindowScrollCapture()
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

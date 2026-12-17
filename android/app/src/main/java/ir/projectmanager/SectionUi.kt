@@ -59,7 +59,7 @@ fun SectionTitle(row: Section, count: Int, folded: Boolean, toggle: () -> Unit, 
         }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    if (remove) AlertDialog(onDismissRequest = { remove = false },title = { Text(tr("Delete ${row.name}?", "حذف ${row.name}؟")) },
+    if (remove) AlertDialog(onDismissRequest = { remove = false },title = { ExcludeWindowScrollCapture(); Text(tr("Delete ${row.name}?", "حذف ${row.name}؟")) },
         text = { Text(tr("Its tasks will stay in this project without a section.", "کارهای آن در همین پروژه و بدون سکشن باقی می‌مانند.")) },
         confirmButton = { TextButton({ remove = false; scope.launch { dao.removeSection(row.id) } }) { Text(tr("Delete section", "حذف سکشن")) } },
         dismissButton = { TextButton({ remove = false }) { Text(tr("Cancel", "انصراف")) } })
@@ -72,7 +72,7 @@ fun SectionDialog(row: Section, duplicate: Boolean, projects: List<Project>, dao
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(onDismissRequest = { if (!busy) close() },title = { Text(if (duplicate) tr("Duplicate section", "کپی سکشن") else if (row.name.isBlank()) tr("New section", "سکشن جدید") else tr("Edit section", "ویرایش سکشن")) },text = {
+    AlertDialog(onDismissRequest = { if (!busy) close() },title = { ExcludeWindowScrollCapture(); Text(if (duplicate) tr("Duplicate section", "کپی سکشن") else if (row.name.isBlank()) tr("New section", "سکشن جدید") else tr("Edit section", "ویرایش سکشن")) },text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorOutline(name,{ name = it.take(80); error = false },Modifier.testTag("sectionName"),limit=80,label = { Text(tr("Section name", "نام سکشن")) },singleLine = true)
             Choice(tr("Project", "پروژه"),owner,projects.filterNot { it.is_archived }.associate { it.id to it.displayName }) { owner = it }

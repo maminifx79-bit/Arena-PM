@@ -23,6 +23,28 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
+internal fun ExcludeWindowScrollCapture() {
+    if (android.os.Build.VERSION.SDK_INT in 31..35) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        SideEffect {
+            val hint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE or
+                android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
+            var current: android.view.ViewParent? = view
+            while (current is android.view.View) {
+                if (current.scrollCaptureHint != hint) current.scrollCaptureHint = hint
+                val p = current.parent
+                if (p is androidx.compose.ui.window.DialogWindowProvider) {
+                    val w = p.window
+                    if (w.decorView.scrollCaptureHint != hint) w.decorView.scrollCaptureHint = hint
+                }
+                current = p
+            }
+            if (view.rootView.scrollCaptureHint != hint) view.rootView.scrollCaptureHint = hint
+        }
+    }
+}
+
+@Composable
 private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, persist: suspend (Boolean) -> Unit,
                  deletion: (@Composable () -> Unit)?, fields: @Composable ColumnScope.() -> Unit) {
     var confirming by remember { mutableStateOf(false) }
@@ -49,6 +71,7 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
         }
     }
     Dialog(onDismissRequest = { if (!saving) close(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ExcludeWindowScrollCapture()
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
                 Row(Modifier.height(66.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -67,7 +90,7 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
             }
         }
         if (confirming && deletion != null) AlertDialog(onDismissRequest = { confirming = false },
-            title = { Text(tr("Delete this item?", "حذف را تأیید می‌کنید؟")) }, text = deletion,
+            title = { ExcludeWindowScrollCapture(); Text(tr("Delete this item?", "حذف را تأیید می‌کنید؟")) }, text = deletion,
             confirmButton = { TextButton({ submit(true) }, enabled = !saving) { Text(tr("Confirm deletion", "تأیید حذف")) } },
             dismissButton = { TextButton({ confirming = false }) { Text(tr("Cancel", "انصراف")) } })
     }

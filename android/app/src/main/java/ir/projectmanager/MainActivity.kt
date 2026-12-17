@@ -553,7 +553,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         val trashedCount = filtered.size
         AlertDialog(
             onDismissRequest = { confirmEmptyTrash = false },
-            title = { Text(tr("Empty trash?", "خالی کردن سطل بازیابی؟")) },
+            title = { ExcludeWindowScrollCapture(); Text(tr("Empty trash?", "خالی کردن سطل بازیابی؟")) },
             text = { Text(tr("Permanently delete $trashedCount trashed task(s)? This cannot be undone.", "همهٔ $trashedCount کار داخل سطل بازیابی برای همیشه حذف شوند؟ این کار قابل بازگشت نیست.").faDigits()) },
             confirmButton = {
                 TextButton({
@@ -572,7 +572,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     trashItem?.let { item ->
         AlertDialog(
             onDismissRequest = { trashItem = null },
-            title = { Text(item.title,maxLines = 2,overflow = TextOverflow.Ellipsis) },
+            title = { ExcludeWindowScrollCapture(); Text(item.title,maxLines = 2,overflow = TextOverflow.Ellipsis) },
             text = { Text(tr("Restore this task or delete it permanently?", "این کار بازیابی شود یا برای همیشه حذف شود؟")) },
             confirmButton = {
                 TextButton({

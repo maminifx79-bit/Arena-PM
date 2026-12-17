@@ -71,6 +71,7 @@ internal fun SpeechGuidePanel(close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ExcludeWindowScrollCapture()
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

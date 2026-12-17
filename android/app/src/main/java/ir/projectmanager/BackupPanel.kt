@@ -50,7 +50,7 @@ fun BackupPanel(close: () -> Unit) {
             requireNotNull(ctx.contentResolver.openInputStream(uri)).use { Backup.read(it) }
         }
     }
-    AlertDialog(onDismissRequest = { if (!busy) close() },title = { Text(tr("Backup & export", "پشتیبان‌گیری و خروجی")) }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) close() },title = { ExcludeWindowScrollCapture(); Text(tr("Backup & export", "پشتیبان‌گیری و خروجی")) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(tr("Backups include notes, note projects, projects, sections, tasks, subtasks, tags and reminders. Personal settings are excluded. Files are not encrypted. Keep them somewhere safe.", "پشتیبان شامل یادداشت‌ها و پروژه‌هایشان، پروژه‌ها، سکشن‌ها، کارها، زیرکارها، برچسب‌ها و یادآورهاست. تنظیمات شخصی منتقل نمی‌شوند. فایل رمزگذاری نشده است؛ آن را در محل امن نگه دارید."))
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

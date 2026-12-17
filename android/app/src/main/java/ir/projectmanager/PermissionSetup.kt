@@ -74,7 +74,7 @@ internal fun PermissionSetup(firstRun: Boolean = false) {
         }
     }
     if (!open) return
-    AlertDialog(onDismissRequest = { finish() },title = { Text(tr("App permissions","مجوزهای برنامه")) },text = {
+    AlertDialog(onDismissRequest = { finish() },title = { ExcludeWindowScrollCapture(); Text(tr("App permissions","مجوزهای برنامه")) },text = {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(tr("Notifications deliver reminders. The microphone is only used when you start dictation. You can skip either and keep typing.",
                 "اعلان برای یادآوری است. میکروفون فقط وقتی خودتان گفتار را شروع کنید استفاده می‌شود. می‌توانید هرکدام را رد کنید و همچنان تایپ کنید."))
