@@ -9,41 +9,44 @@ permissions:
 jobs:
   paired:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compare exactly the same 16 kHz frames
+      - name: Compare candidate offline Persian models on paired 16 kHz audio
         run: |
           set -eo pipefail
           cd "$RUNNER_TEMP"
           trap 'echo "::error::benchmark failed at line $LINENO"' ERR
           get() {
             curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$1/$2" -o "$2"
-            echo "$3  $2" | sha256sum -c -
-            if [[ $2 == *.bz2 ]]; then tar -xjf "$2"; fi
+            if [ -n "${3:-}" ]; then echo "$3  $2" | sha256sum -c -; fi
+            if [[ $2 == *.bz2 ]]; then
+              tar -xjf "$2"
+              rm -f "$2"
+            fi
           }
-          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-rizeh-v1.0-non-streaming-int8-2026-06-26.tar.bz2 649184fb68e12cfba7146d3ce98d14225771bcbaa54c25df20b23f22c93b3391
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
-          get v2.0.4 sherpa-onnx-static-link-onnxruntime-2.0.4.aar 0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087
-          unzip -l *.aar | grep -E '\.so$|classes.jar' | sed 's/^/::notice::/'
-          for d in sherpa-*/; do sha256sum "$d"*onnx "$d"tokens.txt | sed 's/^/::notice::/'; grep -i -m2 license "${d}"README* | sed 's/^/::notice::/' || true; done
+          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26.tar.bz2 34a045797b95371b791ca86e336198d27ae7fe6320b37f2615889bb97d134439
+          get asr-models sherpa-onnx-whisper-base.tar.bz2
+          get asr-models sherpa-onnx-whisper-small.tar.bz2
+          get asr-models sherpa-onnx-whisper-turbo.tar.bz2
+          for d in sherpa-onnx-*/; do
+            echo "::notice::FILES $d: $(ls -lh "$d"*.onnx "$d"*tokens.txt 2>/dev/null | awk '{print $9":"$5}' | tr '\n' ' ')"
+          done
           get tts-models vits-piper-fa_IR-ganji-medium-int8.tar.bz2 2ae4658c3a69ef4f92e09d0014f4af31ca6c95e9ae417de3c34544b5e3a98120
           get tts-models vits-piper-fa_IR-reza_ibrahim-medium-int8.tar.bz2 82d19a4011d6ca75a755057adff6480eb2e8bacf0c5edb7dad788cd3168234ca
           curl -fLsS --retry 3 https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-3/Project-Manager.apk -o pm3.apk
           echo 'd63a7db8194c0607e5c0f42fd439726ba69930a20b769e19342c8500088611cf  pm3.apk' | sha256sum -c -
           unzip -p pm3.apk assets/fa.zip > fa.zip
           unzip -q fa.zip
+          rm -f pm3.apk fa.zip
           pip install piper-phonemize==1.1.0 sherpa-onnx==2.0.4 vosk==0.3.45 numpy==2.2.6 onnx==1.19.0
-          python -u "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" 2>&1 | tee voice.log || { tail -10 voice.log | sed 's/^/::error::/'; exit 1; }
-      - name: Accuracy per condition
-        run: grep SCORES "$RUNNER_TEMP/voice.log" | sed 's/^/::notice::/'
-      - name: Inspect task outputs
-        run: grep '|' "$RUNNER_TEMP/voice.log" | head -10 | sed 's/^/::notice::/'
-      - name: Inspect note outputs
-        run: grep '|' "$RUNNER_TEMP/voice.log" | tail -10 | sed 's/^/::notice::/'
+          python -u "$GITHUB_WORKSPACE/scripts/speech_benchmark.py" 2>&1 | tee voice.log || { tail -20 voice.log | sed 's/^/::error::/'; exit 1; }
+      - name: Per-condition summary
+        run: grep '^SCORES' "$RUNNER_TEMP/voice.log" | sed 's/^/::notice::/'
       - uses: actions/upload-artifact@v6
         if: always()
         with:
