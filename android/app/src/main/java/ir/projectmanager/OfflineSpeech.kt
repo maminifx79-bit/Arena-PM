@@ -108,6 +108,9 @@ internal object PersianModel {
 
     private fun openShenava(context: Context): OfflineRecognizer? {
         return try {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            } catch (_: Throwable) {}
             val dir = shenavaFiles(context) ?: return null
             OfflineRecognizer(
                 assetManager = null,
@@ -140,7 +143,6 @@ internal object PersianModel {
         if (loadedShenava != null || shenavaJob?.isActive == true) return
         val appContext = context.applicationContext
         shenavaJob = cleanup.launch(shenavaIo) {
-            delay(350)
             if (loadedShenava == null) {
                 loadedShenava = openShenava(appContext)
             }
@@ -150,22 +152,27 @@ internal object PersianModel {
     suspend fun session(context: Context, notes: Boolean = false, enhanced: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
+            val appContext = context.applicationContext
             try {
                 val model = loaded ?: Model(files(context).absolutePath).also { loaded = it }
-                warmShenavaAsync(context)
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
                     // Allow a mid-sentence hesitation before committing the phrase.
                     recognizer.setEndpointerDelays(10f,if (notes) 1.35f else 1.25f,15f)
-                    block(PersianDecoder(recognizer, model, { loadedShenava }, notes, enhanced))
+                    block(PersianDecoder(recognizer, model, { loadedShenava }, { warmShenavaAsync(appContext) }, notes, enhanced))
                 }
             } finally {
+                if (loadedShenava == null) {
+                    shenavaJob?.cancel()
+                    shenavaJob = null
+                }
                 idle = cleanup.launch {
                     delay(60000)
                     lock.withLock {
                         ensureActive()
                         shenavaJob?.cancel()
+                        shenavaJob = null
                         loaded?.close()
                         loaded = null
                         loadedShenava?.release()
@@ -309,6 +316,7 @@ internal class PersianDecoder(
     private val engine: Recognizer,
     private val model: Model,
     private val shenavaProvider: () -> OfflineRecognizer? = { null },
+    private val warmShenava: () -> Unit = {},
     private val notes: Boolean = false,
     private val enhanced: Boolean = false,
 ) {
@@ -320,11 +328,16 @@ internal class PersianDecoder(
     private val buffer = ShortArray(16000*24)
     private var length = 0
     private var overflow = false
+    private var warmed = false
     fun feed(samples: ShortArray): Transcript? {
         if (samples.size > buffer.size-length) overflow = true
         if (!overflow) {
             samples.copyInto(buffer,length)
             length += samples.size
+        }
+        if (!warmed && hasVoiceEnergy(samples, samples.size)) {
+            warmed = true
+            warmShenava()
         }
         return if (engine.acceptWaveForm(samples,samples.size)) resolve(engine.result) else null
     }
