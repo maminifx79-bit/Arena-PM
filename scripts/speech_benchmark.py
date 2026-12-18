@@ -2,6 +2,7 @@
 import difflib
 import gc
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -155,18 +156,18 @@ def eval_texts(outs, subset_filter=None):
     return 100.0 * ce / ct, ce, ct, 100.0 * we / wt, we, wt
 
 
-def preprocess_for_neural(samples: np.ndarray) -> np.ndarray:
+def preprocess_gentle(samples: np.ndarray) -> np.ndarray:
     x = samples.astype(np.float32)
     if x.size == 0:
         return x
     x = x - np.mean(x)
-    peak = float(np.max(np.abs(x)))
-    if peak > 160.0:
-        target_peak = 0.72 * 32768.0
-        gain = min(target_peak / peak, 3.0)
+    # Use 99th percentile so single noise spikes don't distort gain, and only boost truly quiet audio
+    p99 = float(np.percentile(np.abs(x), 99))
+    if 120.0 < p99 < 6000.0:
+        target = 0.45 * 32768.0
+        gain = min(target / p99, 4.0)
         x = np.clip(x * gain, -32767.0, 32767.0)
-    x = x / 32768.0
-    return np.pad(x, (3200, 4800))
+    return x / 32768.0
 
 
 def run_vosk_model(model_dir):
@@ -203,18 +204,30 @@ v_details = run_vosk_model(next(Path().glob('vosk-model*')))
 k_dir = next(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*'))
 k_model = next(k_dir.glob('*int8*.onnx'))
 rec = so.OfflineRecognizer.from_nemo_ctc(str(k_model), str(k_dir / 'tokens.txt'), num_threads=4)
-k_raw, k_norm = [], []
+k_raw, k_gentle = [], []
 for _, _, _, _, samples in corpus:
     s1 = rec.create_stream()
     s1.accept_waveform(16000, samples.astype(np.float32) / 32768.0)
     rec.decode_stream(s1)
     k_raw.append(s1.result.text.strip().replace('\u2581', ' ').replace('ي', 'ی').replace('ك', 'ک'))
     s2 = rec.create_stream()
-    s2.accept_waveform(16000, preprocess_for_neural(samples))
+    s2.accept_waveform(16000, preprocess_gentle(samples))
     rec.decode_stream(s2)
-    k_norm.append(s2.result.text.strip().replace('\u2581', ' ').replace('ي', 'ی').replace('ك', 'ک'))
+    k_gentle.append(s2.result.text.strip().replace('\u2581', ' ').replace('ي', 'ی').replace('ك', 'ک'))
 del rec
 gc.collect()
+
+
+DOMAIN_KEYWORDS = {
+    'پروژه', 'بخش', 'سکشن', 'ساعت', 'دقیقه', 'فردا', 'امروز', 'پسفردا',
+    'دیروز', 'امشب', 'شنبه', 'یکشنبه', 'دوشنبه', 'سهشنبه', 'چهارشنبه',
+    'پنجشنبه', 'جمعه', 'اولویت', 'فوری', 'مهم', 'یادآوری', 'گزارش',
+    'قرارداد', 'فاکتور', 'جلسه', 'یادداشت',
+}
+
+
+def strip_punct(tok):
+    return tok.strip('،,.؛:!؟«»()[]"\'').replace('\u2581', '')
 
 
 def word_hybrid_old(vosk_words, k_txt, thresh=0.92):
@@ -242,29 +255,25 @@ def word_hybrid_old(vosk_words, k_txt, thresh=0.92):
     return ' '.join(out)
 
 
-def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.92, allow_char_repair=True):
+def word_hybrid_v2(vosk_words, vosk_alts, k_txt, thresh=0.92, use_nbest=True, use_domain=True):
     v_tokens = [w.replace('ي', 'ی').replace('ك', 'ک') for w, _ in vosk_words if w]
     v_confs = [c for w, c in vosk_words if w]
-    k_tokens = [w.replace('ي', 'ی').replace('ك', 'ک') for w in k_txt.replace('\u2581', ' ').split() if w]
+    # Clean stray punctuation attached by NeMo CTC to word tokens during alignment
+    k_tokens = [strip_punct(w.replace('ي', 'ی').replace('ك', 'ک')) for w in k_txt.replace('\u2581', ' ').split()]
+    k_tokens = [w for w in k_tokens if w]
     if not v_tokens:
         return ' '.join(k_tokens)
     if not k_tokens:
         return ' '.join(v_tokens)
 
-    alt_words = set()
-    for alt in vosk_alts:
-        for w in alt.split():
-            alt_words.add(loose_key(w))
-
+    alt_phrases = [loose_key(a) for a in vosk_alts[1:]]
     v_keys = [loose_key(w) for w in v_tokens]
     k_keys = [loose_key(w) for w in k_tokens]
     sm = difflib.SequenceMatcher(None, v_keys, k_keys)
     out = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == 'equal':
-            for vi, kj in zip(range(i1, i2), range(j1, j2)):
-                vt, kt = v_tokens[vi], k_tokens[kj]
-                out.append(kt if '\u200c' in kt and '\u200c' not in vt else vt)
+            out.extend(v_tokens[i1:i2])
         elif tag == 'insert':
             out.extend(k_tokens[j1:j2])
         elif tag == 'delete':
@@ -277,17 +286,17 @@ def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.92, allow_char_repa
             v_join = loose_key(''.join(v_seg))
             k_join = loose_key(''.join(k_seg))
             if v_join == k_join:
-                out.extend(k_seg if len(k_seg) <= len(v_seg) else v_seg)
+                out.extend(v_seg)
                 continue
             min_conf = min(v_confs[i1:i2], default=0.0)
-            avg_conf = sum(v_confs[i1:i2]) / max(1, i2 - i1)
-            sim = difflib.SequenceMatcher(None, v_join, k_join).ratio()
-            k_in_alts = all(loose_key(w) in alt_words for w in k_seg)
-            if allow_char_repair and k_in_alts and min_conf < 0.96:
-                out.extend(k_seg)
-            elif allow_char_repair and sim >= 0.72 and len(v_join) > len(k_join) and avg_conf >= 0.75:
-                out.extend(v_seg)
-            elif allow_char_repair and sim >= 0.72 and len(k_join) > len(v_join) and min_conf < 0.96:
+            # Check if Shenava's exact segment + surrounding anchor appears in a Vosk N-best alternative
+            left_anchor = v_keys[i1 - 1] if i1 > 0 else ''
+            right_anchor = v_keys[i2] if i2 < len(v_keys) else ''
+            k_ctx = f'{left_anchor}{k_join}{right_anchor}'
+            v_ctx = f'{left_anchor}{v_join}{right_anchor}'
+            in_nbest = use_nbest and k_join and any(k_ctx in p for p in alt_phrases) and not any(v_ctx in p for p in alt_phrases)
+            has_k_domain = use_domain and any(loose_key(w) in DOMAIN_KEYWORDS for w in k_seg) and not any(loose_key(w) in DOMAIN_KEYWORDS for w in v_seg)
+            if in_nbest or (has_k_domain and min_conf < 0.96):
                 out.extend(k_seg)
             elif min_conf < thresh:
                 out.extend(k_seg)
@@ -307,19 +316,13 @@ def fmt(name, outs):
 summary = [
     fmt('vosk_v3', [d[0] for d in v_details]),
     fmt('k_int8_raw', k_raw),
-    fmt('k_int8_norm', k_norm),
-    fmt('OLD(int8_raw)', [word_hybrid_old(vw, k, 0.92) for (_, _, _, vw, _), k in zip(v_details, k_raw)]),
-    fmt('OLD(int8_norm)', [word_hybrid_old(vw, k, 0.92) for (_, _, _, vw, _), k in zip(v_details, k_norm)]),
-    fmt('SMART_no_repair(int8_norm@0.92)', [word_hybrid_smart(vw, va, k, 0.92, False) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
-    fmt('SMART(int8_norm@0.92)', [word_hybrid_smart(vw, va, k, 0.92, True) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
-    fmt('SMART(int8_norm@0.88)', [word_hybrid_smart(vw, va, k, 0.88, True) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
+    fmt('k_int8_gentle', k_gentle),
+    fmt('OLD(raw)', [word_hybrid_old(vw, k, 0.92) for (_, _, _, vw, _), k in zip(v_details, k_raw)]),
+    fmt('OLD(gentle)', [word_hybrid_old(vw, k, 0.92) for (_, _, _, vw, _), k in zip(v_details, k_gentle)]),
+    fmt('V2_punct_zwnj(gentle@0.92)', [word_hybrid_v2(vw, va, k, 0.92, False, False) for (_, _, _, vw, va), k in zip(v_details, k_gentle)]),
+    fmt('V2_nbest(gentle@0.92)', [word_hybrid_v2(vw, va, k, 0.92, True, False) for (_, _, _, vw, va), k in zip(v_details, k_gentle)]),
+    fmt('V2_full(gentle@0.92)', [word_hybrid_v2(vw, va, k, 0.92, True, True) for (_, _, _, vw, va), k in zip(v_details, k_gentle)]),
+    fmt('V2_full(gentle@0.94)', [word_hybrid_v2(vw, va, k, 0.94, True, True) for (_, _, _, vw, va), k in zip(v_details, k_gentle)]),
 ]
-print('::notice::METRICS || ' + ' || '.join(summary), flush=True)
-
-errs = []
-for (spk, kind, mode, ref, _), (vt, _, _, vw, va), kt in zip(corpus, v_details, k_norm):
-    fused = word_hybrid_smart(vw, va, kt, 0.92, True)
-    if norm(fused) != norm(ref) and len(errs) < 20:
-        errs.append(f'[{kind}/{mode}] R="{ref}" | V="{vt}" | K="{kt}" | F="{fused}"')
-for idx in range(0, len(errs), 3):
-    print('::notice::ERRS: ' + ' /// '.join(errs[idx:idx + 3]), flush=True)
+for line in summary:
+    print('::notice::' + line, flush=True)
