@@ -75,7 +75,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                       dictionary: String = "", noteDictionary: String = "", enhanced: Boolean = false,
                       projectKeys: Set<String> = emptySet(), recordAudio: Boolean = false,
                       onlineAssist: Boolean = false, adaptiveWords: String = "",
-                      adaptivePatterns: String = "",
+                      adaptivePatterns: String = "", wordHints: Set<String> = emptySet(),
                       onWords: (String) -> Unit): Dictation {
     val ctx = LocalContext.current
     val voice = remember { Dictation() }
@@ -87,6 +87,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val learnedPatternsRaw by rememberUpdatedState(adaptivePatterns)
     val useOnlineSpeech by rememberUpdatedState(onlineAssist)
     val names by rememberUpdatedState(projectKeys)
+    val hintWords by rememberUpdatedState(wordHints)
     val captureAudio by rememberUpdatedState(recordAudio)
     val receive by rememberUpdatedState(onWords)
     val keepGoing by rememberUpdatedState(continuous)
@@ -227,7 +228,22 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                     if (voice.activeEngine.isBlank()) {
                         voice.activeEngine = if (customAudioStt) "custom_ai" else "offline_vosk"
                     }
-                    PersianModel.session(ctx.applicationContext,notes,enhanced) { decoder ->
+                    val preferredWords = buildSet {
+                        addAll(hintWords)
+                        addAll(names)
+                        for (src in listOf(dictionary, noteDictionary, learnedRaw)) {
+                            for (line in src.lineSequence()) {
+                                val rhs = line.substringAfter('=', "").trim()
+                                if (rhs.isNotBlank()) {
+                                    for (tok in rhs.split(' ', '\t')) {
+                                        if (tok.length >= 2) add(tok)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val pendingBridgeJobs = mutableListOf<Job>()
+                    PersianModel.session(ctx.applicationContext, notes, enhanced, preferredWords) { decoder ->
                         if (stop.get()) return@session
                         if (useOnlineSpeech) {
                             cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
@@ -248,7 +264,7 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                                     hasWords = true
                                     if (!keepGoing) stop.set(true)
                                 }
-                                if (!notes && frames-lastText >= (if (hasWords) (if (keepGoing) 150 else 70) else 220)) stop.set(true)
+                                if (!notes && frames-lastText >= (if (hasWords) (if (keepGoing) 160 else 85) else 220)) stop.set(true)
                                 val peak = chunk.maxOf { abs(it.toInt()) }
                                 val nextLevel = (peak/8000f).coerceIn(0f,1f)
                                 withContext(Dispatchers.Main) {
@@ -259,19 +275,25 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                             if (notes && useOnlineSpeech && useful && cloudBridge != null && !stop.get()) {
                                 val finishedBridge = cloudBridge
                                 cloudBridge = null
-                                val segAlts = finishedBridge?.finishAndCollect().orEmpty()
-                                if (segAlts.isNotEmpty()) cloudCollected.addAll(segAlts)
+                                if (finishedBridge != null) {
+                                    pendingBridgeJobs += scope.launch(Dispatchers.IO) {
+                                        val segAlts = finishedBridge.finishAndCollect()
+                                        if (segAlts.isNotEmpty()) synchronized(cloudCollected) { cloudCollected.addAll(segAlts) }
+                                    }
+                                }
                                 cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
                             }
                         }
                         val tail = decoder.finish()
                         val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
                         cloudBridge = null
-                        if (cloudAlts.isNotEmpty()) cloudCollected.addAll(cloudAlts)
+                        pendingBridgeJobs.joinAll()
+                        if (cloudAlts.isNotEmpty()) synchronized(cloudCollected) { cloudCollected.addAll(cloudAlts) }
                         flushChunk(3200)
                         val finishedChunks = wavChunks.toList()
+                        val mergedCloudAlts = synchronized(cloudCollected) { cloudCollected.toList() }
                         withContext(Dispatchers.Main) {
-                            voice.cloudAlternatives = (voice.cloudAlternatives + cloudCollected).distinctBy(Persian::key)
+                            voice.cloudAlternatives = (voice.cloudAlternatives + mergedCloudAlts).distinctBy(Persian::key)
                             deliver(tail)
                             voice.recordedWav = finishedChunks.firstOrNull()
                             voice.recordedWavChunks = finishedChunks

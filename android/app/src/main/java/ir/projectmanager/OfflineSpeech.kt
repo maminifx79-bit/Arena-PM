@@ -111,16 +111,19 @@ internal object PersianModel {
     private fun openShenava(context: Context): OfflineRecognizer? {
         return try {
             try {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                android.os.Process.setThreadPriority(
+                    android.os.Process.THREAD_PRIORITY_DEFAULT + android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE
+                )
             } catch (_: Throwable) {}
             val dir = shenavaFiles(context) ?: return null
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
             OfflineRecognizer(
                 assetManager = null,
                 config = OfflineRecognizerConfig(
                     modelConfig = OfflineModelConfig(
                         nemo = OfflineNemoEncDecCtcModelConfig(model = dir.resolve("model.int8.onnx").absolutePath),
                         tokens = dir.resolve("tokens.txt").absolutePath,
-                        numThreads = 2,
+                        numThreads = threads,
                         provider = "cpu",
                     ),
                     decodingMethod = "greedy_search",
@@ -151,7 +154,25 @@ internal object PersianModel {
         }
     }
 
-    suspend fun session(context: Context, notes: Boolean = false, enhanced: Boolean = false, block: suspend (PersianDecoder) -> Unit) = withContext(Dispatchers.IO) {
+    private fun awaitShenava(context: Context, timeoutMs: Long = 2400L): OfflineRecognizer? {
+        loadedShenava?.let { return it }
+        if (shenavaJob == null) warmShenavaAsync(context)
+        val job = shenavaJob ?: return loadedShenava
+        if (job.isActive) {
+            runBlocking {
+                withTimeoutOrNull(timeoutMs) { job.join() }
+            }
+        }
+        return loadedShenava
+    }
+
+    suspend fun session(
+        context: Context,
+        notes: Boolean = false,
+        enhanced: Boolean = false,
+        preferredWords: Set<String> = emptySet(),
+        block: suspend (PersianDecoder) -> Unit,
+    ) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             val appContext = context.applicationContext
@@ -160,9 +181,20 @@ internal object PersianModel {
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
-                    // Allow a mid-sentence hesitation before committing the phrase.
-                    recognizer.setEndpointerDelays(10f,if (notes) 1.35f else 1.25f,15f)
-                    block(PersianDecoder(recognizer, model, { loadedShenava }, { warmShenavaAsync(appContext) }, notes, enhanced))
+                    // Allow a natural mid-sentence hesitation before committing the phrase.
+                    recognizer.setEndpointerDelays(10f, if (notes) 1.80f else 1.65f, 15f)
+                    block(
+                        PersianDecoder(
+                            engine = recognizer,
+                            model = model,
+                            shenavaProvider = { loadedShenava },
+                            warmShenava = { warmShenavaAsync(appContext) },
+                            awaitShenava = { awaitShenava(appContext) },
+                            notes = notes,
+                            enhanced = enhanced,
+                            preferredWords = preferredWords,
+                        )
+                    )
                 }
             } finally {
                 if (loadedShenava == null) {
@@ -233,13 +265,33 @@ internal data class Transcript(
 /** Word-level confidence-gated fusion between Vosk Kaldi streaming ASR and Shenava NeMo CTC. */
 internal object DualEngineFusion {
     private val spaces = Regex("\\s+")
+    private const val EDGE_PUNCT = "،,.؛:!؟«»()[]\"'"
+    private val defaultDomainKeys = setOf(
+        "پروژه", "بخش", "سکشن", "ساعت", "دقیقه", "فردا", "امروز", "پسفردا",
+        "دیروز", "امشب", "شنبه", "یکشنبه", "دوشنبه", "سهشنبه", "چهارشنبه",
+        "پنجشنبه", "جمعه", "اولویت", "فوری", "مهم", "یادآوری", "گزارش",
+        "قرارداد", "فاکتور", "جلسه", "یادداشت",
+    )
 
-    fun normalizeTokens(text: String): List<String> = text
+    private fun cleanToken(tok: String, stripPunct: Boolean): String {
+        val base = tok.replace('\u2581', ' ').replace('ي', 'ی').replace('ك', 'ک').trim()
+        if (!stripPunct) return base
+        return base.trim { it in EDGE_PUNCT || it.isWhitespace() }
+    }
+
+    private fun alignKey(tok: String): String =
+        cleanToken(tok, stripPunct = true)
+            .replace('ة', 'ه')
+            .replace('ۀ', 'ه')
+            .replace("\u200c", "")
+
+    fun normalizeTokens(text: String, stripPunct: Boolean = false): List<String> = text
         .replace('\u2581', ' ')
         .replace('ي', 'ی')
         .replace('ك', 'ک')
         .trim()
         .split(spaces)
+        .map { if (stripPunct) it.trim { ch -> ch in EDGE_PUNCT || ch.isWhitespace() } else it }
         .filter { it.isNotBlank() }
 
     fun merge(
@@ -247,19 +299,43 @@ internal object DualEngineFusion {
         voskText: String,
         shenavaText: String,
         threshold: Double = 0.92,
+        voskAlternatives: List<String> = emptyList(),
+        preferredWords: Set<String> = emptySet(),
+        stripShenavaPunct: Boolean = true,
     ): String {
-        val kTokens = normalizeTokens(shenavaText)
-        val vTokens = if (voskTokens.isNotEmpty()) voskTokens.map { it.word.replace('ي', 'ی').replace('ك', 'ک') } else normalizeTokens(voskText)
-        val vConfs = if (voskTokens.isNotEmpty()) voskTokens.map { it.conf } else List(vTokens.size) { 0.80 }
+        val kTokens = normalizeTokens(shenavaText, stripPunct = stripShenavaPunct)
+        val vTokens = if (voskTokens.isNotEmpty()) {
+            voskTokens.map { cleanToken(it.word, stripPunct = false) }.filter { it.isNotBlank() }
+        } else {
+            normalizeTokens(voskText, stripPunct = false)
+        }
+        val vConfs = if (voskTokens.isNotEmpty()) {
+            voskTokens.filter { cleanToken(it.word, stripPunct = false).isNotBlank() }.map { it.conf }
+        } else {
+            List(vTokens.size) { 0.80 }
+        }
         if (vTokens.isEmpty()) return kTokens.joinToString(" ")
         if (kTokens.isEmpty()) return vTokens.joinToString(" ")
+
+        val vKeys = vTokens.map(::alignKey)
+        val kKeys = kTokens.map(::alignKey)
+        val altTokenLists = voskAlternatives.map { alt ->
+            normalizeTokens(alt, stripPunct = true).map(::alignKey).filter { it.isNotEmpty() }
+        }.filter { it.isNotEmpty() }
+        val preferredKeys = buildSet {
+            addAll(defaultDomainKeys)
+            for (word in preferredWords) {
+                val k = alignKey(word)
+                if (k.isNotEmpty()) add(k)
+            }
+        }
 
         val n = vTokens.size
         val m = kTokens.size
         val dp = Array(n + 1) { IntArray(m + 1) }
         for (i in n - 1 downTo 0) {
             for (j in m - 1 downTo 0) {
-                dp[i][j] = if (vTokens[i] == kTokens[j]) dp[i + 1][j + 1] + 1
+                dp[i][j] = if (vKeys[i] == kKeys[j] && vKeys[i].isNotEmpty()) dp[i + 1][j + 1] + 1
                 else maxOf(dp[i + 1][j], dp[i][j + 1])
             }
         }
@@ -269,7 +345,7 @@ internal object DualEngineFusion {
         var j = 0
         while (i < n && j < m) {
             when {
-                vTokens[i] == kTokens[j] -> { anchors += i to j; i++; j++ }
+                vKeys[i] == kKeys[j] && vKeys[i].isNotEmpty() -> { anchors += i to j; i++; j++ }
                 dp[i + 1][j] >= dp[i][j + 1] -> i++
                 else -> j++
             }
@@ -293,14 +369,56 @@ internal object DualEngineFusion {
                         }
                     }
                     else -> {
+                        val vSeg = vTokens.subList(vi, ai)
+                        val kSeg = kTokens.subList(kj, aj)
+                        val vSegKeys = vKeys.subList(vi, ai)
+                        val kSegKeys = kKeys.subList(kj, aj)
+                        val vJoin = vSegKeys.joinToString("")
+                        val kJoin = kSegKeys.joinToString("")
                         val minConf = (vi until ai).minOf { vConfs[it] }
-                        if (minConf < threshold) out.addAll(kTokens.subList(kj, aj))
-                        else out.addAll(vTokens.subList(vi, ai))
+                        val avgConf = (vi until ai).sumOf { vConfs[it] } / (ai - vi).toDouble()
+
+                        if (vJoin.isNotEmpty() && vJoin == kJoin) {
+                            // Same underlying word(s) split differently (e.g. «می خوام» vs «می‌خوام»)
+                            val preferShenava = kSeg.size <= vSeg.size && kSeg.any { '\u200c' in it }
+                            out.addAll(if (preferShenava) kSeg else vSeg)
+                        } else {
+                            val leftAnchor = if (vi > 0) vKeys[vi - 1] else null
+                            val rightAnchor = if (ai < n) vKeys[ai] else null
+                            var inNbest = false
+                            if (kSegKeys.isNotEmpty() && altTokenLists.isNotEmpty()) {
+                                val mLen = kSegKeys.size
+                                for (altKeys in altTokenLists) {
+                                    if (altKeys.size < mLen) continue
+                                    for (pos in 0..(altKeys.size - mLen)) {
+                                        if (altKeys.subList(pos, pos + mLen) == kSegKeys) {
+                                            val leftOk = leftAnchor == null || (pos > 0 && altKeys[pos - 1] == leftAnchor)
+                                            val rightOk = rightAnchor == null || (pos + mLen < altKeys.size && altKeys[pos + mLen] == rightAnchor)
+                                            if (leftOk || rightOk) {
+                                                inNbest = true
+                                                break
+                                            }
+                                        }
+                                    }
+                                    if (inNbest) break
+                                }
+                            }
+                            val kDomain = kSegKeys.any { it in preferredKeys }
+                            val vDomain = vSegKeys.any { it in preferredKeys }
+                            val useShenava = when {
+                                kDomain && !vDomain && avgConf < 0.99 -> true
+                                vDomain && !kDomain && minConf >= 0.72 -> false
+                                inNbest && minConf < 0.985 -> true
+                                else -> minConf < threshold
+                            }
+                            out.addAll(if (useShenava) kSeg else vSeg)
+                        }
                     }
                 }
             }
             if (ai < n && aj < m) {
-                out.add(vTokens[ai])
+                val chosen = if ('\u200c' in kTokens[aj] && '\u200c' !in vTokens[ai]) kTokens[aj] else vTokens[ai]
+                out.add(chosen)
                 vi = ai + 1
                 kj = aj + 1
             } else {
@@ -319,15 +437,17 @@ internal class PersianDecoder(
     private val model: Model,
     private val shenavaProvider: () -> OfflineRecognizer? = { null },
     private val warmShenava: () -> Unit = {},
+    private val awaitShenava: () -> OfflineRecognizer? = { shenavaProvider() },
     private val notes: Boolean = false,
     private val enhanced: Boolean = false,
+    private val preferredWords: Set<String> = emptySet(),
 ) {
     init {
         // Short commands often start in the very first audio frame. Supply
         // quiet context at the edge, not between actual words of a sentence.
         engine.acceptWaveForm(ShortArray(3200),3200)
     }
-    private val buffer = ShortArray(16000*24)
+    private val buffer = ShortArray(16000*45)
     private var length = 0
     private var overflow = false
     private var warmed = false
@@ -336,6 +456,10 @@ internal class PersianDecoder(
         if (!overflow) {
             samples.copyInto(buffer,length)
             length += samples.size
+        }
+        if (!warmed && hasVoiceEnergy(samples, samples.size, 320)) {
+            warmed = true
+            warmShenava()
         }
         val ready = engine.acceptWaveForm(samples, samples.size)
         if (!warmed) {
@@ -358,12 +482,20 @@ internal class PersianDecoder(
         return resolve(engine.finalResult)
     }
 
-    private fun decodeShenava(samples: ShortArray, count: Int): String {
-        val rec = shenavaProvider() ?: return ""
+    private fun decodeShenava(rec: OfflineRecognizer, samples: ShortArray, count: Int): String {
         if (count < 4800) return ""
-        val padded = FloatArray(count + 4800)
+        var sum = 0.0
+        for (i in 0 until count) sum += samples[i]
+        val dc = (sum / count).toFloat()
+        var peak = 0f
         for (i in 0 until count) {
-            padded[3200 + i] = samples[i] / 32768f
+            val v = kotlin.math.abs(samples[i] - dc)
+            if (v > peak) peak = v
+        }
+        val gain = if (peak > 160f && peak < 0.72f * 32768f) minOf((0.72f * 32768f) / peak, 3.0f) else 1f
+        val padded = FloatArray(count + 8000)
+        for (i in 0 until count) {
+            padded[3200 + i] = (((samples[i] - dc) * gain) / 32768f).coerceIn(-1f, 1f)
         }
         return try {
             val stream = rec.createStream()
@@ -379,29 +511,59 @@ internal class PersianDecoder(
         }
     }
 
-    private fun hasVoiceEnergy(samples: ShortArray, count: Int): Boolean {
+    private fun hasVoiceEnergy(samples: ShortArray, count: Int, threshold: Int = 350): Boolean {
         var peak = 0
         for (i in 0 until count) {
             val v = kotlin.math.abs(samples[i].toInt())
             if (v > peak) peak = v
-            if (peak >= 450) return true
+            if (peak >= threshold) return true
         }
         return false
+    }
+
+    private fun voskAlternatives(): List<String> {
+        if (overflow || length < 3200 || length > 15 * 16000) return emptyList()
+        return runCatching {
+            Recognizer(model, 16000f).use { second ->
+                second.setMaxAlternatives(5)
+                if (notes) second.acceptWaveForm(ShortArray(3200), 3200)
+                second.acceptWaveForm(buffer, length)
+                if (notes) second.acceptWaveForm(ShortArray(9600), 9600)
+                val list = JSONObject(second.finalResult).optJSONArray("alternatives") ?: return emptyList()
+                (0 until list.length()).map { i ->
+                    list.getJSONObject(i).optString("text").trim().replace('ي', 'ی').replace('ك', 'ک')
+                }.filter { it.isNotBlank() }.distinctBy(Persian::key)
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
-            val shenava = shenavaProvider()
-            if (shenava == null && !warmed && primary.words.isNotBlank()) {
+            val hasSpeech = !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))
+            var shenava = shenavaProvider()
+            if (shenava == null && hasSpeech) {
                 warmed = true
                 warmShenava()
+                shenava = awaitShenava()
             }
-            if (shenava != null && !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))) {
-                val shenavaText = decodeShenava(buffer, length)
+            var cachedAlts: List<String>? = null
+            if (shenava != null && hasSpeech) {
+                val shenavaText = decodeShenava(shenava, buffer, length)
                 if (shenavaText.isNotBlank()) {
                     val voskText = primary.words
-                    val fused = DualEngineFusion.merge(primary.wordTokens, voskText, shenavaText)
+                    val minTokenConf = primary.wordTokens.minOfOrNull { it.conf } ?: 0.0
+                    if (primary.uncertain || minTokenConf < 0.96) {
+                        cachedAlts = voskAlternatives()
+                    }
+                    val fused = DualEngineFusion.merge(
+                        voskTokens = primary.wordTokens,
+                        voskText = voskText,
+                        shenavaText = shenavaText,
+                        voskAlternatives = cachedAlts.orEmpty(),
+                        preferredWords = preferredWords,
+                        stripShenavaPunct = !notes,
+                    )
                     if (fused.isNotBlank()) {
                         val alts = (listOfNotNull(voskText.takeIf { it.isNotBlank() }, shenavaText) + primary.alternatives)
                             .filter { Persian.key(it) != Persian.key(fused) }
@@ -430,9 +592,15 @@ internal class PersianDecoder(
                         decoder.acceptWaveForm(ShortArray(9600),9600)
                         Transcript.parse(decoder.finalResult)
                     }
-                    val cleanedShenava = if (shenava != null) decodeShenava(filtered, length) else ""
+                    val cleanedShenava = if (shenava != null) decodeShenava(shenava, filtered, length) else ""
                     val cleaned = if (cleanedShenava.isNotBlank()) {
-                        val cleanedFused = DualEngineFusion.merge(cleanedVosk.wordTokens, cleanedVosk.words, cleanedShenava)
+                        val cleanedFused = DualEngineFusion.merge(
+                            voskTokens = cleanedVosk.wordTokens,
+                            voskText = cleanedVosk.words,
+                            shenavaText = cleanedShenava,
+                            preferredWords = preferredWords,
+                            stripShenavaPunct = !notes,
+                        )
                         if (cleanedFused.isNotBlank()) cleanedVosk.copy(words = cleanedFused) else cleanedVosk
                     } else cleanedVosk
                     if (notes) primary = NoteAudio.choose(primary,cleaned)
@@ -443,16 +611,9 @@ internal class PersianDecoder(
             }
             if (overflow || length < 3200 || primary.words.isEmpty() ||
                 (!primary.uncertain && (notes || (!primary.confusableClock() && !hasDestinationMarker)))) return primary
-            val other = (primary.alternatives + Recognizer(model,16000f).use { second ->
-                second.setMaxAlternatives(5)
-                if (notes) second.acceptWaveForm(ShortArray(3200),3200)
-                second.acceptWaveForm(buffer,length)
-                if (notes) second.acceptWaveForm(ShortArray(9600),9600)
-                val list = JSONObject(second.finalResult).optJSONArray("alternatives") ?: return primary
-                (0 until list.length()).map { i ->
-                    list.getJSONObject(i).optString("text").trim().replace('ي','ی').replace('ك','ک')
-                }.filter { it.isNotBlank() && Persian.key(it) != Persian.key(primary.words) }.distinctBy(Persian::key)
-            }).distinctBy(Persian::key)
+            val rawAlts = cachedAlts ?: voskAlternatives()
+            val other = (primary.alternatives + rawAlts.filter { Persian.key(it) != Persian.key(primary.words) })
+                .distinctBy(Persian::key)
             if (!enhanced || !primary.uncertain || length > 8*16000) return primary.copy(alternatives=other)
             // Alternate sample rates give the same model a second view of a
             // fast or slow voice. Do not replace primary text or confidence.

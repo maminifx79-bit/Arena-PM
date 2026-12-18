@@ -73,8 +73,8 @@ def norm(s):
     return ''.join(c for c in s if c.isalnum())
 
 
-def loose_key(s):
-    s = s.translate(str.maketrans('يكةأإآۀ', 'یکهاااه'))
+def align_key(s):
+    s = strip_punct(s).translate(str.maketrans('يكةۀ', 'یکهه')).replace('\u200c', '')
     return ''.join(c for c in s if c.isalnum())
 
 
@@ -260,14 +260,16 @@ def word_hybrid_v3(vosk_words, vosk_alts, k_txt, thresh=0.92, use_nbest=True, us
     if not k_tokens:
         return ' '.join(v_tokens)
 
-    alt_token_lists = [[loose_key(w) for w in a.split() if loose_key(w)] for a in vosk_alts[1:]]
-    v_keys = [loose_key(w) for w in v_tokens]
-    k_keys = [loose_key(w) for w in k_tokens]
+    alt_token_lists = [[align_key(w) for w in a.split() if align_key(w)] for a in vosk_alts[1:]]
+    v_keys = [align_key(w) for w in v_tokens]
+    k_keys = [align_key(w) for w in k_tokens]
     sm = difflib.SequenceMatcher(None, v_keys, k_keys)
     out = []
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == 'equal':
-            out.extend(v_tokens[i1:i2])
+            for vi_idx, kj_idx in zip(range(i1, i2), range(j1, j2)):
+                vt, kt = v_tokens[vi_idx], k_tokens[kj_idx]
+                out.append(kt if ('\u200c' in kt and '\u200c' not in vt) else vt)
         elif tag == 'insert':
             out.extend(k_tokens[j1:j2])
         elif tag == 'delete':
@@ -281,8 +283,9 @@ def word_hybrid_v3(vosk_words, vosk_alts, k_txt, thresh=0.92, use_nbest=True, us
             k_seg_keys = k_keys[j1:j2]
             v_join = ''.join(v_seg_keys)
             k_join = ''.join(k_seg_keys)
-            if v_join == k_join:
-                out.extend(v_seg)
+            if v_join and v_join == k_join:
+                prefer_shenava = len(k_seg) <= len(v_seg) and any('\u200c' in t for t in k_seg)
+                out.extend(k_seg if prefer_shenava else v_seg)
                 continue
             min_conf = min(v_confs[i1:i2], default=0.0)
             avg_conf = sum(v_confs[i1:i2]) / max(1, i2 - i1)

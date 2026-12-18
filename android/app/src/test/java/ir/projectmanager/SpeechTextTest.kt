@@ -55,7 +55,10 @@ class SpeechTextTest {
         assertEquals("بخش بخشنامه", SpeechText.clean("بخش بخشنامه", true))
         assertEquals("کم کمک کنیم", SpeechText.clean("کم کمک کنیم", true))
         assertEquals("چک چک‌لیست", SpeechText.clean("چک چک‌لیست", true))
+        assertEquals("ما ماشین را آماده کنیم", SpeechText.clean("ما ماشین را آماده کنیم", true))
+        assertEquals("بر بررسی فاکتور تمرکز کنیم", SpeechText.clean("بر بررسی فاکتور تمرکز کنیم", true))
         assertEquals("تماس بگیرم", SpeechText.clean("تما تماس بگیرم", true))
+        assertEquals("ماشین", SpeechText.clean("ما- ماشین", true))
     }
 
     @Test fun clockPrioritySelfCorrectionsAndColloquialNormalization() {
