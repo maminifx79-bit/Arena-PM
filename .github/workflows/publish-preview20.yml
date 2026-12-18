@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     env:
       GH_REPO: ${{ github.repository }}
-      BUILD_SHA: 7965f72bc6c6eff6545295c010ae316f44091d48
+      BUILD_SHA: ee1da96d0406dd1a70e9e4483bc1893e97fbb5b6
       TAG: project-manager-20
     steps:
       - uses: actions/checkout@v6
@@ -22,13 +22,13 @@ jobs:
       - run: scripts/verify_repo_complete.sh
       - uses: actions/download-artifact@v5
         with:
-          run-id: 50263223925
+          run-id: 50316961452
           name: Project-Manager
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
       - uses: actions/download-artifact@v5
         with:
-          run-id: 50263223925
+          run-id: 50316961452
           name: Project-Manager-per-abi
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/preview
@@ -52,9 +52,9 @@ jobs:
             done
           }
           verify
-          test "$(gh api "repos/$GH_REPO/actions/runs/50263225523" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
-          test "$(gh api "repos/$GH_REPO/actions/runs/50263223925" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
-          gh api "repos/$GH_REPO/actions/runs/50263223925/jobs?per_page=100" > jobs.json
+          test "$(gh api "repos/$GH_REPO/actions/runs/50316892821" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/50316961452" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          gh api "repos/$GH_REPO/actions/runs/50316961452/jobs?per_page=100" > jobs.json
           jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "locked-reminder (30)", "locked-reminder (33)", "locked-reminder (34)", "locked-reminder (35)", "locked-reminder (36)", "signed-access (28)", "signed-access (33)", "signed-access (34)", "instrumented / instrumented (28)", "instrumented / instrumented (30)", "instrumented / instrumented (34)", "offline-check (30)", "offline-check (35)", "signed-install (28)", "signed-install (30)", "signed-install (33)", "signed-install (34)", "signed-install (35)", "signed-install (36)", "signed-audit (30, default, 3029, mixed)", "signed-audit (30, google_apis, 3029, mixed)", "signed-audit (30, default, 3029, touch)", "signed-audit (35, google_apis_ps16k, 3517, mixed)", "signed-audit (35, google_apis_ps16k, 3517, touch)"])' jobs.json
           zip -0 "$bundle" "$apk" SHA256SUMS.txt
           test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
@@ -66,16 +66,15 @@ jobs:
           unzip -t "$bundle"
           unzip -p "$bundle" "$apk" | cmp - "$apk"
           unzip -p "$bundle" SHA256SUMS.txt | cmp - SHA256SUMS.txt
-          gh release view "$TAG" --json body --jq .body > notes.md
+          gh release view "$TAG" --json body --jq .body | awk '/^### فایل‌ها/{exit} {print}' > notes.md
           {
-            echo ""
-            echo "### فایل‌ها، حجم و SHA-256 دقیق بیلد بهینه‌شده"
+            echo "### فایل‌ها، حجم و SHA-256 دقیق بیلد به‌روزرسانی‌شده (\`ee1da96\`)"
             echo ""
             for f in "$arm64" "$armv7" "$apk"; do
               sz=$(stat -c %s "$f")
               h=$(sha256sum "$f" | awk '{print $1}')
               echo "- \`$f\`: \`$sz\` بایت · SHA-256: \`$h\`"
-              echo "::notice::$f size=$sz sha256=$h"
+              echo "::notice::$f size=$sz sha256=$h" >&2
             done
           } >> notes.md
           gh release edit "$TAG" --notes-file notes.md
