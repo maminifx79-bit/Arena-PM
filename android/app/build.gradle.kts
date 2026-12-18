@@ -1,6 +1,7 @@
 import java.io.IOException
 import java.security.MessageDigest
 import java.net.URI
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -247,7 +248,7 @@ val bundleShenava by tasks.registering {
             check(fileSha256(modelFile) == modelSha) { "Incorrect Shenava model checksum" }
             check(fileSha256(tokensFile) == tokensSha) { "Incorrect Shenava tokens checksum" }
             ZipOutputStream(tmpZip.outputStream().buffered()).use { zos ->
-                zos.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
+                zos.setLevel(Deflater.BEST_COMPRESSION)
                 listOf(modelFile, tokensFile).forEach { f ->
                     zos.putNextEntry(ZipEntry(f.name))
                     f.inputStream().buffered().use { it.copyTo(zos) }
