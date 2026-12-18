@@ -163,10 +163,10 @@ def preprocess_for_neural(samples: np.ndarray) -> np.ndarray:
     peak = float(np.max(np.abs(x)))
     if peak > 160.0:
         target_peak = 0.72 * 32768.0
-        gain = min(target_peak / peak, 8.0)
+        gain = min(target_peak / peak, 3.0)
         x = np.clip(x * gain, -32767.0, 32767.0)
     x = x / 32768.0
-    return np.pad(x, (1600, 3200))
+    return np.pad(x, (3200, 4800))
 
 
 def run_vosk_model(model_dir):
@@ -176,33 +176,25 @@ def run_vosk_model(model_dir):
     for _, _, _, _, samples in corpus:
         r = vosk.KaldiRecognizer(m, 16000)
         r.SetWords(True)
-        r.SetMaxAlternatives(5)
-        chunks, words, alts = [], [], []
+        chunks, words = [], []
         for pos in range(0, len(samples), 1600):
             if r.AcceptWaveform(samples[pos:pos + 1600].tobytes()):
                 obj = json.loads(r.Result())
-                alt_list = obj.get('alternatives', [])
-                if alt_list:
-                    top = alt_list[0]
-                    chunks.append(top.get('text', ''))
-                    words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in top.get('result', []))
-                    alts.append([a.get('text', '') for a in alt_list if a.get('text', '').strip()])
-                else:
-                    chunks.append(obj.get('text', ''))
-                    words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
+                chunks.append(obj.get('text', ''))
+                words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
         obj = json.loads(r.FinalResult())
-        alt_list = obj.get('alternatives', [])
-        if alt_list:
-            top = alt_list[0]
-            chunks.append(top.get('text', ''))
-            words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in top.get('result', []))
-            alts.append([a.get('text', '') for a in alt_list if a.get('text', '').strip()])
-        else:
-            chunks.append(obj.get('text', ''))
-            words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
+        chunks.append(obj.get('text', ''))
+        words.extend((w.get('word', ''), w.get('conf', 1.0)) for w in obj.get('result', []))
+
+        # Separate N-best pass because SetMaxAlternatives suppresses per-word result[] in Vosk
+        r2 = vosk.KaldiRecognizer(m, 16000)
+        r2.SetMaxAlternatives(5)
+        r2.AcceptWaveform(samples.tobytes())
+        alt_obj = json.loads(r2.FinalResult())
+        alts = [a.get('text', '') for a in alt_obj.get('alternatives', []) if a.get('text', '').strip()]
+
         confs = [c for _, c in words]
-        flat_alts = [' '.join(a) for a in zip(*alts)] if len(alts) == 1 else [t for grp in alts for t in grp]
-        details.append((' '.join(chunks).strip(), min(confs, default=0.0), (sum(confs) / len(confs)) if confs else 0.0, words, flat_alts))
+        details.append((' '.join(chunks).strip(), min(confs, default=0.0), (sum(confs) / len(confs)) if confs else 0.0, words, alts))
     dt = time.monotonic() - t0
     del m
     gc.collect()
@@ -211,16 +203,15 @@ def run_vosk_model(model_dir):
 
 vosk.SetLogLevel(-1)
 vosk_runs = {}
-for label, root in [
-    ('vosk_v3', next(Path().glob('vosk-model*'))),
-]:
+for label, root in [('vosk_v3', next(Path().glob('vosk-model*')))]:
     details, dt = run_vosk_model(root)
     outs = [d[0] for d in details]
     cer, ce, ct, wer_p, we, wt = eval_texts(outs)
     q_cer, _, _, q_wer, _, _ = eval_texts(outs, lambda _, m: m == 'quiet_noise')
+    c_cer, _, _, c_wer, _, _ = eval_texts(outs, lambda k, m: k == 'colloquial_and_oov' and m != 'quiet_noise')
     b_cer, _, _, b_wer, _, _ = eval_texts(outs, lambda k, m: k in ('tasks', 'notes', 'hard_persian') and m != 'quiet_noise')
     vosk_runs[label] = details
-    print(f'::notice::MODEL {label}: ALL={cer:.2f}%/{wer_p:.2f}% | BASE={b_cer:.2f}%/{b_wer:.2f}% | QUIET={q_cer:.2f}%/{q_wer:.2f}% | time={dt:.1f}s', flush=True)
+    print(f'::notice::MODEL {label}: ALL={cer:.2f}%/{wer_p:.2f}% | BASE={b_cer:.2f}%/{b_wer:.2f}% | OOV={c_cer:.2f}%/{c_wer:.2f}% | Q={q_cer:.2f}%/{q_wer:.2f}% | t={dt:.1f}s', flush=True)
 
 
 def run_sherpa(tag, rec, normalize_audio=False):
@@ -235,8 +226,9 @@ def run_sherpa(tag, rec, normalize_audio=False):
     dt = time.monotonic() - t0
     cer, ce, ct, wer_p, we, wt = eval_texts(outs)
     q_cer, _, _, q_wer, _, _ = eval_texts(outs, lambda _, m: m == 'quiet_noise')
+    c_cer, _, _, c_wer, _, _ = eval_texts(outs, lambda k, m: k == 'colloquial_and_oov' and m != 'quiet_noise')
     b_cer, _, _, b_wer, _, _ = eval_texts(outs, lambda k, m: k in ('tasks', 'notes', 'hard_persian') and m != 'quiet_noise')
-    print(f'::notice::MODEL {tag}: ALL={cer:.2f}%/{wer_p:.2f}% | BASE={b_cer:.2f}%/{b_wer:.2f}% | QUIET={q_cer:.2f}%/{q_wer:.2f}% | time={dt:.1f}s', flush=True)
+    print(f'::notice::MODEL {tag}: ALL={cer:.2f}%/{wer_p:.2f}% | BASE={b_cer:.2f}%/{b_wer:.2f}% | OOV={c_cer:.2f}%/{c_wer:.2f}% | Q={q_cer:.2f}%/{q_wer:.2f}% | t={dt:.1f}s', flush=True)
     return outs
 
 
@@ -247,24 +239,7 @@ for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-*')):
     tag = f"{family}_{'int8' if 'int8' in m.name else 'fp32'}"
     rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
     neural_runs[tag] = run_sherpa(tag, rec, normalize_audio=False)
-    if tag == 'koochik_int8':
-        neural_runs[f'{tag}_norm'] = run_sherpa(f'{tag}_norm', rec, normalize_audio=True)
-    del rec
-    gc.collect()
-
-for d in sorted(Path().glob('sherpa-onnx-dolphin-*')):
-    m = next(d.glob('*.onnx'))
-    rec = so.OfflineRecognizer.from_dolphin_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
-    neural_runs['dolphin_small_int8'] = run_sherpa('dolphin_small_int8', rec, normalize_audio=True)
-    del rec
-    gc.collect()
-
-for d in sorted(Path().glob('sherpa-onnx-whisper-*')):
-    enc = next(d.glob('*encoder*.onnx'))
-    dec = next(d.glob('*decoder*.onnx'))
-    tok = next(d.glob('*tokens.txt'))
-    rec = so.OfflineRecognizer.from_whisper(str(enc), str(dec), str(tok), language='fa', task='transcribe', num_threads=4)
-    neural_runs['whisper_base'] = run_sherpa('whisper_base', rec, normalize_audio=True)
+    neural_runs[f'{tag}_norm'] = run_sherpa(f'{tag}_norm', rec, normalize_audio=True)
     del rec
     gc.collect()
 
@@ -294,7 +269,7 @@ def word_hybrid_old(vosk_words, k_txt, thresh):
     return ' '.join(out)
 
 
-def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.90):
+def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.92, allow_char_repair=True):
     v_tokens = [w.replace('ي', 'ی').replace('ك', 'ک') for w, _ in vosk_words if w]
     v_confs = [c for w, c in vosk_words if w]
     k_tokens = [w.replace('ي', 'ی').replace('ك', 'ک') for w in k_txt.replace('\u2581', ' ').split() if w]
@@ -320,31 +295,26 @@ def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.90):
         elif tag == 'insert':
             out.extend(k_tokens[j1:j2])
         elif tag == 'delete':
-            # Keep Vosk token only if high confidence and not a stutter/artifact
             for idx in range(i1, i2):
-                if v_confs[idx] >= 0.90:
+                if v_confs[idx] >= thresh:
                     out.append(v_tokens[idx])
         else:
             v_seg = v_tokens[i1:i2]
             k_seg = k_tokens[j1:j2]
             v_join = loose_key(''.join(v_seg))
             k_join = loose_key(''.join(k_seg))
-            # Compound / ZWNJ equivalence (e.g. "می خوام" == "می‌خوام")
             if v_join == k_join:
                 out.extend(k_seg if len(k_seg) <= len(v_seg) else v_seg)
                 continue
             min_conf = min(v_confs[i1:i2], default=0.0)
             avg_conf = sum(v_confs[i1:i2]) / max(1, i2 - i1)
             sim = difflib.SequenceMatcher(None, v_join, k_join).ratio()
-            # If Vosk's other N-best alternatives contain Shenava's exact words, trust Shenava
             k_in_alts = all(loose_key(w) in alt_words for w in k_seg)
-            if k_in_alts and min_conf < 0.95:
+            if allow_char_repair and k_in_alts and min_conf < 0.96:
                 out.extend(k_seg)
-            elif sim >= 0.72 and len(v_join) > len(k_join) and avg_conf >= 0.72:
-                # Shenava dropped a letter in a close word while Vosk spelled the full word confidently
+            elif allow_char_repair and sim >= 0.72 and len(v_join) > len(k_join) and avg_conf >= 0.75:
                 out.extend(v_seg)
-            elif sim >= 0.72 and len(k_join) > len(v_join) and min_conf < 0.95:
-                # Vosk dropped a letter or ending while Shenava kept the full word
+            elif allow_char_repair and sim >= 0.72 and len(k_join) > len(v_join) and min_conf < 0.96:
                 out.extend(k_seg)
             elif min_conf < thresh:
                 out.extend(k_seg)
@@ -353,23 +323,29 @@ def word_hybrid_smart(vosk_words, vosk_alts, k_txt, thresh=0.90):
     return ' '.join(out)
 
 
-hybrids = []
 for v_name, v_details in vosk_runs.items():
     for s_name, k_outs in neural_runs.items():
-        if 'koochik' not in s_name:
-            continue
         outs_old = [word_hybrid_old(vw, k, 0.92) for (_, _, _, vw, _), k in zip(v_details, k_outs)]
         cer, _, _, wer_p, _, _ = eval_texts(outs_old)
         b_cer, _, _, b_wer, _, _ = eval_texts(outs_old, lambda k, m: k in ('tasks', 'notes', 'hard_persian') and m != 'quiet_noise')
+        c_cer, _, _, c_wer, _, _ = eval_texts(outs_old, lambda k, m: k == 'colloquial_and_oov' and m != 'quiet_noise')
         q_cer, _, _, q_wer, _, _ = eval_texts(outs_old, lambda _, m: m == 'quiet_noise')
-        hybrids.append(f'OLD({v_name}+{s_name}) ALL={cer:.2f}%/{wer_p:.2f}% BASE={b_cer:.2f}%/{b_wer:.2f}% Q={q_cer:.2f}%/{q_wer:.2f}%')
+        print(f'::notice::OLD({v_name}+{s_name}) ALL={cer:.2f}%/{wer_p:.2f}% BASE={b_cer:.2f}%/{b_wer:.2f}% OOV={c_cer:.2f}%/{c_wer:.2f}% Q={q_cer:.2f}%/{q_wer:.2f}%', flush=True)
 
-        for th in (0.88, 0.92, 0.95):
-            outs_new = [word_hybrid_smart(vw, va, k, th) for (_, _, _, vw, va), k in zip(v_details, k_outs)]
+        for th in (0.90, 0.94):
+            outs_new = [word_hybrid_smart(vw, va, k, th, True) for (_, _, _, vw, va), k in zip(v_details, k_outs)]
             cer, _, _, wer_p, _, _ = eval_texts(outs_new)
             b_cer, _, _, b_wer, _, _ = eval_texts(outs_new, lambda k, m: k in ('tasks', 'notes', 'hard_persian') and m != 'quiet_noise')
+            c_cer, _, _, c_wer, _, _ = eval_texts(outs_new, lambda k, m: k == 'colloquial_and_oov' and m != 'quiet_noise')
             q_cer, _, _, q_wer, _, _ = eval_texts(outs_new, lambda _, m: m == 'quiet_noise')
-            hybrids.append(f'SMART({v_name}+{s_name}@{th}) ALL={cer:.2f}%/{wer_p:.2f}% BASE={b_cer:.2f}%/{b_wer:.2f}% Q={q_cer:.2f}%/{q_wer:.2f}%')
+            print(f'::notice::SMART({v_name}+{s_name}@{th}) ALL={cer:.2f}%/{wer_p:.2f}% BASE={b_cer:.2f}%/{b_wer:.2f}% OOV={c_cer:.2f}%/{c_wer:.2f}% Q={q_cer:.2f}%/{q_wer:.2f}%', flush=True)
 
-for h in hybrids:
-    print(f'::notice::{h}', flush=True)
+# Print concrete error samples so we can inspect exact dropped letters / wrong words
+best_k = neural_runs.get('koochik_int8_norm', [])
+v_details = vosk_runs['vosk_v3']
+samples_printed = 0
+for (spk, kind, mode, ref, _), (vt, _, _, vw, va), kt in zip(corpus, v_details, best_k):
+    fused = word_hybrid_smart(vw, va, kt, 0.92, True)
+    if norm(fused) != norm(ref) and samples_printed < 15:
+        samples_printed += 1
+        print(f'::notice::ERR[{kind}/{mode}] REF={ref} | V={vt} | K={kt} | F={fused}', flush=True)
