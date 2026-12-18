@@ -51,20 +51,32 @@ jobs:
             exit 1
           fi
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
+          mkdir -p ../delivery ../delivery-abi
           apk=app/build/outputs/apk/preview/app-preview.apk
           if ! "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 "$apk"; then
             "$tools/apksigner" sign --ks "$PM_PREVIEW_STORE" --ks-key-alias trial --ks-pass env:PM_PREVIEW_PASSWORD --key-pass env:PM_PREVIEW_PASSWORD --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false "$apk"
           fi
+          cp "$apk" ../delivery/Project-Manager.apk
+          if ! ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx4g :app:assemblePreview -PpmPerAbi=true --console=plain > "$RUNNER_TEMP/gradle-abi.log" 2>&1; then
+            grep -Ei 'error:|^e: |^> [^T]|^Execution failed|^Missing class|^.*gradle.kts.*line:' "$RUNNER_TEMP/gradle-abi.log" | tail -15 | while read -r line; do echo "::error::${line:0:350}"; done
+            exit 1
+          fi
+          for abi in arm64-v8a armeabi-v7a; do
+            abi_apk="app/build/outputs/apk/preview/app-$abi-preview.apk"
+            if ! "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 "$abi_apk"; then
+              "$tools/apksigner" sign --ks "$PM_PREVIEW_STORE" --ks-key-alias trial --ks-pass env:PM_PREVIEW_PASSWORD --key-pass env:PM_PREVIEW_PASSWORD --min-sdk-version 24 --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false "$abi_apk"
+            fi
+            cp "$abi_apk" "../delivery-abi/Project-Manager-$abi.apk"
+          done
       - name: Verify signature, package, size and scan APK
         run: |
           set -euo pipefail
           trap 'echo "::error::APK verification failed at line $LINENO"' ERR
-          mkdir delivery
           apk=delivery/Project-Manager.apk
-          cp android/app/build/outputs/apk/preview/app-preview.apk "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/verify.txt"
           grep 'certificate SHA-256 digest' "$RUNNER_TEMP/verify.txt" | sed 's/^/::notice::/'
+          cert_uni=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify.txt")
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
           grep -Fq "package: name='ir.projectmanager.preview20' versionCode='10019' versionName='1.0.0-preview.20'" "$RUNNER_TEMP/badging.txt"
@@ -83,12 +95,32 @@ jobs:
           grep -Eq 'extractNativeLibs.*0xffffffff' "$RUNNER_TEMP/manifest.txt"
           python scripts/check_native.py "$apk"
           python scripts/scan_apk.py "$apk"
-          cd delivery
-          sha256sum Project-Manager.apk | tee SHA256SUMS.txt | sed 's/^/::notice::/'
+          for abi in arm64-v8a armeabi-v7a; do
+            abi_apk="delivery-abi/Project-Manager-$abi.apk"
+            "$tools/apksigner" verify --verbose --print-certs "$abi_apk" > "$RUNNER_TEMP/verify-$abi.txt"
+            test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify-$abi.txt")" = "$cert_uni"
+            grep -q 'Verified using v3 scheme .*: true' "$RUNNER_TEMP/verify-$abi.txt"
+            "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose "$abi_apk" | grep -q 'Verified using v2 scheme .*: true'
+            "$tools/zipalign" -c -P 16 4 "$abi_apk"
+            "$tools/aapt" dump badging "$abi_apk" > "$RUNNER_TEMP/badging-$abi.txt"
+            grep -Fq "package: name='ir.projectmanager.preview20' versionCode='10019' versionName='1.0.0-preview.20'" "$RUNNER_TEMP/badging-$abi.txt"
+            if grep -q 'application-debuggable' "$RUNNER_TEMP/badging-$abi.txt"; then exit 1; fi
+            echo "::notice::$abi APK size $(stat -c %s "$abi_apk") bytes"
+            test "$(stat -c %s "$abi_apk")" -lt "$(stat -c %s "$apk")"
+            python scripts/check_native.py "$abi_apk" "$abi"
+            python scripts/scan_apk.py "$abi_apk" "$abi"
+          done
+          (cd delivery && sha256sum Project-Manager.apk | tee SHA256SUMS.txt | sed 's/^/::notice::/')
+          (cd delivery-abi && sha256sum Project-Manager-*.apk | tee SHA256SUMS-abi.txt | sed 's/^/::notice::/')
       - uses: actions/upload-artifact@v6
         with:
           name: Project-Manager
           path: delivery/
+          retention-days: 14
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Project-Manager-per-abi
+          path: delivery-abi/
           retention-days: 14
       - uses: actions/upload-artifact@v6
         with:

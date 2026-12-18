@@ -71,7 +71,17 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("schemas"))
     compileSdk = 36
     // Ship a standalone APK. Let PackageInstaller extract only the device ABI.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.version",
+                "/META-INF/versions/**",
+                "/DebugProbesKt.bin",
+            )
+        }
+    }
     androidResources { noCompress += listOf("zip", "wav") }
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/persian"))
     defaultConfig {
@@ -202,7 +212,7 @@ val bundleShenava by tasks.registering {
     val tarSha = "45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b"
     val modelSha = "9d487fc2aa8cdb742a6e2f000be4c25e6b620faf73c9a335fdb310cc7879182e"
     val tokensSha = "8e192963f6e666dfa5721e5cbd4710bc1ef592460a45f08cefc94b2db16a6954"
-    val cachedZip = gradle.gradleUserHomeDir.resolve("caches/pm-models/shenava-$modelSha.zip")
+    val cachedZip = gradle.gradleUserHomeDir.resolve("caches/pm-models/shenava-l9-$modelSha.zip")
     inputs.property("modelSha", modelSha)
     inputs.property("tokensSha", tokensSha)
     outputs.file(archive)
@@ -237,6 +247,7 @@ val bundleShenava by tasks.registering {
             check(fileSha256(modelFile) == modelSha) { "Incorrect Shenava model checksum" }
             check(fileSha256(tokensFile) == tokensSha) { "Incorrect Shenava tokens checksum" }
             ZipOutputStream(tmpZip.outputStream().buffered()).use { zos ->
+                zos.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
                 listOf(modelFile, tokensFile).forEach { f ->
                     zos.putNextEntry(ZipEntry(f.name))
                     f.inputStream().buffered().use { it.copyTo(zos) }
