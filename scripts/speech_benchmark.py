@@ -178,9 +178,10 @@ for label, root in [
     print(f'::notice::MODEL {label}: CER={cer:.2f}% ({ce}/{ct}), WER={wer_p:.2f}% ({we}/{wt}), time={dt:.1f}s', flush=True)
 
 shenava_runs = {}
-for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-koochik-*')):
+for d in sorted(Path().glob('sherpa-onnx-nemo-ctc-fa-shenava-*')):
     m = next(d.glob('*.onnx'))
-    tag = 'koochik_int8' if 'int8' in m.name else 'koochik_fp32'
+    family = 'pizeh' if 'pizeh' in d.name else ('rizeh' if 'rizeh' in d.name else 'koochik')
+    tag = f"{family}_{'int8' if 'int8' in m.name else 'fp32'}"
     rec = so.OfflineRecognizer.from_nemo_ctc(str(m), str(d / 'tokens.txt'), num_threads=4)
     t0 = time.monotonic()
     outs = []
