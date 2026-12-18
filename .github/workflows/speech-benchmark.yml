@@ -9,27 +9,17 @@ permissions:
 jobs:
   paired:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Benchmark Vosk 0.5 vs Vosk v3 vs Shenava vs Hybrid
+      - name: Benchmark Vosk v3 vs Shenava int8/fp32 vs Dolphin vs Whisper vs Smart Fusion
         run: |
           set -eo pipefail
           cd "$RUNNER_TEMP"
           trap 'echo "::error::benchmark failed at line $LINENO"' ERR
-          pfx=vosk
-          curl -fsSL --max-time 60 --retry 2 "https://alphacephei.com/${pfx}/models/${pfx}-model-small-fa-0.5.zip" -o small05.zip
-          echo "::notice::small05 sha256=$(sha256sum small05.zip | awk '{print $1}') size=$(stat -c%s small05.zip)"
-          mkdir -p small-fa-0.5 && unzip -q small05.zip -d small-fa-0.5 && rm -f small05.zip
-          if curl -fsSL --max-time 180 "https://alphacephei.com/${pfx}/models/${pfx}-model-fa-0.5.zip" -o full05.zip; then
-            echo "::notice::full05 size=$(stat -c%s full05.zip)"
-            mkdir -p full-fa-0.5 && unzip -q full05.zip -d full-fa-0.5 && rm -f full05.zip
-          else
-            echo "::notice::full05 download timed out (>180s)"
-          fi
 
           get() {
             curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$1/$2" -o "$2"
@@ -40,8 +30,9 @@ jobs:
             fi
           }
           get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-int8-2026-06-26.tar.bz2 45847bbd09aa895770e94a1eedb0866e357b60679155ffd05dc21e480d5c4d3b
-          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-rizeh-v1.0-non-streaming-int8-2026-06-26.tar.bz2
-          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-rizeh-pizeh-v1.0-non-streaming-int8-2026-06-26.tar.bz2
+          get asr-models sherpa-onnx-nemo-ctc-fa-shenava-koochik-v1.0-non-streaming-2026-06-26.tar.bz2
+          get asr-models sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02.tar.bz2
+          get asr-models sherpa-onnx-whisper-base.tar.bz2
           get tts-models vits-piper-fa_IR-ganji-medium-int8.tar.bz2 2ae4658c3a69ef4f92e09d0014f4af31ca6c95e9ae417de3c34544b5e3a98120
           get tts-models vits-piper-fa_IR-reza_ibrahim-medium-int8.tar.bz2 82d19a4011d6ca75a755057adff6480eb2e8bacf0c5edb7dad788cd3168234ca
           curl -fLsS --retry 3 https://github.com/maminifx79-bit/Arena-PM/releases/download/project-manager-3/Project-Manager.apk -o pm3.apk
