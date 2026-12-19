@@ -615,7 +615,7 @@ class OnlineProtocolTest {
             currentProjectId = "p1",
             currentSectionId = "s1",
             defaultDate = java.time.LocalDate.of(2026, 12, 13),
-            subtasksByTask = mapOf("t1" to listOf(Subtask(task_id = "t1", title = "آماده کردن شماره"))),
+            subtasksByTask = mapOf("t1" to listOf(Subtask(task_id = "t1", title = "آماده کردن شماره", position = 0))),
         )
         val raw = client.analyzeTasks(backendConfig(sendAudio = false), req, null)
         assertEquals("p1", capturedPayload!!.optString("current_project_id"))
