@@ -220,7 +220,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         (books.map { it.name } + row.title.split(Regex("\\s+")))
             .map { it.trim() }
             .filter { it.length >= 2 }
-            .distinct()
+            .toSet()
     }
     val speech = rememberDictation(
         true,
