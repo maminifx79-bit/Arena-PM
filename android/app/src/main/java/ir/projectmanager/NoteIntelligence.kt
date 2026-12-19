@@ -246,9 +246,11 @@ internal object NoteIntelligence {
                 schedulePrefs = schedulePrefs,
             )
             for (item in parsed) {
-                val key = "${Persian.key(item.title)}|${item.date}|${item.project}"
-                if (item.title.isNotBlank() && !SpeechText.ghostTask(item.title) && seen.add(key)) {
-                    out += item
+                val spacedTitle = if (schedulePrefs["note.spacing"] == "false") item.title else NoteLanguage.spacing(item.title)
+                val finalItem = if (spacedTitle == item.title) item else item.copy(title = spacedTitle)
+                val key = "${Persian.key(finalItem.title)}|${finalItem.date}|${finalItem.project}"
+                if (finalItem.title.isNotBlank() && !SpeechText.ghostTask(finalItem.title) && seen.add(key)) {
+                    out += finalItem
                 }
             }
             if (out.size >= 30) break

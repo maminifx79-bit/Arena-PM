@@ -762,6 +762,7 @@ object QuickParser {
             }
             title = title
                 .replace(Regex(" (?:رو )?(?:برام )?(?:ثبت کن|یادآوری کن|یادم بنداز)$"), "")
+                .replace(Regex(" (?:برای|واسه|در|توی|تو)$"), "")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.startsWith("باید ") && title.removePrefix("باید ").trim().contains(' ')) {
                 title = title.removePrefix("باید ").trim()
