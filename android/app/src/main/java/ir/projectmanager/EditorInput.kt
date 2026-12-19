@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,13 @@ internal fun FullscreenOverlay(content: @Composable () -> Unit) {
         content()
     }
 }
+
+/** Skip measuring and placing off-screen background trees under full-screen overlays
+ * without disposing SubcomposeLayout slots or IME/focus hosts. */
+internal fun Modifier.skipMeasureWhen(hidden: Boolean, collapse: Boolean = false): Modifier =
+    if (!hidden) this else layout { _, constraints ->
+        layout(if (collapse) 0 else constraints.maxWidth, if (collapse) 0 else constraints.maxHeight) {}
+    }
 
 // The state-based editor owns layout, selection and IME composition together.
 // Keep only plain text in drafts. Programmatic edits (voice, restore, undo)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -81,8 +82,13 @@ fun NoteSpace(
         }
     }
     val notesList = rememberLazyListState()
-    if (editing == null) {
     Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .skipMeasureWhen(editing != null)
+                .then(if (editing != null) Modifier.focusProperties { canFocus = false } else Modifier)
+        ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 20.dp,end = 6.dp,top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
@@ -130,6 +136,7 @@ fun NoteSpace(
             FloatingActionButton({ create(true) },shape = CircleShape,containerColor = colors.primaryContainer,contentColor = colors.primary) { Icon(Icons.Rounded.GraphicEq,tr("Dictate a note", "دیکتهٔ یادداشت")) }
             FloatingActionButton({ create(false) },Modifier.testTag("newNote"),shape = CircleShape,containerColor = colors.primary,contentColor = colors.onPrimary) { Icon(Icons.Rounded.Add,tr("New note", "یادداشت جدید")) }
         }
+        }
     }
     folder?.let { book ->
         var name by remember { mutableStateOf(book.name) }
@@ -147,12 +154,10 @@ fun NoteSpace(
         } },enabled = valid) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton({ folder = null }) { Text(tr("Cancel", "انصراف")) } })
     }
     if (settings) NoteOptions(db.records(),prefs) { settings = false }
-    } else {
     editing?.let { id -> key(id) {
         val note by produceState<Note?>(null,id) { value = dao.get(id); if (value == null) editing = null }
         note?.let { NoteEditor(it,books,dao,prefs,zone,startMic) { next -> editing = next; startMic = false } }
     } }
-    }
 }
 
 @Composable
