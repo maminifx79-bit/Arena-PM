@@ -557,7 +557,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                             onlineOutcomeSource = ""
                             offlineBackupInput = null
                             onlineNotice = ""
-                            changes.clear()
+                            changes = emptyMap()
+                            beforeJoin = null
                             focus.requestFocus()
                         },
                         modifier = Modifier.testTag("clearQuickInput").size(36.dp),
