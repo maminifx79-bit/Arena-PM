@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -248,6 +249,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val project = projects.find { it.id == selected }
     val browse = page == Page.PROJECTS && project == null
     var noteLink by rememberSaveable { mutableStateOf<String?>(null) }
+    var noteEditorOpen by rememberSaveable { mutableStateOf(false) }
     var handledMenu by remember { mutableIntStateOf(menuRequest) }
     LaunchedEffect(menuRequest) {
         if (menuRequest != handledMenu) {
@@ -306,10 +308,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }
     fun go(to: Page) {
+        if (to != Page.NOTES) noteEditorOpen = false
         initial = null; showArchive = false; page = to; selected = null; calendar = false; focusDay = iso; search = ""; menu = false
     }
     fun back() { go(if (selected != null || page.ordinal > 5) Page.PROJECTS else Page.TODAY) }
-    BackHandler(page != Page.TODAY || focusDay != iso) { back() }
+    val hasOverlay = guide || settings || draft != null || projectDraft != null || capture != null
+    BackHandler(!hasOverlay && !(page == Page.NOTES && noteEditorOpen) && (page != Page.TODAY || focusDay != iso)) { back() }
     val dashboardList = key(page,selected,focusDay) { rememberLazyListState() }
     if (alerts) {
         ReminderCenter(alarms,all,zone,{ alerts = false },{ alerts = false; settings = true },
@@ -354,8 +358,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
             DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
-    if (capture == null) Scaffold(snackbarHost = { SnackbarHost(snack) },bottomBar = {
-        Column {
+    Box(Modifier.fillMaxSize()) {
+    if (capture == null) Scaffold(
+        modifier = if (hasOverlay || (page == Page.NOTES && noteEditorOpen)) Modifier.focusProperties { canFocus = false } else Modifier,
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+        if (!(page == Page.NOTES && noteEditorOpen)) Column {
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { tab ->
@@ -382,8 +390,8 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }) { padding ->
-        if (page == Page.NOTES) Box(Modifier.padding(padding).fillMaxSize()) {
-            NoteSpace(database,prefs,zone,noteLink,onlineEnabled,::toggleOnline) { noteLink = null }
+        if (page == Page.NOTES) Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+            NoteSpace(database,prefs,zone,noteLink,onlineEnabled,::toggleOnline, onEditingChange = { noteEditorOpen = it }) { noteLink = null }
         } else Column(Modifier.padding(padding).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
                 if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,tr("Back", "بازگشت")) }
@@ -520,7 +528,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     }
     // Keep the Android 11 dashboard menu in the activity window. Switching
     // the focused input channel during rapid navigation can strand events.
-    if (inlineMenu && menu && !browse && page != Page.NOTES) {
+    if (inlineMenu && menu && !browse && page != Page.NOTES && !hasOverlay) {
         BackHandler { menu = false }
         LaunchedEffect(Unit) { menuFocus.requestFocus() }
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -609,6 +617,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
     draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.horizontalDividerItem() {

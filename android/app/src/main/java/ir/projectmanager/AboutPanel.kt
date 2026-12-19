@@ -1,5 +1,6 @@
 package ir.projectmanager
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,13 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 @Composable
 internal fun AboutPanel(close: () -> Unit) {
-    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ExcludeWindowScrollCapture()
+    BackHandler(onBack = close)
+    FullscreenOverlay {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

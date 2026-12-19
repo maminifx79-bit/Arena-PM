@@ -1,5 +1,6 @@
 package ir.projectmanager
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,8 +13,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 // Keep literal dictation commands and project hints tied to the engine, not a second copy.
 internal object SpeechGuide {
@@ -70,8 +69,8 @@ internal object SpeechGuide {
 internal fun SpeechGuidePanel(close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Dialog(close,properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ExcludeWindowScrollCapture()
+    BackHandler(onBack = close)
+    FullscreenOverlay {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,6 @@
 package ir.projectmanager
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -12,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -20,8 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
@@ -41,6 +41,7 @@ fun NoteSpace(
     link: String?,
     onlineEnabled: Boolean = false,
     onToggleOnline: () -> Unit = {},
+    onEditingChange: (Boolean) -> Unit = {},
     consumed: () -> Unit,
 ) {
     val dao = db.notes()
@@ -68,6 +69,8 @@ fun NoteSpace(
     LaunchedEffect(link,editing) {
         if (link != null && editing == null) { editing = link; startMic = false; consumed() }
     }
+    LaunchedEffect(editing != null) { onEditingChange(editing != null) }
+    DisposableEffect(Unit) { onDispose { onEditingChange(false) } }
     var creating by remember { mutableStateOf(false) }
     fun create(voice: Boolean) {
         if (creating || editing != null) return
@@ -79,6 +82,7 @@ fun NoteSpace(
         }
     }
     Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().then(if (editing != null) Modifier.focusProperties { canFocus = false } else Modifier)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 20.dp,end = 6.dp,top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
@@ -125,6 +129,7 @@ fun NoteSpace(
         Row(Modifier.align(Alignment.BottomEnd).padding(18.dp),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FloatingActionButton({ create(true) },shape = CircleShape,containerColor = colors.primaryContainer,contentColor = colors.primary) { Icon(Icons.Rounded.GraphicEq,tr("Dictate a note", "دیکتهٔ یادداشت")) }
             FloatingActionButton({ create(false) },Modifier.testTag("newNote"),shape = CircleShape,containerColor = colors.primary,contentColor = colors.onPrimary) { Icon(Icons.Rounded.Add,tr("New note", "یادداشت جدید")) }
+        }
         }
     }
     folder?.let { book ->
@@ -415,8 +420,14 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             } }.onFailure { error = tr("Could not save file.", "فایل ذخیره نشد.") }
         }
     }
-    Dialog(onDismissRequest = { if (onlineReviewOpen) onlineReviewOpen = false else if (speech.listening) speech.finish() else leave() },properties = DialogProperties(usePlatformDefaultWidth = false,dismissOnClickOutside = false)) {
-        ExcludeWindowScrollCapture()
+    BackHandler(enabled = !alarm && !picking && !conflict && !delete && !(smartPreview && reviewable)) {
+        when {
+            onlineReviewOpen -> onlineReviewOpen = false
+            speech.listening -> speech.finish()
+            !busy -> leave()
+        }
+    }
+    FullscreenOverlay {
         val view = LocalView.current
         DisposableEffect(view,speech.listening) {
             val old = view.keepScreenOn

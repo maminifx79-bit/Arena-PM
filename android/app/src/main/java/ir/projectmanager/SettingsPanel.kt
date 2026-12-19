@@ -1,5 +1,6 @@
 package ir.projectmanager
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -9,8 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,13 +51,15 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     val learnedStats = remember(prefs[AdaptiveMemory.KEY_WORDS], prefs[AdaptiveMemory.KEY_PROJECTS], prefs[AdaptiveMemory.KEY_PATTERNS]) {
         AdaptiveMemory.stats(prefs)
     }
-    Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ExcludeWindowScrollCapture()
+    BackHandler(enabled = !busy && !onlineSetup && !guide && !about && !backup) { close() }
+    FullscreenOverlay {
         if (onlineSetup) OnlineSetupDialog(dao, onlineAssist, { onlineSetup = false }) { enabled ->
             onlineSetup = false
             vaultVersion++
             onlineAssist = enabled
-        } else Surface(Modifier.fillMaxSize()) {
+        } else if (guide) SpeechGuidePanel { guide = false }
+        else if (about) AboutPanel { about = false }
+        else Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("Settings", "تنظیمات"),Modifier.weight(1f),style = MaterialTheme.typography.titleLarge)
@@ -163,8 +164,6 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 HorizontalDivider()
             }
         }
-        if (guide) SpeechGuidePanel { guide = false }
-        if (about) AboutPanel { about = false }
         if (backup) BackupPanel { backup = false }
     }
 }

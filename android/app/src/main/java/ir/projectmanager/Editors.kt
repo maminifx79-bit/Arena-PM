@@ -1,5 +1,6 @@
 package ir.projectmanager
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,8 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -101,8 +100,8 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
             }
         }
     }
-    Dialog(onDismissRequest = { if (!saving) close(false) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        ExcludeWindowScrollCapture()
+    BackHandler(enabled = !saving && !confirming) { close(false) }
+    FullscreenOverlay {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
                 Row(Modifier.height(66.dp), verticalAlignment = Alignment.CenterVertically) {
