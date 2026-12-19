@@ -278,7 +278,7 @@ object QuickParser {
 
     private fun normalizePluralWeekdays(text: String): String {
         val withParity = evenWeekdays.replace(text, "هر شنبه و دوشنبه و چهارشنبه")
-            .let { oddWeekdays.replace(it, "هر یکشنبه و سه‌شنبه و پنجشنبه") }
+            .let { oddWeekdays.replace(it, "هر یکشنبه و سه شنبه و پنجشنبه") }
         return pluralWeekdays.replace(withParity) { m ->
             val days = Regex("($weekdays) ?ها").findAll(m.value).map { it.groupValues[1] }.toList()
             if (days.isEmpty()) m.value else "هر " + days.joinToString(" و ")
@@ -622,7 +622,7 @@ object QuickParser {
                         (tonight || text.contains("عصر ")) to text.contains("صبح ")
                     }
                 } else false to false
-                val pm = explicitPm || contextPm
+                val pm = explicitPm || (tonight && !dawn) || contextPm
                 val am = explicitAm || contextAm
                 if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
                 val compatible24 = (pm && h in 13..23) || (am && h == 0)
