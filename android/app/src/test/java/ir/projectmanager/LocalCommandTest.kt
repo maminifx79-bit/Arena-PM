@@ -331,14 +331,14 @@ class LocalCommandTest {
         )
 
         val urgentWork = LocalCommand.parse("کارهای فوری پروژه کاری چیه؟", today)!!
-            .resolveDestination(listOf(proj, otherProj), emptyList())
+            .resolveDestination(listOf(proj, otherProj), emptyList(), emptyList())
         assertEquals("query_tasks", urgentWork.intent)
         assertEquals("urgent", urgentWork.queryFilter)
         assertEquals("p1", urgentWork.queryProjectId)
         assertEquals(listOf("a1"), urgentWork.matches(scopedTasks, today).map { it.id })
 
         val todayPersonal = LocalCommand.parse("کارهای امروز پروژه شخصی رو نشون بده", today)!!
-            .resolveDestination(listOf(proj, otherProj), emptyList())
+            .resolveDestination(listOf(proj, otherProj), emptyList(), emptyList())
         assertEquals("query_tasks", todayPersonal.intent)
         assertEquals("today", todayPersonal.queryFilter)
         assertEquals("p2", todayPersonal.queryProjectId)

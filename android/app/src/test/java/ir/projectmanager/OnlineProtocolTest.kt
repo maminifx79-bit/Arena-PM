@@ -649,7 +649,7 @@ class OnlineProtocolTest {
     }
 
     @Test fun enhanceNoteAutoOfflineResolvesAliasesAndWorkspaceEntities() = runBlocking {
-        val client = OnlineClient(FakeTransport { error("no network expected") })
+        val client = OnlineClient { error("no network expected") }
         val req = OnlineNoteRequest(
             now = now,
             zone = zone,

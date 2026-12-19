@@ -413,6 +413,57 @@
           ],
           "default": null,
           "title": "Period"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "enum": [
+                "today",
+                "tomorrow",
+                "week",
+                "overdue",
+                "undated",
+                "in_progress",
+                "waiting",
+                "urgent",
+                "high",
+                "completed",
+                "archived",
+                "project",
+                "all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filter"
+        },
+        "project_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project Id"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
         }
       },
       "required": [
