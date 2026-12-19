@@ -26,7 +26,19 @@ class QuickAddTest {
         val t = Task(title="بررسی پرونده ویژه",due_date=day.toString(),due_time="16:30",
             due_at_utc=day.atTime(16,30).atZone(zone).toInstant().toEpochMilli())
         runBlocking { dao.save(t,emptyList(),emptyList(),listOf(-30)) }
-        rule.waitUntil(7000) { rule.onAllNodesWithText(t.title,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            rule.waitUntil(7000) { rule.onAllNodesWithText(t.title,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty() }
+        } catch (err: Throwable) {
+            val allTasks = runBlocking { dao.tasksIncludingTrash().first() }
+            val tz = runBlocking { dao.setting("timezone") }
+            val visibleTexts = rule.onAllNodes(hasText("", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().take(20)
+                .mapNotNull {
+                    val prop = androidx.compose.ui.semantics.SemanticsProperties.Text
+                    if (prop in it.config) it.config[prop].joinToString("|") { s -> s.text } else null
+                }
+            throw AssertionError("Task missing on TODAY (day=$day, tz=$tz, tasks=${allTasks.size}, activeToday=${allTasks.count { it.deleted_at == null && it.due_date == day.toString() }}, overdue=${allTasks.count { it.deleted_at == null && !it.is_completed && it.due_date != null && it.due_date < day.toString() }}, ui=$visibleTexts)", err)
+        }
         rule.onNodeWithText(t.title,useUnmergedTree=true).performClick()
         rule.onNodeWithTag("shiftDay1").performScrollTo().performClick()
         rule.waitUntil(7000) { rule.onAllNodesWithText("Save").fetchSemanticsNodes().firstOrNull()?.config?.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) == false }
@@ -128,5 +140,7 @@ class QuickAddTest {
         rule.onNodeWithTag("clearQuickInput").assertExists().performClick()
         rule.onNodeWithTag("clearQuickInput").assertDoesNotExist()
         rule.onNodeWithTag("confirmQuick").assertIsNotEnabled()
+        rule.onNodeWithTag("closeCapture").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("quickInput").fetchSemanticsNodes().isEmpty() }
     }
 }
