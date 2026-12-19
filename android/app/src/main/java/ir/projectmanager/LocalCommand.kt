@@ -1429,8 +1429,7 @@ internal data class LocalCommand(
                     val rawTarget = headSplit.groupValues[1]
                     val rhs = headSplit.groupValues[2].trim()
                     val t = cleanFlexTarget(rawTarget)
-                    val explicitTaskRef = rawTarget.trim().startsWith("کار ") || rawTarget.trim().startsWith("تسک ") ||
-                        text.startsWith("کار ") || text.startsWith("تسک ") ||
+                    val explicitTaskRef = hasExplicitTaskOrContainer ||
                         rhs.startsWith("تاریخش") || rhs.startsWith("موعدش") || rhs.startsWith("مهلتش") ||
                         rhs.startsWith("ساعتش") || rhs.startsWith("زمانش") || rhs.startsWith("اولویتش") ||
                         rhs.startsWith("وضعیتش") || rhs.startsWith("ببرش") || rhs.startsWith("بندازش")

@@ -313,12 +313,13 @@ class LocalCommandTest {
         assertEquals("week", q2.queryFilter)
         assertEquals(listOf("w1"), q2.matches(weekTasks, today).map { it.id })
 
-        val politeDone = LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش رو تیک بزن ممنون", today)
-        // Ensure polite wrapping parses cleanly for common commands
+        val politeDone = LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش رو تیک بزن ممنون", today)!!
+        assertEquals("complete_task", politeDone.intent)
+        assertEquals(listOf("t1"), politeDone.matches(tasks, today).map { it.id })
         val politeDel = LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش رو حذف کن لطفاً", today)!!
         assertEquals("delete_task", politeDel.intent)
         assertEquals(listOf("t1"), politeDel.matches(tasks, today).map { it.id })
-        assertNull(politeDone) // phrase not matching done pattern remains safe
+        assertNull(LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش خیلی مهمه ممنون", today))
     }
 
     @Test fun combinedProjectFilterQueriesAndNaturalPriorityIncrements() {
