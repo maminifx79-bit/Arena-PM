@@ -287,12 +287,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         }
         val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
         val parsed = JSONObject(extractJsonObject(stripFences(content)))
-        val verifyReq = JSONObject(requestJson.toString()).apply {
-            userPayload.optJSONArray("completed_tasks_for_commands")?.let { put("completed_tasks_for_commands", it) }
-            userPayload.optJSONArray("trashed_tasks_for_commands")?.let { put("trashed_tasks_for_commands", it) }
-            userPayload.optJSONArray("archived_projects")?.let { put("archived_projects", it) }
-            userPayload.optJSONArray("sections")?.let { put("sections", it) }
-        }
+        verifyReq.put("transcript", effectiveTranscript)
         VoiceContract.verify(parsed, verifyReq)
         OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
     }

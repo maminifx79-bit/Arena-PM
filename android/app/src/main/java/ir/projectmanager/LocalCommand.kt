@@ -1383,8 +1383,9 @@ internal data class LocalCommand(
                     "فردا" in text -> "tomorrow" to today.plusDays(1)
                     "امروز" in text -> "today" to today
                     else -> {
-                        val rel = RelativeDates.find(text, today)
-                        if (rel?.day != null && rel.through == null) null to rel.day
+                        val parsedDate = QuickParser.parse(text, today, emptyList(), voice = true, schedulePrefs = prefs)
+                            .singleOrNull()?.date
+                        if (parsedDate != null) null to parsedDate
                         else if (qProj != null) "project" to null
                         else "all" to null
                     }
