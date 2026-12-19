@@ -27,7 +27,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -358,9 +357,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(tr("Settings & backup", "تنظیمات و پشتیبان‌گیری")) },onClick = { menu = false; settings = true })
             DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
-    Box(Modifier.fillMaxSize()) {
-    if (capture == null) Scaffold(
-        modifier = if (hasOverlay || (page == Page.NOTES && noteEditorOpen)) Modifier.focusProperties { canFocus = false } else Modifier,
+    if (!hasOverlay) Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
         if (!(page == Page.NOTES && noteEditorOpen)) Column {
@@ -617,7 +614,6 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     sectionDraft?.let { (row,copy) -> SectionDialog(row,copy,projects,dao) { sectionDraft = null } }
     draft?.let { key(it.id) { TaskEditor(it,projects,dao) { draft = null } } }
     projectDraft?.let { p -> ProjectEditor(p,projects,dao) { if (it) selected = null; projectDraft = null } }
-    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.horizontalDividerItem() {

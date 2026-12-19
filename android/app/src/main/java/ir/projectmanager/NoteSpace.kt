@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -81,8 +80,9 @@ fun NoteSpace(
             finally { creating = false }
         }
     }
+    val notesList = rememberLazyListState()
+    if (editing == null) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(if (editing != null) Modifier.focusProperties { canFocus = false } else Modifier)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 20.dp,end = 6.dp,top = 12.dp),verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Notes", "یادداشت"),Modifier.weight(1f),fontSize = 28.sp,fontWeight = FontWeight.Bold)
@@ -111,7 +111,7 @@ fun NoteSpace(
                 Text(if (reminders) tr("No reminders in this list", "یادآوری در این فهرست نیست") else if (query.isNotEmpty()) tr("No matches", "چیزی پیدا نشد") else tr("Type or dictate a note", "بنویسید یا بلند بگویید"),Modifier.padding(top = 18.dp),fontWeight = FontWeight.Bold,fontSize = 19.sp)
                 if (query.isEmpty() && !reminders) Text(tr("Long dictation with autosave", "دیکتهٔ بلند با ذخیرهٔ خودکار"),color = colors.onSurfaceVariant)
             }
-            LazyColumn(contentPadding = PaddingValues(start = 16.dp,end = 16.dp,bottom = 106.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(state = notesList,contentPadding = PaddingValues(start = 16.dp,end = 16.dp,bottom = 106.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible,key = { it.id }) { row ->
                     Surface(onClick = { startMic = false; editing = row.id },shape = RoundedCornerShape(16.dp),border = BorderStroke(1.dp,colors.outlineVariant),color = colors.surface) {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -130,7 +130,6 @@ fun NoteSpace(
             FloatingActionButton({ create(true) },shape = CircleShape,containerColor = colors.primaryContainer,contentColor = colors.primary) { Icon(Icons.Rounded.GraphicEq,tr("Dictate a note", "دیکتهٔ یادداشت")) }
             FloatingActionButton({ create(false) },Modifier.testTag("newNote"),shape = CircleShape,containerColor = colors.primary,contentColor = colors.onPrimary) { Icon(Icons.Rounded.Add,tr("New note", "یادداشت جدید")) }
         }
-        }
     }
     folder?.let { book ->
         var name by remember { mutableStateOf(book.name) }
@@ -148,10 +147,12 @@ fun NoteSpace(
         } },enabled = valid) { Text(tr("Save", "ذخیره")) } },dismissButton = { TextButton({ folder = null }) { Text(tr("Cancel", "انصراف")) } })
     }
     if (settings) NoteOptions(db.records(),prefs) { settings = false }
+    } else {
     editing?.let { id -> key(id) {
         val note by produceState<Note?>(null,id) { value = dao.get(id); if (value == null) editing = null }
         note?.let { NoteEditor(it,books,dao,prefs,zone,startMic) { next -> editing = next; startMic = false } }
     } }
+    }
 }
 
 @Composable
