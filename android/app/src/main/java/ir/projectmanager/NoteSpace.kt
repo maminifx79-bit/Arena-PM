@@ -315,6 +315,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             runCatching {
                 val records = ctx.db().records()
                 val projects = records.projects().first()
+                val aliases = records.vocabulary().first()
                 val sections = records.sections().first()
                 val dictLines = (prefs["speech.dictionary"].orEmpty() + "\n" + prefs["note.words"].orEmpty())
                     .lines().mapNotNull { line ->
@@ -336,6 +337,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     projects = projects,
                     sections = sections,
                     prefs = prefs,
+                    aliases = aliases,
                 )
                 OnlineClient().enhanceNoteAuto(
                     config = onlineConfig,
@@ -356,7 +358,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 onlineReviewOpen = true
             }.onFailure {
                 onlineNoteAnalyzing = false
-                onlineNoteNotice = tr("Online unavailable — keeping offline note", "ارتباط آنلاین برقرار نشد — متن آفلاین حفظ شد")
+                if (mode != "dictation") {
+                    onlineNoteNotice = tr("Online unavailable — analyzed offline", "ارتباط آنلاین برقرار نشد — تحلیل آفلاین انجام شد")
+                    triggerOfflineNote(mode, sessionOnly)
+                } else {
+                    onlineNoteNotice = tr("Online unavailable — keeping offline note", "ارتباط آنلاین برقرار نشد — متن آفلاین حفظ شد")
+                }
             }
         }
     }

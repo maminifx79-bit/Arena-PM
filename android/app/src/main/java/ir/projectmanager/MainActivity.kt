@@ -278,14 +278,24 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val open = index.open
     val late = remember(index,iso) { open.filter { it.due_date != null && it.due_date < iso } }
     val names = remember(projects) { projects.associateBy { it.id } }
-    val searchResults = if (page == Page.SEARCH && search.isNotBlank()) {
-        key(index,names,bySection) {
-            val keys by produceState<List<String>?>(null) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { index.searchKeys(names,bySection) }
+    var cachedSearch by remember { mutableStateOf<Pair<Triple<TaskIndex, Map<String, Project>, Map<String, Section>>, List<String>>?>(null) }
+    LaunchedEffect(index, names, bySection, page) {
+        if (page == Page.SEARCH) {
+            val keys = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                index.searchKeys(names, bySection)
             }
-            remember(keys,search) { keys?.let { index.search(it,search) }.orEmpty() }
+            cachedSearch = Triple(index, names, bySection) to keys
         }
-    } else active
+    }
+    val searchResults = remember(page, search, index, names, bySection, cachedSearch) {
+        if (page != Page.SEARCH || search.isBlank()) active
+        else {
+            val cached = cachedSearch?.takeIf { (tag, _) ->
+                tag.first === index && tag.second === names && tag.third === bySection
+            }?.second
+            index.search(cached ?: index.searchKeys(names, bySection), search)
+        }
+    }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme

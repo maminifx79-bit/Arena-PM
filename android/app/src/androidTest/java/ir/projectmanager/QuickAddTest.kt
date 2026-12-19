@@ -119,4 +119,14 @@ class QuickAddTest {
         rule.waitUntil(6000) { runBlocking { dao.task(item.id)!!.is_completed } }
         assertEquals(count,runBlocking { dao.tasksIncludingTrash().first().size })
     }
+
+    @Test fun clearQuickInputButtonResetsTypedTextAndPreview() {
+        rule.onNodeWithTag("newTask").performClick()
+        rule.onNodeWithTag("clearQuickInput").assertDoesNotExist()
+        rule.onNodeWithTag("quickInput").performTextInput("فردا گزارش فروش")
+        rule.awaitCapturePreview()
+        rule.onNodeWithTag("clearQuickInput").assertExists().performClick()
+        rule.onNodeWithTag("clearQuickInput").assertDoesNotExist()
+        rule.onNodeWithTag("confirmQuick").assertIsNotEnabled()
+    }
 }

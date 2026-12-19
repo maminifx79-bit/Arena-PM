@@ -535,16 +535,37 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
             }
-            EditorInput(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
-                Modifier.fillMaxWidth().testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
-                limit = 9000, readOnly = speech.listening || busy, maxLines = 4,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
-                cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
-                    Box(Modifier.heightIn(min = 52.dp)) {
-                        if (typed.isEmpty()) Text(if (speech.listening) tr("Speak in Persian, e.g. پروژه کاری فردا ساعت نه صبح گزارش بفرستم", "مثلاً: پروژه کاری فردا ساعت نه صبح گزارش بفرستم") else tr("What needs doing?", "چه کاری می‌خواهید انجام دهید؟"),color = colors.onSurfaceVariant)
-                        field()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                EditorInput(if (speech.listening) typed else input, { if (it.length <= 9000) { reviewable = false; input = it; manualEdit = it.isNotBlank(); failure = "" } },
+                    Modifier.weight(1f).testTag("quickInput").focusRequester(focus).padding(vertical = 10.dp),
+                    limit = 9000, readOnly = speech.listening || busy, maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface, fontSize = 18.sp, lineHeight = 31.sp),
+                    cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
+                        Box(Modifier.heightIn(min = 52.dp)) {
+                            if (typed.isEmpty()) Text(if (speech.listening) tr("Speak in Persian, e.g. پروژه کاری فردا ساعت نه صبح گزارش بفرستم", "مثلاً: پروژه کاری فردا ساعت نه صبح گزارش بفرستم") else tr("What needs doing?", "چه کاری می‌خواهید انجام دهید؟"),color = colors.onSurfaceVariant)
+                            field()
+                        }
+                    })
+                if (!speech.listening && !busy && input.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            input = ""
+                            manualEdit = false
+                            reviewable = false
+                            failure = ""
+                            onlineOutcome = null
+                            onlineOutcomeSource = ""
+                            offlineBackupInput = null
+                            onlineNotice = ""
+                            changes.clear()
+                            focus.requestFocus()
+                        },
+                        modifier = Modifier.testTag("clearQuickInput").size(36.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, tr("Clear", "پاک کردن"), tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                     }
-                })
+                }
+            }
             LaunchedEffect(previousDraft != null) {
                 if (!started && (spoken || previousDraft != null)) {
                     started = true

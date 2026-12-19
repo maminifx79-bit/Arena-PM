@@ -89,4 +89,27 @@ class NoteIntelligenceTest {
         assertTrue(titles.any { it.contains("سارا") }, titles.toString())
         assertTrue(titles.any { it.contains("طراحی") }, titles.toString())
     }
+
+    @Test fun extractsThirdPersonMeetingMinutesAndMatchesProjectAliases() {
+        val note = """
+            امروز جلسه خیلی خوبی داشتیم و درباره وضعیت کلی صحبت کردیم.
+            قرار است علی تا فردا گزارش فروش را برای فایننس ارسال کند و سارا با مشتری تماس بگیرد.
+        """.trimIndent()
+        val aliases = listOf(Alias(project_id = "p2", alias = "فایننس", normalized_key = Persian.key("فایننس"), kind = "alias"))
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "صورت‌جلسه",
+            notebookName = "",
+            today = today,
+            projects = projects,
+            aliases = aliases,
+            sections = sections,
+            prefs = emptyMap(),
+        )
+        val titles = analysis.extractedTasks.map { it.title }
+        assertEquals(2, analysis.extractedTasks.size, titles.toString())
+        assertTrue(titles.any { it.contains("گزارش") }, titles.toString())
+        assertTrue(titles.any { it.contains("سارا") }, titles.toString())
+        assertEquals("p2", analysis.extractedTasks.first { it.title.contains("گزارش") }.project)
+    }
 }

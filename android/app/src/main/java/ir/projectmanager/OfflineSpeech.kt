@@ -294,6 +294,23 @@ internal object DualEngineFusion {
         .map { if (stripPunct) it.trim { ch -> ch in EDGE_PUNCT || ch.isWhitespace() } else it }
         .filter { it.isNotBlank() }
 
+    fun hasTokenMismatch(
+        voskTokens: List<VoskToken>,
+        voskText: String,
+        shenavaText: String,
+        stripShenavaPunct: Boolean = true,
+    ): Boolean {
+        val kTokens = normalizeTokens(shenavaText, stripPunct = stripShenavaPunct)
+        if (kTokens.isEmpty()) return false
+        val vTokens = if (voskTokens.isNotEmpty()) {
+            voskTokens.map { cleanToken(it.word, stripPunct = false) }.filter { it.isNotBlank() }
+        } else {
+            normalizeTokens(voskText, stripPunct = false)
+        }
+        if (vTokens.isEmpty()) return false
+        return vTokens.map(::alignKey) != kTokens.map(::alignKey)
+    }
+
     fun merge(
         voskTokens: List<VoskToken>,
         voskText: String,
@@ -442,10 +459,14 @@ internal class PersianDecoder(
     private val enhanced: Boolean = false,
     private val preferredWords: Set<String> = emptySet(),
 ) {
+    companion object {
+        private val LEAD_SILENCE = ShortArray(3200)
+        private val TRAIL_SILENCE = ShortArray(9600)
+    }
     init {
         // Short commands often start in the very first audio frame. Supply
         // quiet context at the edge, not between actual words of a sentence.
-        engine.acceptWaveForm(ShortArray(3200),3200)
+        engine.acceptWaveForm(LEAD_SILENCE, 3200)
     }
     private val buffer = ShortArray(16000*45)
     private var length = 0
@@ -478,7 +499,7 @@ internal class PersianDecoder(
     }
     fun partial(): String = JSONObject(engine.partialResult).optString("partial")
     fun finish(): Transcript {
-        if (length > 0) engine.acceptWaveForm(ShortArray(9600),9600)
+        if (length > 0) engine.acceptWaveForm(TRAIL_SILENCE, 9600)
         return resolve(engine.finalResult)
     }
 
@@ -526,9 +547,9 @@ internal class PersianDecoder(
         return runCatching {
             Recognizer(model, 16000f).use { second ->
                 second.setMaxAlternatives(5)
-                if (notes) second.acceptWaveForm(ShortArray(3200), 3200)
+                if (notes) second.acceptWaveForm(LEAD_SILENCE, 3200)
                 second.acceptWaveForm(buffer, length)
-                if (notes) second.acceptWaveForm(ShortArray(9600), 9600)
+                if (notes) second.acceptWaveForm(TRAIL_SILENCE, 9600)
                 val list = JSONObject(second.finalResult).optJSONArray("alternatives") ?: return emptyList()
                 (0 until list.length()).map { i ->
                     list.getJSONObject(i).optString("text").trim().replace('ي', 'ی').replace('ك', 'ک')
@@ -553,7 +574,13 @@ internal class PersianDecoder(
                 if (shenavaText.isNotBlank()) {
                     val voskText = primary.words
                     val minTokenConf = primary.wordTokens.minOfOrNull { it.conf } ?: 0.0
-                    if (primary.uncertain || minTokenConf < 0.96) {
+                    val mismatch = DualEngineFusion.hasTokenMismatch(
+                        voskTokens = primary.wordTokens,
+                        voskText = voskText,
+                        shenavaText = shenavaText,
+                        stripShenavaPunct = !notes,
+                    )
+                    if (mismatch && (primary.uncertain || minTokenConf < 0.96)) {
                         cachedAlts = voskAlternatives()
                     }
                     val fused = DualEngineFusion.merge(
@@ -587,9 +614,9 @@ internal class PersianDecoder(
                 try {
                     val cleanedVosk = Recognizer(model,16000f).use { decoder ->
                         decoder.setWords(true)
-                        decoder.acceptWaveForm(ShortArray(3200),3200)
+                        decoder.acceptWaveForm(LEAD_SILENCE, 3200)
                         decoder.acceptWaveForm(filtered,length)
-                        decoder.acceptWaveForm(ShortArray(9600),9600)
+                        decoder.acceptWaveForm(TRAIL_SILENCE, 9600)
                         Transcript.parse(decoder.finalResult)
                     }
                     val cleanedShenava = if (shenava != null) decodeShenava(shenava, filtered, length) else ""

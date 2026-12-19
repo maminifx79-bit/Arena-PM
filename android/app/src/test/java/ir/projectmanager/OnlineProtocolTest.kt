@@ -477,4 +477,75 @@ class OnlineProtocolTest {
         assertEquals(2, sttPrompts.size)
         assertTrue(sttPrompts[1].contains("بخش اول یادداشت."), sttPrompts.toString())
     }
+
+    @Test fun backendTaskExtractIncludesSolarContextAndNoteIncludesAliases() = runBlocking {
+        var taskExtractJson: JSONObject? = null
+        var noteEnhanceJson: JSONObject? = null
+        val contractReply = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray())
+        val noteReply = JSONObject()
+            .put("schema_version", "1.0")
+            .put("corrected_transcript", "گزارش فایننس آماده بشه.")
+            .put("suggested_title", "گزارش")
+            .put("formatted_body", "گزارش فایننس آماده بشه.")
+            .put("summary", JSONObject.NULL)
+            .put("extracted_tasks", JSONArray())
+        val client = OnlineClient { req ->
+            when {
+                req.url.endsWith("/v1/tasks/extract") -> {
+                    taskExtractJson = JSONObject(String(req.body!!, Charsets.UTF_8))
+                    OnlineHttpResponse(200, contractReply.toString())
+                }
+                req.url.endsWith("/v1/notes/enhance") -> {
+                    noteEnhanceJson = JSONObject(String(req.body!!, Charsets.UTF_8))
+                    OnlineHttpResponse(200, noteReply.toString())
+                }
+                else -> error("Unexpected url: ${req.url}")
+            }
+        }
+        val aliases = listOf(Alias(project_id = "p1", alias = "آفیس", normalized_key = "آفیس", kind = "alias"))
+        val taskReq = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا گزارش",
+            offlineTranscript = "فردا گزارش",
+            offlineAlternatives = listOf("فردا گزارش مالی"),
+            projects = projects,
+            aliases = aliases,
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        client.analyzeTasks(backendConfig(sendAudio = false), taskReq, null)
+        assertNotNull(taskExtractJson)
+        assertTrue(taskExtractJson!!.has("today_solar"))
+        assertTrue(taskExtractJson!!.has("today_weekday"))
+        assertTrue(taskExtractJson!!.has("sections_by_project"))
+        assertTrue(taskExtractJson!!.has("offline_alternatives"))
+
+        val noteReq = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "extract_tasks",
+            transcript = "تا فردا گزارش آفیس ارسال بشه.",
+            offlineTranscript = "تا فردا گزارش آفیس ارسال بشه.",
+            title = "",
+            notebook = "",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = projects,
+            sections = sections,
+            prefs = emptyMap(),
+            aliases = aliases,
+        )
+        client.enhanceNote(backendConfig(sendAudio = false), noteReq, null)
+        val projAliases = noteEnhanceJson!!.getJSONArray("projects").getJSONObject(0).getJSONArray("aliases")
+        assertEquals("آفیس", projAliases.getString(0))
+
+        val offlineAuto = client.enhanceNoteAuto(config = null, req = noteReq, wav = null)
+        assertEquals("p1", offlineAuto.extractedTasks.single().project)
+    }
 }

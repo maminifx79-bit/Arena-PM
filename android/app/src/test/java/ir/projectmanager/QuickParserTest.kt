@@ -438,4 +438,43 @@ class QuickParserTest {
         assertFalse(fillerLead.title.contains("ثبت"), fillerLead.title)
         assertTrue(fillerLead.title.contains("قبض برق"), fillerLead.title)
     }
+
+    @Test fun explicitClockPeriodWinsOverOtherDayPartWordsAndSupportsEvenOddDays() {
+        val today = LocalDate.of(2026, 12, 13)
+        val morningWithEveningWord = QuickParser.parse(
+            "فردا ساعت ۹ صبح گزارش عصر رو بفرستم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(LocalTime.of(9, 0), morningWithEveningWord.time)
+        assertFalse(morningWithEveningWord.needsReview)
+
+        val eveningWithMorningWord = QuickParser.parse(
+            "فردا ساعت ۵ عصر خرید صبحانه رو انجام بدم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(LocalTime.of(17, 0), eveningWithMorningWord.time)
+        assertFalse(eveningWithMorningWord.needsReview)
+
+        val evenDays = QuickParser.parse(
+            "روزهای زوج ساعت ۸ صبح باشگاه برم",
+            today, emptyList(), voice = true
+        )
+        assertEquals(3, evenDays.size)
+        assertEquals(
+            listOf("FREQ=WEEKLY;BYDAY=SA", "FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=WE"),
+            evenDays.map { it.repeat }
+        )
+        assertTrue(evenDays.all { it.time == LocalTime.of(8, 0) && it.title == "باشگاه برم" })
+
+        val oddDays = QuickParser.parse(
+            "روزای فرد ساعت ۶ عصر زبان بخونم",
+            today, emptyList(), voice = true
+        )
+        assertEquals(3, oddDays.size)
+        assertEquals(
+            listOf("FREQ=WEEKLY;BYDAY=SU", "FREQ=WEEKLY;BYDAY=TU", "FREQ=WEEKLY;BYDAY=TH"),
+            oddDays.map { it.repeat }
+        )
+        assertTrue(oddDays.all { it.time == LocalTime.of(18, 0) && it.title == "زبان بخونم" })
+    }
 }

@@ -62,6 +62,8 @@ object QuickParser {
     private val num = SpokenClock.num
     private val weekdays = "(?:(?:یک|دو|سه|چهار|پنج) ?شنبه|شنبه|جمعه)"
     private val pluralWeekdays = Regex("(?<!\\S)($weekdays) ?ها(?: و ($weekdays) ?ها){0,6}(?!\\S)")
+    private val evenWeekdays = Regex("(?<!\\S)(?:همه(?: ی|ٔ)? )?(?:روزهای|روزای) زوج(?!\\S)")
+    private val oddWeekdays = Regex("(?<!\\S)(?:همه(?: ی|ٔ)? )?(?:روزهای|روزای) فرد(?!\\S)")
     private val daysAhead = "$num روز (?:دیگه|دیگر|بعد)"
     private val weeksAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) هفته (?:دیگه|دیگر|بعد)"
     private val weeksAheadRegex = Regex("^$weeksAhead$")
@@ -111,6 +113,7 @@ object QuickParser {
             "هر (?:(?:دو|سه|[23]) )?سال(?: (?:یک|یه) بار)?|" +
             "هر $weekdays(?: و $weekdays){0,6}|" +
             "(?:$weekdays) ?ها(?: و (?:$weekdays) ?ها){0,6}|" +
+            "(?:همه(?: ی|ٔ)? )?(?:روزهای|روزای) (?:زوج|فرد)|" +
             "روزانه|هفتگی|سالانه|سالیانه" +
             ")(?!\\S)"
     )
@@ -273,11 +276,14 @@ object QuickParser {
         return null
     }
 
-    private fun normalizePluralWeekdays(text: String): String =
-        pluralWeekdays.replace(text) { m ->
+    private fun normalizePluralWeekdays(text: String): String {
+        val withParity = evenWeekdays.replace(text, "هر شنبه و دوشنبه و چهارشنبه")
+            .let { oddWeekdays.replace(it, "هر یکشنبه و سه‌شنبه و پنجشنبه") }
+        return pluralWeekdays.replace(withParity) { m ->
             val days = Regex("($weekdays) ?ها").findAll(m.value).map { it.groupValues[1] }.toList()
             if (days.isEmpty()) m.value else "هر " + days.joinToString(" و ")
         }
+    }
 
     private val clock = SpokenClock.clock
     private val timeRangeSpan = Regex("(?<!\\S)(?:از|بین) (ساعت (?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?) تا (?:ساعت )?(?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?(?!\\S)")
@@ -602,8 +608,22 @@ object QuickParser {
                 val minute = digits.toIntOrNull() ?: when(fraction) { "نیم" -> 30; "ربع" -> 15; else -> number(fraction.removeSuffix(" دقیقه")) ?: 0 }
                 val tonight = dated?.tonight == true
                 val dawn = period == "بامداد"
-                val pm = period in listOf("عصر","شب","بعدازظهر","ظهر") || (tonight && !dawn) || text.contains("عصر ")
-                val am = dawn || period in listOf("صبح","قبل از ظهر") || text.contains("صبح ")
+                val explicitPm = period in listOf("عصر", "شب", "بعدازظهر", "ظهر")
+                val explicitAm = dawn || period in listOf("صبح", "قبل از ظهر")
+                val (contextPm, contextAm) = if (period.isEmpty()) {
+                    val hasBothCues = !tonight && text.contains("عصر ") && text.contains("صبح ")
+                    if (hasBothCues) {
+                        val pmPos = text.lastIndexOf("عصر ", match.range.first).takeIf { it >= 0 } ?: text.indexOf("عصر ")
+                        val amPos = text.lastIndexOf("صبح ", match.range.first).takeIf { it >= 0 } ?: text.indexOf("صبح ")
+                        val dPm = kotlin.math.abs(match.range.first - pmPos)
+                        val dAm = kotlin.math.abs(match.range.first - amPos)
+                        (dPm <= dAm) to (dAm < dPm)
+                    } else {
+                        (tonight || text.contains("عصر ")) to text.contains("صبح ")
+                    }
+                } else false to false
+                val pm = explicitPm || contextPm
+                val am = explicitAm || contextAm
                 if (h in 1..12 && !pm && !am && period.isEmpty() && digits.isEmpty()) ambiguous = h
                 val compatible24 = (pm && h in 13..23) || (am && h == 0)
                 if (pm && am || period.isNotEmpty() && h !in 1..12 && !compatible24 || tonight && period == "ظهر") h = -1

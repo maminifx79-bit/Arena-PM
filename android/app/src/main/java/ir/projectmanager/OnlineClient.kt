@@ -74,6 +74,7 @@ data class OnlineNoteRequest(
     val projects: List<Project>,
     val sections: List<Section>,
     val prefs: Map<String, String>,
+    val aliases: List<Alias> = emptyList(),
 )
 
 object HttpsUrlTransport : OnlineTransport {
@@ -188,8 +189,11 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 val cloudText = transcribeChunksBackend(base, auth, rid, activeChunks).ifBlank { req.transcript }
                 requestJson.put("transcript", cloudText)
                 val extractReq = JSONObject(requestJson.toString()).apply {
-                    put("offline_transcript", req.offlineTranscript)
-                    if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives))
+                    if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
+                    if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives.take(10)))
+                    put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+                    put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
+                    put("sections_by_project", buildSectionsJson(req.sections))
                 }
                 val resp = transport.execute(
                     OnlineHttpRequest(
@@ -206,11 +210,18 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 VoiceContract.verify(inner, requestJson)
                 return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
             } else {
+                val extractReq = JSONObject(requestJson.toString()).apply {
+                    if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
+                    if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives.take(10)))
+                    put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+                    put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
+                    put("sections_by_project", buildSectionsJson(req.sections))
+                }
                 val resp = transport.execute(
                     OnlineHttpRequest(
                         "POST", "$base/v1/tasks/extract",
                         headers = auth,
-                        body = requestJson.toString().toByteArray(Charsets.UTF_8),
+                        body = extractReq.toString().toByteArray(Charsets.UTF_8),
                         contentType = "application/json; charset=utf-8",
                         connectTimeoutMs = 15000,
                         readTimeoutMs = 90000,
@@ -518,7 +529,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             notebookName = req.notebook,
             today = req.now.toLocalDate(),
             projects = req.projects,
-            aliases = emptyList(),
+            aliases = req.aliases,
             sections = req.sections,
             prefs = prefsWithAdaptive,
             prefix = req.precedingContext,
@@ -1013,9 +1024,15 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     }
 
     private fun buildNoteContextJson(req: OnlineNoteRequest): JSONObject {
+        val byProject = req.aliases.groupBy { it.project_id }
         val projectsArr = JSONArray()
         for (p in req.projects.filterNot { it.is_archived }.take(200)) {
-            projectsArr.put(JSONObject().put("id", p.id).put("name", p.name))
+            val obj = JSONObject().put("id", p.id).put("name", p.name)
+            val aliases = byProject[p.id].orEmpty().filter { it.kind == "alias" }.map { it.alias }
+            val keywords = byProject[p.id].orEmpty().filter { it.kind == "keyword" }.map { it.alias }
+            if (aliases.isNotEmpty()) obj.put("aliases", JSONArray(aliases))
+            if (keywords.isNotEmpty()) obj.put("keywords", JSONArray(keywords))
+            projectsArr.put(obj)
         }
         return JSONObject()
             .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))

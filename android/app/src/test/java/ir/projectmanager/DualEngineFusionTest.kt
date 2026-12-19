@@ -100,4 +100,11 @@ class DualEngineFusionTest {
         )
         assertEquals("شیر و نان بخرم", merged)
     }
+
+    @Test fun detectsTokenMismatchOnlyWhenEnginesDisagree() {
+        val agreed = listOf(VoskToken("فردا", 0.99), VoskToken("نان", 0.90), VoskToken("بخرم", 0.98))
+        assertEquals(false, DualEngineFusion.hasTokenMismatch(agreed, "فردا نان بخرم", "فردا نان بخرم."))
+        assertEquals(false, DualEngineFusion.hasTokenMismatch(emptyList(), "", "فردا نان بخرم"))
+        assertEquals(true, DualEngineFusion.hasTokenMismatch(agreed, "فردا نان بخرم", "فردا شیر بخرم"))
+    }
 }
