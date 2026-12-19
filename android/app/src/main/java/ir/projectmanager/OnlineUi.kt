@@ -220,8 +220,8 @@ fun OnlineSetupDialog(
                 }
                 Text(
                     tr(
-                        "When ON, even without an API key, the app uses Android online Persian speech recognition (when available) + online lexical repair and adaptive memory. Adding an API key or PM server below enables full Whisper + LLM analysis. When OFF, the app stays 100% offline with local smart formatting, summarization, task extraction, and full Persian voice commands.",
-                        "وقتی روشن باشد، حتی بدون کلید API از تشخیص گفتار آنلاین اندروید (در صورت پشتیبانی دستگاه)، اصلاح آنلاین عبارات و حافظهٔ تطبیقی استفاده می‌شود. افزودن کلید یا سرور زیر هم Whisper و مدل زبانی کامل را فعال می‌کند. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین با ویرایش هوشمند، خلاصه‌سازی، استخراج کار و فرمان‌های صوتی کامل کار می‌کند."
+                        "When ON without an API key, the app uses Android online Persian speech + local semantic parsing (no cloud LLM). Add a Google Gemini (free tier available), OpenAI, Groq, OpenRouter, or PM server key below for true LLM comprehension. When OFF, the app stays 100% offline.",
+                        "وقتی بدون کلید API روشن باشد، فقط گفتار آنلاین اندروید و تحلیل محلی اجرا می‌شود (بدون مدل هوش مصنوعی ابری). برای درک واقعی و عمیق گفتار محاوره‌ای، کلید Google Gemini (دارای پلن رایگان)، OpenAI، Groq، OpenRouter یا سرور PM را زیر وارد کنید. وقتی خاموش باشد، برنامه ۱۰۰٪ آفلاین است."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -231,7 +231,7 @@ fun OnlineSetupDialog(
                     FilterChip(
                         selected = mode == OnlineMode.OPENAI,
                         onClick = { mode = OnlineMode.OPENAI; testResult = null },
-                        label = { Text(tr("OpenAI / Compatible", "OpenAI / هم‌سازگار")) },
+                        label = { Text(tr("OpenAI / Gemini / Compatible", "OpenAI / Gemini / هم‌سازگار")) },
                     )
                     FilterChip(
                         selected = mode == OnlineMode.BACKEND,
@@ -242,6 +242,29 @@ fun OnlineSetupDialog(
 
                 if (mode == OnlineMode.OPENAI) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai"
+                                    sttModel = ""
+                                    llmModel = "gemini-2.5-flash"
+                                    testResult = null
+                                },
+                            ) { Text("Gemini Flash", maxLines = 1) }
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai"
+                                    sttModel = ""
+                                    llmModel = "gemini-2.5-pro"
+                                    testResult = null
+                                },
+                            ) { Text("Gemini Pro", maxLines = 1) }
+                        }
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),

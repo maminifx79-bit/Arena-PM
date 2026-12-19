@@ -8,7 +8,7 @@ import kotlin.math.*
 internal object NoteAudio {
     // A persistent broadband floor, rather than a single loud click or silence.
     fun noisy(samples: ShortArray,length: Int): Boolean {
-        val frames = length/320
+        val frames = minOf(length, samples.size)/320
         if (frames < 20) return false
         val powers = DoubleArray(frames) { f ->
             var e = 0.0
@@ -18,7 +18,7 @@ internal object NoteAudio {
         powers.sort()
         val floor = powers[frames/10]
         val speech = powers[frames*9/10]
-        return floor > 100 && floor > speech*.0006 && floor < speech*.18
+        return floor > 400 && floor > speech*.0012 && floor < speech*.18
     }
     fun choose(original: Transcript,filtered: Transcript): Transcript {
         if (filtered.words.isBlank() || original.words.isBlank() || original.words == filtered.words) return original
@@ -80,7 +80,7 @@ internal object NoteAudio {
         }
     }
     fun filter(samples: ShortArray,length: Int): ShortArray {
-        require(length in 0..minOf(samples.size,16000*15))
+        require(length in 0..minOf(samples.size,16000*45))
         if (length < N*4) return samples.copyOf(length)
         val x = DoubleArray(N); val y = DoubleArray(N)
         fun frame(start: Int) {

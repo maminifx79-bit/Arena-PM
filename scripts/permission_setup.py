@@ -32,7 +32,7 @@ def answer(allow):
 
 def test():
     pkg = os.environ['PM_TEST_PACKAGE']
-    assert pkg in ('ir.projectmanager','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17','ir.projectmanager.preview18','ir.projectmanager.preview19','ir.projectmanager.preview20','ir.projectmanager.preview21','ir.projectmanager.preview22','ir.projectmanager.preview23') and shell('getprop','ro.kernel.qemu') == '1'
+    assert pkg in ('ir.projectmanager','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17','ir.projectmanager.preview18','ir.projectmanager.preview19','ir.projectmanager.preview20','ir.projectmanager.preview21','ir.projectmanager.preview22','ir.projectmanager.preview23','ir.projectmanager.preview24') and shell('getprop','ro.kernel.qemu') == '1'
     api = int(shell('getprop','ro.build.version.sdk'))
     for allow in [False,True]:
         if allow:

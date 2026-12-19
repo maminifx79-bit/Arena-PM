@@ -242,10 +242,16 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                             }
                         }
                     }
-                    val pendingBridgeJobs = mutableListOf<Job>()
-                    PersianModel.session(ctx.applicationContext, notes, enhanced, preferredWords) { decoder ->
+                    PersianModel.session(
+                        ctx.applicationContext,
+                        notes,
+                        enhanced,
+                        preferredWords,
+                        isStopping = { stop.get() },
+                    ) { decoder ->
                         if (stop.get()) return@session
-                        if (useOnlineSpeech) {
+                        // Never run per-utterance Main-thread SpeechRecognizer pipes during long Notes dictation.
+                        if (useOnlineSpeech && !notes) {
                             cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
                         }
                         var frames = 0
@@ -272,22 +278,10 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                                     if (result != null) deliver(result) else if (voice.partial != partial) voice.partial = partial
                                 }
                             }
-                            if (notes && useOnlineSpeech && useful && cloudBridge != null && !stop.get()) {
-                                val finishedBridge = cloudBridge
-                                cloudBridge = null
-                                if (finishedBridge != null) {
-                                    pendingBridgeJobs += scope.launch(Dispatchers.IO) {
-                                        val segAlts = finishedBridge.finishAndCollect()
-                                        if (segAlts.isNotEmpty()) synchronized(cloudCollected) { cloudCollected.addAll(segAlts) }
-                                    }
-                                }
-                                cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
-                            }
                         }
                         val tail = decoder.finish()
-                        val cloudAlts = cloudBridge?.finishAndCollect().orEmpty()
+                        val cloudAlts = cloudBridge?.finishAndCollect(timeoutMs = 1200L).orEmpty()
                         cloudBridge = null
-                        pendingBridgeJobs.joinAll()
                         if (cloudAlts.isNotEmpty()) synchronized(cloudCollected) { cloudCollected.addAll(cloudAlts) }
                         flushChunk(3200)
                         val finishedChunks = wavChunks.toList()

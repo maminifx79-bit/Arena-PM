@@ -531,4 +531,21 @@ class QuickParserTest {
         assertEquals(listOf("کمپین"), labelWithBoth.tags)
         assertEquals(listOf("ایده پردازی", "خروجی نهایی"), labelWithBoth.subtasks)
     }
+
+    @Test fun conversationalCreationWrappersAreStrippedCleanly() {
+        val today = LocalDate.of(2026, 12, 13)
+        val wrapped = QuickParser.parse(
+            "سلام یه کار بذار برای فردا که با علی تماس بگیرم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(today.plusDays(1), wrapped.date)
+        assertEquals("تماس با علی", wrapped.title)
+
+        val reminded = QuickParser.parse(
+            "می‌خوام یادم بندازی ساعت ۵ عصر قبض برق رو پرداخت کنم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(LocalTime.of(17, 0), reminded.time)
+        assertEquals("پرداخت قبض برق", reminded.title)
+    }
 }

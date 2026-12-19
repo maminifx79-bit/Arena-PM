@@ -185,7 +185,7 @@ private class CapturePreview(
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
              dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
-                 val (names, hintTokens) = remember(projects,aliases,sections) {
+                 val (names, hintTokens) = remember(projects,aliases,sections,tasks) {
                      val base = projects.flatMap { p ->
                          val trimmed = p.name.trim()
                          val stripped = when {
@@ -197,9 +197,16 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                          listOf(p.name, stripped).filter { it.isNotBlank() }
                      }
                      val sectionNames = sections.filterNot { it.archived }.map { it.name }
+                     val taskWords = tasks.asSequence()
+                         .filter { !it.is_completed && it.deleted_at == null }
+                         .take(80)
+                         .flatMap { it.title.trim().split(' ', '‌').asSequence() }
+                         .filter { it.length >= 2 }
+                         .take(200)
+                         .toList()
                      val allLabels = base + sectionNames + aliases.filter { it.kind == "alias" }.map { it.alias }
                      val keys = allLabels.map(Persian::key).toSet()
-                     val words = allLabels.flatMap { it.trim().split(' ', '‌') }.filter { it.length >= 2 }.toSet()
+                     val words = (allLabels.flatMap { it.trim().split(' ', '‌') }.filter { it.length >= 2 } + taskWords).toSet()
                      keys to words
                  }
                  val ctx = LocalContext.current
@@ -426,6 +433,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     currentProjectId = current,
                     currentSectionId = initial,
                     defaultDate = defaultDay,
+                    cloudAlternatives = cloudAlts,
                 )
                 OnlineClient().analyzeTasksAuto(
                     config = onlineConfig,

@@ -249,7 +249,6 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (text.length <= NoteText.LIMIT) {
             reviewable = true
             row = row.copy(body = text)
-            scope.launch { persist() }
         } else if (!busy) {
             // Keep the whole final phrase together, without splitting Unicode or overwriting the original.
             busy = true
@@ -396,10 +395,13 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         } else {
             val finished = wasNoteListening
             wasNoteListening = false
-            if (finished && onlineNotes && reviewable && speech.error.isBlank() && row.body.drop(sessionStart).isNotBlank()) {
-                triggerOnlineNote("dictation", speech.recordedWav, sessionOnly = true, wavChunks = speech.recordedWavChunks)
-            } else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) {
-                smartPreview = true
+            if (finished) {
+                if (row != last && !busy) persist()
+                if (onlineNotes && onlineConfig != null && reviewable && speech.error.isBlank() && row.body.drop(sessionStart).isNotBlank()) {
+                    triggerOnlineNote("dictation", speech.recordedWav, sessionOnly = true, wavChunks = speech.recordedWavChunks)
+                } else if (reviewable && prefs["note.preview"] == "true" && speech.error.isBlank()) {
+                    smartPreview = true
+                }
             }
         }
     }
@@ -607,18 +609,8 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                         } else error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت")
                     }
                 }
-                if (speech.preparing) Text(
-                    if (speech.activeEngine == "online_cloud") tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
-                    else tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),
-                    color = colors.primary
-                ) else if (speech.listening && speech.activeEngine == "online_cloud") {
-                    Text(tr("Listening with online speech…", "گوش می‌دهم (گفتار آنلاین)…"), style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                }
-                if (speech.statusHint.isNotBlank()) Text(speech.statusHint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                if (speech.partial.isNotBlank()) Text(speech.partial.takeLast(180),color = colors.primary,maxLines = 4)
-                if (speech.error.isNotEmpty()) Text(speech.error,color = colors.error)
+                NoteDictationStatus(speech)
                 if (error.isNotBlank()) Text(error,color = colors.error)
-                if (speech.uncertain) Text(tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),color = colors.error,style = MaterialTheme.typography.bodySmall)
                 if (!speech.listening && !busy && !conflict) {
                     if (onlineNoteAnalyzing) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -693,10 +685,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 }
                 HorizontalDivider()
                 Row(Modifier.padding(vertical = 10.dp),verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton({ if (speech.listening) speech.finish() else { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() } },enabled = !busy && !onlineNoteAnalyzing) {
-                        Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic,null)
-                        Text(if (speech.listening) tr("Stop  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}", "توقف  ${speech.elapsed / 60}:${(speech.elapsed%60).toString().padStart(2,'0')}").faDigits() else if (row.body.isBlank()) tr("Dictate", "دیکته") else tr("Resume dictation", "ادامهٔ دیکته"))
-                    }
+                    NoteDictationButton(
+                        speech = speech,
+                        hasBody = row.body.isNotBlank(),
+                        enabled = !busy && !onlineNoteAnalyzing,
+                        onStart = { sessionStart = row.body.length; reviewable = false; undoSmart = null; speech.start() },
+                    )
                     Spacer(Modifier.weight(1f))
                     Text("${row.body.length} ${tr("characters", "نویسه")}  ·  ${if (row == last) tr("Saved", "ذخیره شد") else tr("Saving", "در حال ذخیره")}".faDigits(),style = MaterialTheme.typography.bodySmall,color = colors.onSurfaceVariant)
                 }
@@ -961,5 +955,66 @@ private fun OnlineNoteReviewPanel(
                 Text(tr("Apply to note", "اعمال در یادداشت"))
             }
         }
+    }
+}
+
+@Composable
+private fun NoteDictationStatus(speech: Dictation) {
+    val colors = MaterialTheme.colorScheme
+    if (speech.preparing) {
+        Text(
+            if (speech.activeEngine == "online_cloud") tr("Connecting online speech…", "اتصال به گفتار آنلاین…")
+            else tr("Preparing offline speech…", "آماده‌سازی گفتار آفلاین…"),
+            color = colors.primary,
+        )
+    } else if (speech.listening && speech.activeEngine == "online_cloud") {
+        Text(
+            tr("Listening with online speech…", "گوش می‌دهم (گفتار آنلاین)…"),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.primary,
+        )
+    }
+    if (speech.statusHint.isNotBlank()) {
+        Text(speech.statusHint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+    if (speech.partial.isNotBlank()) {
+        Text(speech.partial.takeLast(180), color = colors.primary, maxLines = 4)
+    }
+    if (speech.error.isNotEmpty()) {
+        Text(speech.error, color = colors.error)
+    }
+    if (speech.uncertain) {
+        Text(
+            tr("Parts of your dictation are uncertain. Review the text.", "بخشی از دیکته نامطمئن است؛ متن را مرور کنید."),
+            color = colors.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun NoteDictationButton(
+    speech: Dictation,
+    hasBody: Boolean,
+    enabled: Boolean,
+    onStart: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = { if (speech.listening) speech.finish() else onStart() },
+        enabled = enabled,
+    ) {
+        Icon(if (speech.listening) Icons.Rounded.Stop else Icons.Rounded.Mic, null)
+        Text(
+            if (speech.listening) {
+                tr(
+                    "Stop  ${speech.elapsed / 60}:${(speech.elapsed % 60).toString().padStart(2, '0')}",
+                    "توقف  ${speech.elapsed / 60}:${(speech.elapsed % 60).toString().padStart(2, '0')}",
+                ).faDigits()
+            } else if (!hasBody) {
+                tr("Dictate", "دیکته")
+            } else {
+                tr("Resume dictation", "ادامهٔ دیکته")
+            }
+        )
     }
 }

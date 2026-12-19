@@ -111,12 +111,10 @@ internal object PersianModel {
     private fun openShenava(context: Context): OfflineRecognizer? {
         return try {
             try {
-                android.os.Process.setThreadPriority(
-                    android.os.Process.THREAD_PRIORITY_DEFAULT + android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE
-                )
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             } catch (_: Throwable) {}
             val dir = shenavaFiles(context) ?: return null
-            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 2)
             OfflineRecognizer(
                 assetManager = null,
                 config = OfflineRecognizerConfig(
@@ -171,11 +169,13 @@ internal object PersianModel {
         notes: Boolean = false,
         enhanced: Boolean = false,
         preferredWords: Set<String> = emptySet(),
+        isStopping: () -> Boolean = { false },
         block: suspend (PersianDecoder) -> Unit,
     ) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
             val appContext = context.applicationContext
+            warmShenavaAsync(appContext)
             try {
                 val model = loaded ?: Model(files(context).absolutePath).also { loaded = it }
                 ensureActive()
@@ -189,10 +189,11 @@ internal object PersianModel {
                             model = model,
                             shenavaProvider = { loadedShenava },
                             warmShenava = { warmShenavaAsync(appContext) },
-                            awaitShenava = { awaitShenava(appContext) },
+                            awaitShenava = { if (notes || isStopping()) loadedShenava else awaitShenava(appContext, 450L) },
                             notes = notes,
                             enhanced = enhanced,
                             preferredWords = preferredWords,
+                            isStopping = isStopping,
                         )
                     )
                 }
@@ -270,9 +271,22 @@ internal object DualEngineFusion {
         "پروژه", "بخش", "سکشن", "ساعت", "دقیقه", "فردا", "امروز", "پسفردا",
         "دیروز", "امشب", "شنبه", "یکشنبه", "دوشنبه", "سهشنبه", "چهارشنبه",
         "پنجشنبه", "جمعه", "اولویت", "فوری", "مهم", "یادآوری", "یادآور", "گزارش",
-        "قرارداد", "فاکتور", "جلسه", "یادداشت", "زیرکار", "توضیحات", "بایگانی",
+        "قرارداد", "فاکتور", "جلسه", "یادداشت", "زیرکار", "توضیحات", "توضیح", "بایگانی",
         "آرشیو", "بودجه", "مشتری", "هزینه", "تکرار", "تمدید", "پیگیری", "هماهنگی",
+        "بذار", "بگذار", "بنداز", "ببر", "عوض", "تغییر", "تیک", "انجام", "تکمیل",
+        "حذف", "پاک", "برگردون", "بازیابی", "منتقل", "کپی", "اضافه", "ویرایش",
+        "نشان", "نشون", "بگو", "واسه", "عقبافتاده", "میخوام", "بفرستم", "بگیرم",
+        "بزنم", "بخرم", "بنویسم", "بپردازم", "بساز", "ببند", "چکلیست", "تگ",
+        "برچسب", "معمولی", "پایین", "بالا", "بامداد", "بعدازظهر", "هفتگی", "ماهانه",
+        "روزانه", "سالانه", "ورودی", "اینباکس", "کنسل", "لغو", "دیرتر", "زودتر",
+        "هفته", "ماه", "سال", "روز", "ارسال", "پرداخت", "تماس", "خرید",
     )
+    private val shortFunctionKeys = setOf("ما", "را", "در", "از", "به", "این", "آن", "با", "و", "تا", "که", "یا")
+    private fun looksColloquialPersian(tokens: List<String>): Boolean = tokens.any { tok ->
+        tok.startsWith("می\u200c") || tok.startsWith("نمی\u200c") ||
+            tok.endsWith("ش") && tok.length >= 4 ||
+            tok in setOf("بذار", "بنداز", "ببر", "برگردون", "واسه", "دیگه", "میخوام", "می‌خوام", "میشه", "می‌شه")
+    }
 
     private fun cleanToken(tok: String, stripPunct: Boolean): String {
         val base = tok.replace('\u2581', ' ').replace('ي', 'ی').replace('ك', 'ک').trim()
@@ -423,10 +437,15 @@ internal object DualEngineFusion {
                             }
                             val kDomain = kSegKeys.any { it in preferredKeys }
                             val vDomain = vSegKeys.any { it in preferredKeys }
+                            val vMostlyFunction = vSegKeys.all { it in shortFunctionKeys || it.length <= 2 }
+                            val kHasContent = kSegKeys.any { it.length >= 3 && it !in shortFunctionKeys }
+                            val kColloquial = looksColloquialPersian(kSeg)
                             val useShenava = when {
                                 kDomain && !vDomain && avgConf < 0.99 -> true
                                 vDomain && !kDomain && minConf >= 0.72 -> false
                                 inNbest && minConf < 0.985 -> true
+                                vMostlyFunction && kHasContent && avgConf < 0.97 -> true
+                                kColloquial && !vDomain && minConf < 0.965 -> true
                                 else -> minConf < threshold
                             }
                             out.addAll(if (useShenava) kSeg else vSeg)
@@ -459,6 +478,7 @@ internal class PersianDecoder(
     private val notes: Boolean = false,
     private val enhanced: Boolean = false,
     private val preferredWords: Set<String> = emptySet(),
+    private val isStopping: () -> Boolean = { false },
 ) {
     companion object {
         private val LEAD_SILENCE = ShortArray(3200)
@@ -562,16 +582,19 @@ internal class PersianDecoder(
     private fun resolve(json: String): Transcript {
         var primary = Transcript.parse(json)
         try {
+            val stopping = isStopping()
             val hasSpeech = !overflow && length >= 4800 && (primary.words.isNotBlank() || hasVoiceEnergy(buffer, length))
             var shenava = shenavaProvider()
-            if (shenava == null && hasSpeech) {
+            if (shenava == null && hasSpeech && !stopping) {
                 warmed = true
                 warmShenava()
                 shenava = awaitShenava()
             }
             var cachedAlts: List<String>? = null
-            if (shenava != null && hasSpeech) {
-                val shenavaText = decodeShenava(shenava, buffer, length)
+            // Keep live Note decoding responsive: run neural pass on segments up to 28s, and skip heavy N-best re-decode unless short & uncertain.
+            val allowShenava = shenava != null && hasSpeech && (!notes || length <= 16000 * 28)
+            if (allowShenava) {
+                val shenavaText = decodeShenava(shenava!!, buffer, length)
                 if (shenavaText.isNotBlank()) {
                     val voskText = primary.words
                     val minTokenConf = primary.wordTokens.minOfOrNull { it.conf } ?: 0.0
@@ -581,13 +604,14 @@ internal class PersianDecoder(
                         shenavaText = shenavaText,
                         stripShenavaPunct = !notes,
                     )
-                    if (mismatch && (primary.uncertain || minTokenConf < 0.96)) {
+                    if (!stopping && mismatch && (!notes || length <= 16000 * 8) && (primary.uncertain || minTokenConf < 0.96)) {
                         cachedAlts = voskAlternatives()
                     }
                     val fused = DualEngineFusion.merge(
                         voskTokens = primary.wordTokens,
                         voskText = voskText,
                         shenavaText = shenavaText,
+                        threshold = if (notes) 0.93 else 0.94,
                         voskAlternatives = cachedAlts.orEmpty(),
                         preferredWords = preferredWords,
                         stripShenavaPunct = !notes,
@@ -609,7 +633,9 @@ internal class PersianDecoder(
             }
 
             val hasDestinationMarker = !notes && ("پروژه" in primary.words || "بخش" in primary.words || "سکشن" in primary.words)
-            if (!overflow && length >= 12000 && (notes || primary.uncertain || hasDestinationMarker) && NoteAudio.noisy(buffer,length)) {
+            val allowNoisePass = !stopping && !overflow &&
+                (if (notes) length in 12000..(16000 * 10) && primary.uncertain else length >= 12000 && (primary.uncertain || hasDestinationMarker))
+            if (allowNoisePass && NoteAudio.noisy(buffer,length)) {
                 // A different acoustic view, never an instruction or a generated sentence.
                 val filtered = NoteAudio.filter(buffer,length)
                 try {
@@ -637,8 +663,9 @@ internal class PersianDecoder(
                     }
                 } finally { filtered.fill(0) }
             }
-            if (overflow || length < 3200 || primary.words.isEmpty() ||
-                (!primary.uncertain && (notes || (!primary.confusableClock() && !hasDestinationMarker)))) return primary
+            if (stopping || overflow || length < 3200 || primary.words.isEmpty() ||
+                (!primary.uncertain && (notes || (!primary.confusableClock() && !hasDestinationMarker))) ||
+                (notes && length > 16000 * 8)) return primary
             val rawAlts = cachedAlts ?: voskAlternatives()
             val other = (primary.alternatives + rawAlts.filter { Persian.key(it) != Persian.key(primary.words) })
                 .distinctBy(Persian::key)

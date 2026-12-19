@@ -80,6 +80,8 @@ elif [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager.preview22 ]]; then
     sed -i 's/preview6/preview22/g' Probe.java
 elif [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager.preview23 ]]; then
     sed -i 's/preview6/preview23/g' Probe.java
+elif [[ ${PM_TEST_PACKAGE:-} == ir.projectmanager.preview24 ]]; then
+    sed -i 's/preview6/preview24/g' Probe.java
 fi
 javac --release 11 -classpath "$platform" -d . Probe.java
 "$tools/d8" --min-api 28 --lib "$platform" qa/pmprobe/Probe.class

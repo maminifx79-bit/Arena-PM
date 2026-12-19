@@ -64,6 +64,7 @@ internal fun EditorInput(
     val state = remember { TextFieldState(value) }
     val currentChange by rememberUpdatedState(change)
     val overflow by rememberUpdatedState(onOverflow)
+    val lastSynced = remember { object { var text: String = value } }
     val transform = remember(limit, onePhrase) {
         InputTransformation {
             if (length > limit) {
@@ -74,12 +75,18 @@ internal fun EditorInput(
                     for (i in length-1 downTo 0) if (asCharSequence()[i] == '\n' || asCharSequence()[i] == '\r') replace(i,i+1," ")
                 }
                 val next = asCharSequence().toString()
-                if (next != originalText.toString()) currentChange(next)
+                if (next != originalText.toString()) {
+                    lastSynced.text = next
+                    currentChange(next)
+                }
             }
         }
     }
     SideEffect {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+        if (value != lastSynced.text || state.text.length != value.length) {
+            lastSynced.text = value
+            if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+        }
     }
     BasicTextField(state, modifier, readOnly = readOnly, inputTransformation = transform,
         lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minLines,maxLines),

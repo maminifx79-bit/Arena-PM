@@ -424,8 +424,8 @@ internal data class LocalCommand(
         private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )?(این هفته|هفته جاری|هفته‌ام|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها|همه کارا)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$|^(?:این هفته|هفته جاری) (?:چه کارهایی|چه کارایی|چیا|چی|چه برنامه[‌ ]?ای) دارم$")
         private val combinedProjectFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )(امروز|فردا|این هفته|هفته جاری|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده) (?:توی |تو |در |برای )?پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$")
         private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| چیا هستن| کدوماست)?$")
-        private val politePrefixRegex = Regex("^(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم)\\s+")
-        private val politeSuffixRegex = Regex("\\s+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|مرسی)$")
+        private val politePrefixRegex = Regex("^(?:سلام|خب|ببین|ببینید|راستی|راستش|یه لحظه|اگه میشه|اگه می‌شه|اگر میشه|اگر می‌شه|یه لطفی کن|لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم|میشه لطفا|می‌شه لطفاً|می‌تونی|میتونی|می‌خواستم|میخواستم|برام|بهم|واسم)[،,:\\s]+")
+        private val politeSuffixRegex = Regex("[،,\\s]+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|مرسی|ممنون می‌شم|ممنون میشم|دیگه لازم نیست|دیگه|برام|بهم|واسم)[.؟?!]*$")
 
         private fun hasPersianScript(text: String): Boolean {
             for (ch in text) {
@@ -1303,7 +1303,7 @@ internal data class LocalCommand(
             val moveTarget = update?.let { firstNonEmpty(it.groupValues[1], it.groupValues[3], it.groupValues[5]) }
             val day = update?.let { firstNonEmpty(it.groupValues[2], it.groupValues[4], it.groupValues[6]) }
                 ?: qMatch?.let { firstNonEmpty(it.groupValues[1], it.groupValues[2]) }
-                ?: return null
+                ?: return parseFlexibleCommand(zwnjText, text, input, today, prefs)
             if (update != null && moveTarget != null) {
                 val tail = dateTimeTailRegex.matchEntire(day)
                 val newDay = tail?.let {
@@ -1323,9 +1323,187 @@ internal data class LocalCommand(
             val hint = RelativeDates.resolve(day, today)
             if (hint.through != null) return LocalCommand("needs_clarification")
             val resolvedDay = hint.day ?: QuickParser.resolveDateTime(day, today, prefs)?.first
-            if (resolvedDay == null) return LocalCommand("needs_clarification")
+            if (resolvedDay == null) {
+                return parseFlexibleCommand(zwnjText, text, input, today, prefs) ?: LocalCommand("needs_clarification")
+            }
             return if (update == null || moveTarget == null) LocalCommand("query_tasks", date = resolvedDay)
             else LocalCommand("update_task", moveTarget, resolvedDay)
+        }
+
+        private val multiTaskGuardRegex = Regex("(?<!\\S)(?:بعدش|سپس|کار بعدی|تسک بعدی|و بعد)(?!\\S)")
+        private val queryCueRegex = Regex("(?:چه کارهایی|چه کارایی|چه کاری|چیا داریم|چی داریم|چی مونده|چه کارایی مونده|چند تا کار|چندتا کار|لیست کار|فهرست کار|نشون بده|نشان بده|بهم بگو|بگو ببینم|چیاست|چیا هستن|چیه|کدوماست|کدوم کار)")
+        private val createVerbGuardRegex = Regex("(?:ثبت کن|اضافه کن|ایجاد کن|بنویس|بساز|یادآوری کن|یادم بنداز|یه کار بذار|یک کار بذار|یه یادآوری)")
+        private val flexCompleteTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دیگه )?(?:تیکش رو بزن|تیک بزن|انجام شده بذار|انجام شد|تکمیل شد|تموم شد|تمومش کن|ببندش|ببند|انجامش بده|تکمیلش کن|خطش بزن|خط بزن)$")
+        private val flexCompleteHeadRegex = Regex("^تیک(?: کار| تسک)?\\s+(.+?)(?:\\s+(?:رو|را))?\\s+بزن(?: انجام شد)?$")
+        private val flexDeleteTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دیگه لازم نیست )?(?:حذفش کن|پاکش کن|حذف کن|پاک کن|کنسلش کن|کنسل کن|لغوش کن|لغو کن|بندازش دور|بی‌خیالش شو|بی خیالش شو)$")
+        private val flexRestoreTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:از سطل )?(?:برگردونش|برگردون|برگردان|بازیابیش کن|بازیابی کن|ریکاور کن)$")
+        private val flexReopenTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دوباره )?(?:بازش کن|باز کن|برگردون به انجام نشده)$")
+        private val flexRelClauseRegex = Regex("\\s+که\\s+(?:دیروز|امروز|قبلا|قبلاً|هفته پیش|داشتم|ثبت کردم|گذاشتم|گفتم|نوشتم).*$")
+        private val flexShiftRegex = Regex("($num|[0-9۰-۹]+|یک|یه|دو|سه|چهار|پنج|هفت|نیم|ربع)\\s+(روز|هفته|ماه|ساعت|دقیقه)\\s+(?:بنداز(?:ش)?\\s+|ببر(?:ش)?\\s+)?(عقب|جلو|به تعویق بنداز|زودتر(?: کن)?|دیرتر(?: کن)?)")
+        private val flexQueryProjRegex = Regex("(?:توی|تو|در|داخل|برای|از)?\\s*پروژه(?: ی|ٔ)?\\s+([^،؟?]+?)(?=\\s+(?:چه |چیا|چی|رو |چند|داریم|دارم|مونده|چیاست|چیه|کدوما|بگو|نشون|نشان|$))")
+        private fun cleanFlexTarget(raw: String): String {
+            var s = cleanEntityName(raw)
+                .replace(Regex("^(?:لطفا|لطفاً|اون|این|همون)\\s+"), "")
+                .replace(Regex("^(?:کار|تسک)\\s+"), "")
+                .replace(Regex("^(?:اون|این|همون)\\s+"), "")
+                .replace(flexRelClauseRegex, "")
+                .trim()
+            return s
+        }
+
+        private fun parseFlexibleCommand(
+            zwnjText: String,
+            text: String,
+            originalInput: String,
+            today: LocalDate,
+            prefs: Map<String, String>,
+        ): LocalCommand? {
+            if (multiTaskGuardRegex.containsMatchIn(text)) return null
+            val hasExplicitTaskOrContainer = text.startsWith("کار ") || text.startsWith("تسک ") ||
+                " کار " in text || " تسک " in text || "پروژه" in text || "سکشن" in text || "بخش" in text
+            if (!hasExplicitTaskOrContainer && Communication.isContact(originalInput)) {
+                val speech = Communication(originalInput)
+                speech.protect(originalInput)
+                if (speech.hasContent) return null
+            }
+
+            // 1. Flexible natural Persian queries (never when a creation verb is present)
+            if (queryCueRegex.containsMatchIn(text) && !createVerbGuardRegex.containsMatchIn(text)) {
+                val qProj = flexQueryProjRegex.find(text)?.groupValues?.get(1)?.let(::cleanEntityName)?.takeIf { it.isNotBlank() }
+                val (qf, qDate) = when {
+                    "عقب" in text || "تاخیر" in text || "تأخیر" in text -> "overdue" to null
+                    "بدون تاریخ" in text || "بی تاریخ" in text -> "undated" to null
+                    "در حال انجام" in text -> "in_progress" to null
+                    "در انتظار" in text -> "waiting" to null
+                    "فوری" in text -> "urgent" to null
+                    "مهم" in text -> "high" to null
+                    "تکمیل" in text || "انجام شده" in text -> "completed" to null
+                    "بایگانی" in text || "آرشیو" in text -> "archived" to null
+                    "هفته" in text -> "week" to null
+                    "فردا" in text -> "tomorrow" to today.plusDays(1)
+                    "امروز" in text -> "today" to today
+                    else -> {
+                        val rel = RelativeDates.find(text, today)
+                        if (rel?.day != null && rel.through == null) null to rel.day
+                        else if (qProj != null) "project" to null
+                        else "all" to null
+                    }
+                }
+                if (qf != null || qDate != null || qProj != null) {
+                    return LocalCommand("query_tasks", date = qDate, queryFilter = qf, queryProjectName = qProj)
+                }
+            }
+
+            // 2. Flexible lifecycle commands (complete / delete / reopen / restore)
+            flexCompleteHeadRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank()) return LocalCommand("complete_task", target = t)
+            }
+            flexCompleteTailRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank() && (hasExplicitTaskOrContainer || " رو " in text || " را " in text)) {
+                    return LocalCommand("complete_task", target = t)
+                }
+            }
+            flexDeleteTailRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank() && !t.startsWith("پروژه") && (hasExplicitTaskOrContainer || " رو " in text || " را " in text)) {
+                    return LocalCommand("delete_task", target = t)
+                }
+            }
+            flexRestoreTailRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank()) return LocalCommand("restore_task", target = t)
+            }
+            flexReopenTailRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank()) return LocalCommand("reopen_task", target = t)
+            }
+
+            // 3. Flexible task attribute updates (e.g., «کار X رو تاریخش رو بنداز پس‌فردا» / «کار X رو اولویتش رو بکن فوری»)
+            val hasEditVerb = Regex("(?:بنداز(?:ش)?|ببر(?:ش)?|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|عوض کن|تغییر بده|بکن|بذار(?:ش)?|بگذار(?:ش)?)").containsMatchIn(text)
+            if (hasEditVerb && (" رو " in text || " را " in text)) {
+                val headSplit = Regex("^(?:کار |تسک |اون کار |این کار |موعد کار |تاریخ کار |ساعت کار |اولویت کار )?(.+?)\\s+(?:رو|را)\\s+(.+)$").matchEntire(text)
+                if (headSplit != null) {
+                    val rawTarget = headSplit.groupValues[1]
+                    val rhs = headSplit.groupValues[2].trim()
+                    val t = cleanFlexTarget(rawTarget)
+                    val explicitTaskRef = rawTarget.trim().startsWith("کار ") || rawTarget.trim().startsWith("تسک ") ||
+                        text.startsWith("کار ") || text.startsWith("تسک ") ||
+                        rhs.startsWith("تاریخش") || rhs.startsWith("موعدش") || rhs.startsWith("مهلتش") ||
+                        rhs.startsWith("ساعتش") || rhs.startsWith("زمانش") || rhs.startsWith("اولویتش") ||
+                        rhs.startsWith("وضعیتش") || rhs.startsWith("ببرش") || rhs.startsWith("بندازش")
+                    if (t.isNotBlank() && explicitTaskRef) {
+                        var date: LocalDate? = null
+                        var time: LocalTime? = null
+                        var shiftDays: Int? = null
+                        var shiftMinutes: Int? = null
+                        var prio: String? = null
+                        var destProj: String? = null
+                        var destSec: String? = null
+                        var clearProj = false
+
+                        val shiftM = flexShiftRegex.find(rhs)
+                        if (shiftM != null) {
+                            val nWord = shiftM.groupValues[1]
+                            val unit = shiftM.groupValues[2]
+                            val dir = shiftM.groupValues[3]
+                            val sign = if (dir.startsWith("جلو") || dir.startsWith("زودتر")) -1 else 1
+                            val amt = when (nWord) {
+                                "نیم" -> 30; "ربع" -> 15
+                                else -> SpokenClock.number(nWord) ?: nWord.toIntOrNull() ?: 0
+                            }
+                            if (amt > 0) when (unit) {
+                                "روز" -> shiftDays = sign * amt
+                                "هفته" -> shiftDays = sign * amt * 7
+                                "ماه" -> shiftDays = sign * amt * 30
+                                "ساعت" -> shiftMinutes = sign * amt * 60
+                                "دقیقه" -> shiftMinutes = sign * amt
+                            }
+                        }
+
+                        Regex("(?:اولویتش(?: رو| را)? )?(?:بذار|ببر|عوض کن|تغییر بده|بکن)?\\s*(?:به |روی )?(فوری|خیلی فوری|مهم|بالا|پایین|کم اهمیت|معمولی|متوسط|عادی)").find(rhs)?.let { pm ->
+                            prio = parsePriority(pm.groupValues[1])
+                        }
+
+                        if ("پروژه" in rhs || "سکشن" in rhs || "بخش" in rhs || "ورودی" in rhs) {
+                            val destTail = rhs.replace(Regex("^.*?(?:ببر(?:ش)?|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|بنداز(?:ش)?|بذار(?:ش)?|بگذار(?:ش)?)\\s*(?:به |توی |تو |در |داخل )?"), "")
+                            val (p, s, clr) = parseDestinationTail(destTail)
+                            destProj = p; destSec = s; clearProj = clr
+                        }
+
+                        if (shiftDays == null && shiftMinutes == null) {
+                            val cleanedRhs = rhs
+                                .replace(Regex("(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|تاریخ|موعد|مهلت|ساعت|زمان)\\s*(?:رو|را)?"), " ")
+                                .replace(Regex("(?:بنداز(?:ش)?|ببر(?:ش)?|بذار(?:ش)?|بگذار(?:ش)?|عوض کن|تغییر بده|بکن)\\s*(?:به |برای |روی )?"), " ")
+                                .replace(Regex("\\s+"), " ").trim()
+                            parseDateAndOrTime(cleanedRhs, today, prefs)?.let { (d, tm) ->
+                                date = d; time = tm
+                            }
+                        }
+
+                        if (date != null || time != null || shiftDays != null || shiftMinutes != null || prio != null || destProj != null || destSec != null || clearProj) {
+                            return if (prio != null && date == null && time == null && shiftDays == null && shiftMinutes == null && destProj == null && destSec == null && !clearProj) {
+                                LocalCommand("update_priority", target = t, priority = prio)
+                            } else {
+                                LocalCommand(
+                                    intent = "update_task",
+                                    target = t,
+                                    date = date,
+                                    time = time,
+                                    shiftDays = shiftDays,
+                                    shiftMinutes = shiftMinutes,
+                                    priority = prio,
+                                    destinationProject = destProj,
+                                    destinationSection = destSec,
+                                    clearProject = clearProj,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            return null
         }
     }
 }

@@ -61,16 +61,22 @@ internal object OnlineMicSession {
         services.isNotEmpty()
     }.getOrDefault(false)
 
-    private fun recognitionIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+    private fun recognitionIntent(continuous: Boolean): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 6500L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4200L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2500L)
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+            if (continuous) 4200L else 2200L
+        )
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+            if (continuous) 2600L else 1400L
+        )
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1600L)
     }
 
     private sealed class UtteranceResult {
@@ -167,7 +173,7 @@ internal object OnlineMicSession {
                             }
                             override fun onEvent(eventType: Int, params: Bundle?) {}
                         })
-                        startListening(recognitionIntent())
+                        startListening(recognitionIntent(continuous))
                     }
                 }.getOrNull()
             }
@@ -343,7 +349,7 @@ internal class OnlineSpeechBridge private constructor(
         }
     }
 
-    suspend fun finishAndCollect(timeoutMs: Long = 3200L): List<String> {
+    suspend fun finishAndCollect(timeoutMs: Long = 1200L): List<String> {
         closePipe(closeReader = false)
         val results = withTimeoutOrNull(timeoutMs) { deferred.await() }.orEmpty()
         withContext(Dispatchers.Main) {

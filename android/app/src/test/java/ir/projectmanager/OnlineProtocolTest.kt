@@ -677,4 +677,96 @@ class OnlineProtocolTest {
         assertEquals("p1", outcome.extractedTasks.single().project)
         assertEquals("s1", outcome.extractedTasks.single().section)
     }
+
+    @Test fun chatJsonFallsBackWithoutResponseFormatAndExtractsProseWrappedJson() = runBlocking {
+        var calls = 0
+        val contractReply = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "1")
+                    .put("title", "خرید شیر")
+                    .put("source_span", "فردا شیر بخرم")
+                    .put("confidence", 0.95)
+            ))
+        val client = OnlineClient { req ->
+            calls++
+            val body = JSONObject(String(req.body!!, Charsets.UTF_8))
+            if (body.has("response_format")) {
+                OnlineHttpResponse(400, "{\"error\":\"response_format unsupported\"}")
+            } else {
+                OnlineHttpResponse(
+                    200,
+                    JSONObject().put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "message",
+                                JSONObject().put("content", "Here is the JSON:\n$contractReply")
+                            )
+                        )
+                    ).toString()
+                )
+            }
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا شیر بخرم",
+            offlineTranscript = "فردا شیر بخرم",
+            offlineAlternatives = emptyList(),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+            cloudAlternatives = listOf("فردا شیر بخرم"),
+        )
+        val raw = client.analyzeTasks(openAiConfig(sendAudio = false), req, null)
+        assertEquals(2, calls)
+        assertEquals("create_tasks", raw.responseJson.getString("intent"))
+    }
+
+    @Test fun dualEngineFusionAndLongNoteAudioSafety() {
+        // Long >15s note audio must not throw IllegalArgumentException in NoteAudio.filter
+        val samples = ShortArray(16000 * 20) { i -> ((i % 200) * 40).toShort() }
+        val filtered = NoteAudio.filter(samples, samples.size)
+        assertEquals(samples.size, filtered.size)
+
+        // Colloquial Shenava overrides Vosk function-word noise
+        val fused = DualEngineFusion.merge(
+            voskTokens = listOf(VoskToken("ما", 0.95), VoskToken("بریم", 0.90), VoskToken("گزارش", 0.99)),
+            voskText = "ما بریم گزارش",
+            shenavaText = "می‌خوام گزارش",
+        )
+        assertTrue(fused.contains("می‌خوام"), fused)
+        assertTrue(fused.contains("گزارش"), fused)
+    }
+
+    @Test fun enhanceNoteAutoCapsWikiLookupsOnLongDictation() = runBlocking {
+        var httpCalls = 0
+        val client = OnlineClient {
+            httpCalls++
+            OnlineHttpResponse(200, "{\"query\":{\"searchinfo\":{\"totalhits\":0},\"search\":[]}}")
+        }
+        val longText = (1..20).joinToString(" ") { "کلمهتستی$it" }
+        val req = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "dictation",
+            transcript = longText,
+            offlineTranscript = longText,
+            title = "",
+            notebook = "",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = emptyList(),
+            sections = emptyList(),
+            prefs = emptyMap(),
+        )
+        client.enhanceNoteAuto(config = null, req = req, wav = null)
+        assertTrue(httpCalls <= 4, "Expected bounded lookups on long dictation, got $httpCalls")
+    }
 }

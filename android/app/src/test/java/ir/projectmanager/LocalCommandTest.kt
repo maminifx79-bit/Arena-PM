@@ -357,4 +357,39 @@ class LocalCommandTest {
         assertEquals("update_priority", makeMoreUrgent.intent)
         assertEquals("urgent", makeMoreUrgent.priority)
     }
+
+    @Test fun flexibleConversationalCommandsAndMultiTaskGuard() {
+        val compFlex = LocalCommand.parse("سلام، ببین اون کار ارسال گزارش فروش که دیروز ثبت کردم رو تیکش رو بزن لطفاً", today)!!
+        assertEquals("complete_task", compFlex.intent)
+        assertEquals(listOf("t1"), compFlex.matches(tasks, today).map { it.id })
+
+        val delFlex = LocalCommand.parse("اگه میشه کار پرداخت فاکتور برق رو دیگه لازم نیست کنسلش کن", today)!!
+        assertEquals("delete_task", delFlex.intent)
+        assertEquals(listOf("t3"), delFlex.matches(tasks, today).map { it.id })
+
+        val moveFlex = LocalCommand.parse("کار ارسال گزارش فروش رو تاریخش رو بنداز پس‌فردا ساعت ۵ عصر", today)!!
+        assertEquals("update_task", moveFlex.intent)
+        assertEquals(today.plusDays(2), moveFlex.date)
+        assertEquals(LocalTime.of(17, 0), moveFlex.time)
+        assertEquals(listOf("t1"), moveFlex.matches(tasks, today).map { it.id })
+
+        val shiftFlex = LocalCommand.parse("موعد کار پرداخت فاکتور برق رو دو روز عقب بنداز", today)!!
+        assertEquals("update_task", shiftFlex.intent)
+        assertEquals(2, shiftFlex.shiftDays)
+        assertEquals(listOf("t3"), shiftFlex.matches(tasks, today).map { it.id })
+
+        val queryProjFlex = LocalCommand.parse("بگو ببینم توی پروژه مالی چه کارایی مونده؟", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("query_tasks", queryProjFlex.intent)
+        assertEquals("p2", queryProjFlex.queryProjectId)
+        assertEquals(listOf("t3"), queryProjFlex.matches(tasks, today).map { it.id })
+
+        val queryOverdueFlex = LocalCommand.parse("کارای عقب‌افتاده چیا هستن؟", today)!!
+        assertEquals("query_tasks", queryOverdueFlex.intent)
+        assertEquals("overdue", queryOverdueFlex.queryFilter)
+
+        // Multi-task creation must remain task creation, not a command
+        assertNull(LocalCommand.parse("سلام فردا شیر بخرم بعدش با علی تماس بگیرم", today))
+        assertNull(LocalCommand.parse("به علی زنگ بزن و بگو فایل رو بفرسته", today))
+    }
 }

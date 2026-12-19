@@ -97,29 +97,42 @@ class OpenAICompatible:
                 raise
         return result.get("text") if isinstance(result, dict) else None
 
-    def _chat_payload(self, system: str, user: str) -> dict:
+    def _chat_payload(self, system: str, user: str, include_json_format: bool = True) -> dict:
         payload = {
             "model": self.llm,
             "max_completion_tokens": 8192,
-            "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
+        if include_json_format:
+            payload["response_format"] = {"type": "json_object"}
         if not _is_reasoning_model(self.llm):
             payload["temperature"] = 0
         return payload
+
+    async def _chat_with_fallback(self, system: str, user: str) -> dict:
+        try:
+            return await self.post(
+                "/chat/completions",
+                90,
+                json=self._chat_payload(system, user, include_json_format=True),
+            )
+        except Problem as exc:
+            if exc.code == "PROVIDER_REJECTED":
+                return await self.post(
+                    "/chat/completions",
+                    90,
+                    json=self._chat_payload(system, user, include_json_format=False),
+                )
+            raise
 
     async def extract(self, request, retry):
         system = SYSTEM + (
             "\nپاسخ پیشین ساختار معتبر نداشت؛ طبق قرارداد اصلاح کن." if retry else ""
         )
-        result = await self.post(
-            "/chat/completions",
-            90,
-            json=self._chat_payload(system, request.model_dump_json()),
-        )
+        result = await self._chat_with_fallback(system, request.model_dump_json())
         try:
             return result["choices"][0]["message"]["content"]
         except (IndexError, TypeError, KeyError):
@@ -129,11 +142,7 @@ class OpenAICompatible:
         system = NOTE_SYSTEM + (
             "\nپاسخ پیشین ساختار معتبر نداشت؛ طبق قرارداد اصلاح کن." if retry else ""
         )
-        result = await self.post(
-            "/chat/completions",
-            90,
-            json=self._chat_payload(system, request.model_dump_json()),
-        )
+        result = await self._chat_with_fallback(system, request.model_dump_json())
         try:
             return result["choices"][0]["message"]["content"]
         except (IndexError, TypeError, KeyError):

@@ -56,6 +56,7 @@ data class OnlineTaskRequest(
     val currentSectionId: String? = null,
     val defaultDate: LocalDate? = null,
     val subtasksByTask: Map<String, List<Subtask>> = emptyMap(),
+    val cloudAlternatives: List<String> = emptyList(),
 )
 
 data class OnlineTaskRawResult(
@@ -158,6 +159,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val base = config.cleanBaseUrl
         val auth = mapOf("Authorization" to "Bearer ${config.secret.trim()}")
         val requestJson = buildTaskContextJson(req)
+        val verifyReq = JSONObject(requestJson.toString()).also { appendExtendedTaskContext(it, req) }
         if (config.mode == OnlineMode.BACKEND) {
             val rid = UUID.randomUUID().toString()
             val activeChunks = if (config.sendAudio) wavChunks.filter { it.size > 44 } else emptyList()
@@ -186,15 +188,18 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 val outer = JSONObject(stripFences(resp.body))
                 val cloudText = outer.optString("transcript").trim().ifBlank { req.transcript }
                 val inner = outer.getJSONObject("result")
+                verifyReq.put("transcript", cloudText)
                 requestJson.put("transcript", cloudText)
-                VoiceContract.verify(inner, requestJson)
+                VoiceContract.verify(inner, verifyReq)
                 return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
             } else if (activeChunks.size > 1) {
                 val cloudText = transcribeChunksBackend(base, auth, rid, activeChunks).ifBlank { req.transcript }
                 requestJson.put("transcript", cloudText)
-                val extractReq = JSONObject(requestJson.toString()).apply {
+                verifyReq.put("transcript", cloudText)
+                val extractReq = JSONObject(verifyReq.toString()).apply {
                     if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
                     if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives.take(10)))
+                    if (req.cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(req.cloudAlternatives.take(6)))
                     put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
                     put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
                     put("sections_by_project", buildSectionsJson(req.sections))
@@ -211,12 +216,13 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 )
                 ensureOk(resp)
                 val inner = JSONObject(stripFences(resp.body))
-                VoiceContract.verify(inner, requestJson)
+                VoiceContract.verify(inner, verifyReq)
                 return@withContext OnlineTaskRawResult(cloudText, requestJson, inner, usedAudioStt = true)
             } else {
-                val extractReq = JSONObject(requestJson.toString()).apply {
+                val extractReq = JSONObject(verifyReq.toString()).apply {
                     if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
                     if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives.take(10)))
+                    if (req.cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(req.cloudAlternatives.take(6)))
                     put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
                     put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
                     put("sections_by_project", buildSectionsJson(req.sections))
@@ -234,7 +240,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 ensureOk(resp)
                 JSONObject(stripFences(resp.body))
             }
-            VoiceContract.verify(responseJson, requestJson)
+            VoiceContract.verify(responseJson, verifyReq)
             return@withContext OnlineTaskRawResult(req.transcript, requestJson, responseJson, usedAudioStt = false)
         }
 
@@ -243,7 +249,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         var usedStt = false
         val activeChunks = if (config.sendAudio && config.sttModel.isNotBlank()) wavChunks.filter { it.size > 44 } else emptyList()
         if (activeChunks.isNotEmpty()) {
-            val hint = buildSpeechHint(req.projects, req.aliases, req.sections)
+            val hint = buildSpeechHint(req.projects, req.aliases, req.sections, req.openTasks)
             val stt = transcribeChunksOpenAi(base, auth, config.sttModel.trim(), activeChunks, hint)
             if (stt.isNotBlank()) {
                 effectiveTranscript = stt
@@ -254,6 +260,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val userPayload = JSONObject(requestJson.toString()).apply {
             put("offline_transcript", req.offlineTranscript)
             if (req.offlineAlternatives.isNotEmpty()) put("offline_alternatives", JSONArray(req.offlineAlternatives))
+            if (req.cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(req.cloudAlternatives.take(6)))
             put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
             put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
             put("sections_by_project", buildSectionsJson(req.sections))
@@ -279,7 +286,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             if (sectionsArr.length() > 0) put("sections", sectionsArr)
         }
         val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
-        val parsed = JSONObject(stripFences(content))
+        val parsed = JSONObject(extractJsonObject(stripFences(content)))
         val verifyReq = JSONObject(requestJson.toString()).apply {
             userPayload.optJSONArray("completed_tasks_for_commands")?.let { put("completed_tasks_for_commands", it) }
             userPayload.optJSONArray("trashed_tasks_for_commands")?.let { put("trashed_tasks_for_commands", it) }
@@ -386,7 +393,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             if (cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(cloudAlternatives.take(5)))
         }
         val content = chatJson(base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString())
-        val parsed = JSONObject(stripFences(content))
+        val parsed = JSONObject(extractJsonObject(stripFences(content)))
         HybridNoteMerger.parse(parsed, req, usedAudioStt = usedStt)
     }
 
@@ -527,6 +534,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             cloudAlternatives = cloudAlternatives,
             knownTerms = knownTerms,
             adaptiveWords = adaptiveWords,
+            maxOnlineLookups = if (req.mode == "dictation" || req.transcript.length > 200) 2 else 5,
         )
         val entityResolved = resolveWorkspaceEntities(resolved, req.projects, req.aliases, req.sections)
         val cleaned = SpeechText.cleanForNote(entityResolved).ifBlank { entityResolved }
@@ -566,6 +574,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         cloudAlternatives: List<String>,
         knownTerms: Set<String>,
         adaptiveWords: String,
+        maxOnlineLookups: Int? = null,
     ): String {
         val raw = AdaptiveMemory.applyWords(transcript.replace('ي', 'ی').replace('ك', 'ک'), adaptiveWords).trim()
         if (raw.isBlank()) return raw
@@ -575,7 +584,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             .filter { it.isNotBlank() }
 
         val allowWholeLineCloudReplace = '\n' !in raw
-        var queriesLeft = if ('\n' in raw || raw.length > 80) 12 else 5
+        var queriesLeft = maxOnlineLookups ?: if ('\n' in raw || raw.length > 80) 12 else 5
 
         fun resolveLine(initialLine: String): String {
             var base = initialLine.trim()
@@ -952,7 +961,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             .put(JSONObject().put("role", "system").put("content", system))
             .put(JSONObject().put("role", "user").put("content", user))
 
-        fun buildBody(reasoning: Boolean): JSONObject = JSONObject()
+        fun buildBody(reasoning: Boolean, includeJsonFormat: Boolean): JSONObject = JSONObject()
             .put("model", model)
             .apply {
                 if (reasoning) {
@@ -961,32 +970,30 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     put("temperature", 0)
                     put("max_tokens", 6144)
                 }
+                if (includeJsonFormat) {
+                    put("response_format", JSONObject().put("type", "json_object"))
+                }
             }
-            .put("response_format", JSONObject().put("type", "json_object"))
             .put("messages", messages)
 
-        val preferReasoning = isReasoningModel(model)
-        var resp = transport.execute(
+        fun postChat(body: JSONObject) = transport.execute(
             OnlineHttpRequest(
                 "POST", "$base/chat/completions",
                 headers = auth,
-                body = buildBody(preferReasoning).toString().toByteArray(Charsets.UTF_8),
+                body = body.toString().toByteArray(Charsets.UTF_8),
                 contentType = "application/json; charset=utf-8",
                 connectTimeoutMs = 15000,
                 readTimeoutMs = 90000,
             )
         )
+
+        val preferReasoning = isReasoningModel(model)
+        var resp = postChat(buildBody(preferReasoning, includeJsonFormat = true))
         if (resp.code == 400 && preferReasoning) {
-            resp = transport.execute(
-                OnlineHttpRequest(
-                    "POST", "$base/chat/completions",
-                    headers = auth,
-                    body = buildBody(false).toString().toByteArray(Charsets.UTF_8),
-                    contentType = "application/json; charset=utf-8",
-                    connectTimeoutMs = 15000,
-                    readTimeoutMs = 90000,
-                )
-            )
+            resp = postChat(buildBody(reasoning = false, includeJsonFormat = true))
+        }
+        if (resp.code == 400) {
+            resp = postChat(buildBody(reasoning = false, includeJsonFormat = false))
         }
         ensureOk(resp)
         val json = JSONObject(resp.body)
@@ -1050,6 +1057,29 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         return root
     }
 
+    private fun appendExtendedTaskContext(target: JSONObject, req: OnlineTaskRequest) {
+        val completedArr = JSONArray()
+        for (t in req.openTasks.filter { it.is_completed && it.deleted_at == null }.take(40)) {
+            completedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
+        }
+        if (completedArr.length() > 0) target.put("completed_tasks_for_commands", completedArr)
+        val trashedArr = JSONArray()
+        for (t in req.openTasks.filter { it.deleted_at != null }.take(40)) {
+            trashedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
+        }
+        if (trashedArr.length() > 0) target.put("trashed_tasks_for_commands", trashedArr)
+        val archivedArr = JSONArray()
+        for (p in req.projects.filter { it.is_archived && it.deleted_at == null }.take(40)) {
+            archivedArr.put(JSONObject().put("id", p.id).put("name", p.name))
+        }
+        if (archivedArr.length() > 0) target.put("archived_projects", archivedArr)
+        val sectionsArr = JSONArray()
+        for (s in req.sections.take(120)) {
+            sectionsArr.put(JSONObject().put("id", s.id).put("project_id", s.project_id).put("name", s.name).put("archived", s.archived))
+        }
+        if (sectionsArr.length() > 0) target.put("sections", sectionsArr)
+    }
+
     private fun buildNoteContextJson(req: OnlineNoteRequest): JSONObject {
         val byProject = req.aliases.groupBy { it.project_id }
         val projectsArr = JSONArray()
@@ -1083,11 +1113,25 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         return obj
     }
 
-    private fun buildSpeechHint(projects: List<Project>, aliases: List<Alias>, sections: List<Section>): String {
+    private fun buildSpeechHint(
+        projects: List<Project>,
+        aliases: List<Alias>,
+        sections: List<Section>,
+        tasks: List<Task> = emptyList(),
+    ): String {
         val items = projects.filterNot { it.is_archived }.map { it.name } +
             sections.filterNot { it.archived }.map { it.name } +
-            aliases.filter { it.kind == "alias" }.map { it.alias }
+            aliases.filter { it.kind == "alias" }.map { it.alias } +
+            tasks.filter { !it.is_completed && it.deleted_at == null }.take(30).map { it.title }
         return items.filter { it.isNotBlank() }.distinct().joinToString("، ").take(450)
+    }
+
+    internal fun extractJsonObject(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) return trimmed
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
     }
 
     internal fun stripFences(raw: String): String {
@@ -1212,7 +1256,7 @@ create_tasks, update_task, copy_task, complete_task, reopen_task, delete_task, r
 create_project, rename_project, update_project, archive_project, unarchive_project, delete_project,
 create_section, rename_section, move_section, duplicate_section, archive_section, unarchive_section, reorder_section, delete_section,
 needs_clarification, unsupported.
-اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود استفاده کن.
+اگر offline_transcript، offline_alternatives یا speech_alternatives همراه transcript آمده‌اند، تمام آن‌ها را با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود برای درک دقیق‌ترین متن گفتاری با هم تلفیق کن و محاوره‌های روزمرهٔ ایرانی (مثل «یه کار بذار واسه فردا که...»، «تیکِ... رو بزن»، «بنداز پس‌فردا»، «ببرش تو پروژه...»، «عقب بنداز»، «کنسل کن») را دقیق بفهم.
 قوانین مهم:
 ۱. فقط شناسه‌های projects، archived_projects، sections، open_tasks_for_commands، completed_tasks_for_commands و trashed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
 ۲. تاریخ‌ها را نسبت به now_local (و today_solar/today_weekday) به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی). اگر کاربر گفت «اینجا» یا «همین پروژه» از current_project_id (و در صورت تناسب current_section_id) استفاده کن؛ اگر صراحتاً گفت «بدون پروژه» یا «ورودی»، project_id=null بگذار.

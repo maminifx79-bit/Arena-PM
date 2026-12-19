@@ -275,7 +275,7 @@ internal object HybridTaskMerger {
             if (!explicitNoProject && projectId == null && currentProject != null && currentProject in validProjects) {
                 projectId = currentProject
             }
-            if (!explicitNoProject && projectId == null && offlineMatch?.project != null && offlineMatch.project in validProjects) {
+            if (!explicitNoProject && projectId == null && offlineMatch?.namedProject == true && offlineMatch.project != null && offlineMatch.project in validProjects) {
                 projectId = offlineMatch.project
             }
             val newProject = if (!explicitNoProject && projectId == null) offlineMatch?.newProject else null
