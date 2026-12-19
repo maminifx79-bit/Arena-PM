@@ -320,4 +320,41 @@ class LocalCommandTest {
         assertEquals(listOf("t1"), politeDel.matches(tasks, today).map { it.id })
         assertNull(politeDone) // phrase not matching done pattern remains safe
     }
+
+    @Test fun combinedProjectFilterQueriesAndNaturalPriorityIncrements() {
+        val proj = Project(id = "p1", name = "کاری")
+        val otherProj = Project(id = "p2", name = "شخصی")
+        val scopedTasks = listOf(
+            Task(id = "a1", title = "ارسال فاکتور", project_id = "p1", priority = "urgent", due_date = "2026-12-13"),
+            Task(id = "a2", title = "مرور کد", project_id = "p1", priority = "normal", due_date = "2026-12-14"),
+            Task(id = "a3", title = "خرید دارو", project_id = "p2", priority = "urgent", due_date = "2026-12-13"),
+        )
+
+        val urgentWork = LocalCommand.parse("کارهای فوری پروژه کاری چیه؟", today)!!
+            .resolveDestination(listOf(proj, otherProj), emptyList())
+        assertEquals("query_tasks", urgentWork.intent)
+        assertEquals("urgent", urgentWork.queryFilter)
+        assertEquals("p1", urgentWork.queryProjectId)
+        assertEquals(listOf("a1"), urgentWork.matches(scopedTasks, today).map { it.id })
+
+        val todayPersonal = LocalCommand.parse("کارهای امروز پروژه شخصی رو نشون بده", today)!!
+            .resolveDestination(listOf(proj, otherProj), emptyList())
+        assertEquals("query_tasks", todayPersonal.intent)
+        assertEquals("today", todayPersonal.queryFilter)
+        assertEquals("p2", todayPersonal.queryProjectId)
+        assertEquals(listOf("a3"), todayPersonal.matches(scopedTasks, today).map { it.id })
+
+        val raisePrio = LocalCommand.parse("اولویت کار ارسال فاکتور رو بالا ببر", today)!!
+        assertEquals("update_priority", raisePrio.intent)
+        assertEquals("high", raisePrio.priority)
+        assertEquals(listOf("a1"), raisePrio.matches(scopedTasks, today).map { it.id })
+
+        val lowerPrio = LocalCommand.parse("اولویت مرور کد رو کم کن", today)!!
+        assertEquals("update_priority", lowerPrio.intent)
+        assertEquals("low", lowerPrio.priority)
+
+        val makeMoreUrgent = LocalCommand.parse("کار ارسال فاکتور رو فوری‌تر کن", today)!!
+        assertEquals("update_priority", makeMoreUrgent.intent)
+        assertEquals("urgent", makeMoreUrgent.priority)
+    }
 }

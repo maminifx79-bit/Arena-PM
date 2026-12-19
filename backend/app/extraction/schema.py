@@ -154,6 +154,23 @@ class Command(BaseModel):
     target_task_id: str | None = None
     changes: Changes = Changes()
     period: Literal["today", "tomorrow", "week", "overdue"] | None = None
+    filter: Literal[
+        "today",
+        "tomorrow",
+        "week",
+        "overdue",
+        "undated",
+        "in_progress",
+        "waiting",
+        "urgent",
+        "high",
+        "completed",
+        "archived",
+        "project",
+        "all",
+    ] | None = None
+    project_id: str | None = None
+    tag: str | None = None
 
 
 class Result(BaseModel):

@@ -72,6 +72,9 @@ def validate(raw: str, data: Request) -> Result:
                     ],
                 )
             )
+        elif command.action == "query":
+            if command.project_id is not None and command.project_id not in ids:
+                command.project_id = None
         elif command.changes is not None:
             if command.changes.project_id is not None and command.changes.project_id not in ids:
                 command.changes.project_id = None

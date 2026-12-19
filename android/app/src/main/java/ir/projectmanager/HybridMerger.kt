@@ -177,8 +177,12 @@ internal object HybridTaskMerger {
             val queryFilter = when (period) {
                 "week" -> "week"
                 "overdue" -> "overdue"
+                "today" -> "today"
+                "tomorrow" -> "tomorrow"
                 else -> cmd.optString("filter").takeIf { it.isNotBlank() && !cmd.isNull("filter") }
             }
+            val queryProjId = cmd.optString("project_id").takeIf { it.isNotBlank() && !cmd.isNull("project_id") && it in validProjects }
+            val queryTag = cmd.optString("tag").takeIf { it.isNotBlank() && !cmd.isNull("tag") }?.removePrefix("@")?.trim()
 
             val resolvedSecId = resolveSection(nextProjId ?: tasks.firstOrNull { it.id == targetId }?.project_id, nextSecName.orEmpty(), sectionByProject)
             val local = LocalCommand(
@@ -217,6 +221,9 @@ internal object HybridTaskMerger {
                 renameSubtaskFrom = changes?.optString("rename_subtask_from")?.takeIf { it.isNotBlank() && !changes.isNull("rename_subtask_from") }?.trim(),
                 renameSubtaskTo = changes?.optString("rename_subtask_to")?.takeIf { it.isNotBlank() && !changes.isNull("rename_subtask_to") }?.trim(),
                 queryFilter = queryFilter,
+                queryProjectId = queryProjId,
+                queryProjectName = queryProjId?.let { validProjects[it]?.name },
+                queryTag = queryTag,
             )
 
             val matched = when {
@@ -317,15 +324,18 @@ internal object HybridTaskMerger {
                 }
             } else emptyList()
 
-            val priority = item.optString("priority").takeIf { it in setOf("none", "low", "normal", "high", "urgent") } ?: "none"
+            val cloudPriority = item.optString("priority").takeIf { it in setOf("none", "low", "normal", "high", "urgent") } ?: "none"
+            val priority = if (cloudPriority == "none" && offlineMatch != null && offlineMatch.priority != "none") {
+                offlineMatch.priority
+            } else cloudPriority
             val repeat = effectiveRepeat?.takeIf { it.startsWith("FREQ=") && date != null }
-            val tags = buildList {
+            val tags = (buildList {
                 val arr = item.optJSONArray("tags")
                 if (arr != null) for (j in 0 until arr.length()) {
                     val tag = arr.optString(j).trim().removePrefix("@")
                     if (tag.isNotBlank()) add(tag)
                 }
-            }.distinct()
+            } + offlineMatch?.tags.orEmpty()).distinct()
             val subtasks = stringList(item.optJSONArray("subtasks"))
                 .ifEmpty { offlineMatch?.subtasks.orEmpty() }
                 .distinct()
@@ -364,15 +374,23 @@ internal object HybridTaskMerger {
 object HybridNoteMerger {
     fun parse(json: JSONObject, req: OnlineNoteRequest, usedAudioStt: Boolean): OnlineNoteOutcome {
         val corrected = json.optString("corrected_transcript").trim().ifBlank { req.transcript }
-        val suggestedTitle = json.optString("suggested_title")
-            .takeIf { it.isNotBlank() && !json.isNull("suggested_title") }?.trim()?.take(200)
         var body = json.optString("formatted_body").trim().ifBlank { corrected }
         if (req.prefs["note.spacing"] == "true") body = NoteLanguage.spacing(body)
+        val suggestedTitle = json.optString("suggested_title")
+            .takeIf { it.isNotBlank() && !json.isNull("suggested_title") }?.trim()?.take(200)
+            ?: if (req.title.isBlank()) NoteIntelligence.suggestTitle(body, req.title) else null
         val summary = json.optString("summary")
             .takeIf { it.isNotBlank() && !json.isNull("summary") }?.trim()
+            ?: if (req.mode == "summarize" || (req.mode != "extract_tasks" && body.length >= 220)) {
+                NoteIntelligence.summarize(body)
+            } else null
         val validProjects = req.projects.filterNot { it.is_archived }.associateBy { it.id }
         val sectionsByProject = req.sections.filterNot { it.archived }.groupBy { it.project_id }
         val schedulePrefs = req.prefs.filterKeys { it.startsWith("clock.") || it in setOf("automatic", "undated", "alsoDue") }
+        val vocab = ProjectVocabulary.build(req.projects, req.aliases, emptyList())
+        val notebookProjectId = if (req.notebook.isNotBlank()) {
+            req.projects.firstOrNull { !it.is_archived && Persian.looseKey(it.name) == Persian.looseKey(req.notebook) }?.id
+        } else null
 
         val extracted = mutableListOf<Suggestion>()
         val arr = json.optJSONArray("extracted_tasks")
@@ -381,18 +399,56 @@ object HybridNoteMerger {
                 val item = arr.optJSONObject(i) ?: continue
                 val title = item.optString("title").trim()
                 if (title.isBlank()) continue
-                val projectId = item.optString("project_id")
-                    .takeIf { it.isNotBlank() && !item.isNull("project_id") && it in validProjects }
+                val rawProj = item.optString("project_id").takeIf { it.isNotBlank() && !item.isNull("project_id") }
+                val projectId = when {
+                    rawProj != null && rawProj in validProjects -> rawProj
+                    rawProj == null -> notebookProjectId
+                    else -> null
+                }
                 val sectionName = item.optString("section_name").trim()
                 val sectionId = HybridTaskMerger.resolveSection(projectId, sectionName, sectionsByProject)
+                val offlineHint = QuickParser.parse(
+                    input = title,
+                    today = req.now.toLocalDate(),
+                    projects = vocab,
+                    currentProject = projectId,
+                    sections = req.sections,
+                    compact = true,
+                    voice = true,
+                    schedulePrefs = schedulePrefs,
+                ).singleOrNull()
                 val date = item.optString("due_date").takeIf { it.isNotBlank() && !item.isNull("due_date") }
                     ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                val time = if (date != null) {
+                val explicitTime = if (date != null) {
                     item.optString("due_time").takeIf { it.isNotBlank() && !item.isNull("due_time") }
                         ?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
                 } else null
+                val time = when {
+                    date == null -> null
+                    explicitTime != null -> explicitTime
+                    schedulePrefs["undated"] == "on" -> DayParts.clock(schedulePrefs, "default")
+                    else -> null
+                }
                 val offsets = if (date != null && time != null) DayParts.offsets(schedulePrefs, emptyList()) else emptyList()
                 val priority = item.optString("priority").takeIf { it in setOf("none", "low", "normal", "high", "urgent") } ?: "none"
+                val repeat = item.optString("recurrence_rule")
+                    .takeIf { it.startsWith("FREQ=") && !item.isNull("recurrence_rule") && date != null }
+                    ?: offlineHint?.repeat?.takeIf { date != null }
+                val tags = buildList {
+                    val tArr = item.optJSONArray("tags")
+                    if (tArr != null) for (j in 0 until tArr.length()) {
+                        val tag = tArr.optString(j).trim().removePrefix("@")
+                        if (tag.isNotBlank()) add(tag)
+                    }
+                    addAll(offlineHint?.tags.orEmpty())
+                }.distinct()
+                val subtasks = buildList {
+                    val sArr = item.optJSONArray("subtasks")
+                    if (sArr != null) for (j in 0 until sArr.length()) {
+                        val s = sArr.optString(j).trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }.ifEmpty { offlineHint?.subtasks.orEmpty() }.distinct()
                 extracted += Suggestion(
                     title = title,
                     detail = title,
@@ -400,11 +456,26 @@ object HybridNoteMerger {
                     section = sectionId,
                     date = date,
                     time = time,
+                    defaultedTime = explicitTime == null && time != null,
                     priority = priority,
                     reminder = offsets.firstOrNull(),
                     extraReminders = offsets.drop(1),
+                    repeat = repeat,
+                    tags = tags,
+                    subtasks = subtasks,
                 )
             }
+        }
+        if (extracted.isEmpty() && req.mode == "extract_tasks") {
+            extracted += NoteIntelligence.extractActionItems(
+                body = body,
+                today = req.now.toLocalDate(),
+                projects = req.projects,
+                aliases = req.aliases,
+                sections = req.sections,
+                notebookName = req.notebook,
+                schedulePrefs = schedulePrefs,
+            )
         }
         return OnlineNoteOutcome(
             correctedTranscript = corrected,

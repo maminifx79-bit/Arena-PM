@@ -102,24 +102,25 @@ internal data class LocalCommand(
             else -> tasks.filter { !it.is_completed && it.deleted_at == null && it.status != "ARCHIVED" }
         }
         if (intent == "query_tasks") {
+            val scoped = if (queryProjectId != null) pool.filter { it.project_id == queryProjectId } else pool
             return when (queryFilter) {
-                "overdue" -> pool.filter { it.due_date != null && it.due_date < today.toString() }
+                "overdue" -> scoped.filter { it.due_date != null && it.due_date < today.toString() }
                 "week" -> {
                     val end = today.plusDays(6).toString()
-                    pool.filter { it.due_date != null && it.due_date >= today.toString() && it.due_date <= end }
+                    scoped.filter { it.due_date != null && it.due_date >= today.toString() && it.due_date <= end }
                 }
-                "today" -> pool.filter { it.due_date == today.toString() }
-                "tomorrow" -> pool.filter { it.due_date == today.plusDays(1).toString() }
-                "undated" -> pool.filter { it.due_date == null }
-                "in_progress" -> pool.filter { it.status == "IN_PROGRESS" }
-                "waiting" -> pool.filter { it.status == "WAITING" }
-                "urgent" -> pool.filter { it.priority == "urgent" }
-                "high" -> pool.filter { it.priority in setOf("urgent", "high") }
-                "completed" -> pool
-                "archived" -> pool
-                "project" -> pool.filter { queryProjectId != null && it.project_id == queryProjectId }
-                "all" -> pool
-                else -> pool.filter { it.due_date == date?.toString() }
+                "today" -> scoped.filter { it.due_date == today.toString() }
+                "tomorrow" -> scoped.filter { it.due_date == today.plusDays(1).toString() }
+                "undated" -> scoped.filter { it.due_date == null }
+                "in_progress" -> scoped.filter { it.status == "IN_PROGRESS" }
+                "waiting" -> scoped.filter { it.status == "WAITING" }
+                "urgent" -> scoped.filter { it.priority == "urgent" }
+                "high" -> scoped.filter { it.priority in setOf("urgent", "high") }
+                "completed" -> scoped
+                "archived" -> scoped
+                "project" -> if (queryProjectId != null) scoped else emptyList()
+                "all" -> scoped
+                else -> scoped.filter { it.due_date == date?.toString() }
             }
         }
         return filterByTarget(pool)
@@ -289,7 +290,12 @@ internal data class LocalCommand(
         private val done = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام شده|تکمیل شده) (?:علامت )?(?:بزن|کن)|(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام دادم|تکمیل کردم|ببند|تکمیل کن)|(?:کار |تسک )?(.+?) (?:انجام|تکمیل|تموم|تمام) شد|تیک (?:کار |تسک )?(.+?) (?:رو |را )?بزن|(?:کار |تسک )?(.+?) (?:رو |را )?خط بزن")
         private val reopenCmd = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:دوباره )?(?:باز کن|برگردون به انجام نشده|برگردان به انجام نشده)|تیک (?:کار |تسک )?(.+?) (?:رو |را )?(?:بردار|حذف کن|پاک کن)")
         private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:حذف|پاک) کن|(?:کار |تسک )?(.+?) (?:رو |را )?بنداز (?:توی |تو )?سطل|(?:کار |تسک )?(.+?) (?:رو |را )?بذار (?:توی |تو )?سطل|(?:کار |تسک )(.+?) (?:رو |را )?(?:لغو|کنسل|از بین ببر) کن|(?:کار |تسک )(.+?) (?:رو |را )?از بین ببر")
-        private val importance = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:با اولویت |بذار روی اولویت |ببر روی اولویت |اولویت )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم) (?:کن|بذار|قرار بده)|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(?:بذار روی |ببر روی |تغییر بده به |عوض کن به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?")
+        private val importance = Regex(
+            "(?:کار |تسک )?(.+?) (?:رو |را )?(?:با اولویت |بذار روی اولویت |ببر روی اولویت |اولویت )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم) (?:کن|بذار|قرار بده)" +
+                "|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(?:بذار روی |ببر روی |تغییر بده به |عوض کن به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?" +
+                "|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(بالا ببر|زیاد کن|کم کن|بیار پایین)" +
+                "|(?:کار |تسک )?(.+?) (?:رو |را )?(فوری تر|مهم تر|کم اهمیت تر) کن"
+        )
         private val move = Regex("(?:مهلت|موعد|تاریخ|زمان|ساعت) (?:کار |تسک )?(.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن|تغییر بده|عوض کن|ببر) (?:به |برای |روی )?(.+)|(?:کار |تسک )(.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن|ببر) (?:به |برای |روی )?(.+)|(.+?) (?:رو |را )?(?:بنداز|منتقل کن|ببر) (?:به |برای |روی )?(امروز|فردا|پس ?فردا|شنبه|یک ?شنبه|دو ?شنبه|سه ?شنبه|چهار ?شنبه|پنج ?شنبه|جمعه.*|هفته.*|ماه.*|ساعت.*|[0-9۰-۹]{1,4}/.*)")
         private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چه کاری|چیا|چی|چه کار) دارم|(?:کارهای|کارای|برنامهٔ|برنامه‌ی|برنامه|فهرست کارهای|لیست کارهای) (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| کدوماست| لیست کن)?")
         private val unnamed = Regex(".*پروژه (?:جدیدم|جدید|نامشخص|نامعلوم) (?:یه |یک )?(?:کار|تسک) (?:ثبت|اضافه) کن")
@@ -416,6 +422,7 @@ internal data class LocalCommand(
         private val cmpWhenTrailRegex = Regex(" (?:بذار|بگذار|کن|بنداز)$")
         private val archiveTaskCmd = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:بایگانی|آرشیو) کن")
         private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )?(این هفته|هفته جاری|هفته‌ام|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها|همه کارا)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$|^(?:این هفته|هفته جاری) (?:چه کارهایی|چه کارایی|چیا|چی|چه برنامه[‌ ]?ای) دارم$")
+        private val combinedProjectFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )(امروز|فردا|این هفته|هفته جاری|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده) (?:توی |تو |در |برای )?پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$")
         private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| چیا هستن| کدوماست)?$")
         private val politePrefixRegex = Regex("^(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم)\\s+")
         private val politeSuffixRegex = Regex("\\s+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|مرسی)$")
@@ -430,9 +437,9 @@ internal data class LocalCommand(
         private fun firstNonEmpty(vararg values: String) = values.firstOrNull { it.isNotBlank() }.orEmpty().trim()
 
         private fun parsePriority(word: String): String? = when (word.trim()) {
-            "فوری", "اضطراری", "خیلی فوری" -> "urgent"
-            "مهم", "بالا", "خیلی مهم", "اولویت بالا" -> "high"
-            "کم اهمیت", "پایین", "کم", "اولویت پایین" -> "low"
+            "فوری", "اضطراری", "خیلی فوری", "فوری تر", "فوری‌تر" -> "urgent"
+            "مهم", "بالا", "خیلی مهم", "اولویت بالا", "بالا ببر", "زیاد کن", "مهم تر", "مهم‌تر" -> "high"
+            "کم اهمیت", "پایین", "کم", "اولویت پایین", "کم کن", "بیار پایین", "کم اهمیت تر", "کم‌اهمیت‌تر" -> "low"
             "معمولی", "متوسط", "عادی" -> "normal"
             else -> null
         }
@@ -1119,8 +1126,8 @@ internal data class LocalCommand(
                 return LocalCommand("delete_task", firstNonEmpty(delete.groupValues[1], delete.groupValues[2], delete.groupValues[3], delete.groupValues[4], delete.groupValues[5]))
             }
             if (priorityEdit != null) {
-                val target = firstNonEmpty(priorityEdit.groupValues[1], priorityEdit.groupValues[3])
-                val level = firstNonEmpty(priorityEdit.groupValues[2], priorityEdit.groupValues[4])
+                val target = firstNonEmpty(priorityEdit.groupValues[1], priorityEdit.groupValues[3], priorityEdit.groupValues[5], priorityEdit.groupValues[7])
+                val level = firstNonEmpty(priorityEdit.groupValues[2], priorityEdit.groupValues[4], priorityEdit.groupValues[6], priorityEdit.groupValues[8])
                 val priority = parsePriority(level) ?: "normal"
                 return LocalCommand("update_priority", target, priority = priority)
             }
@@ -1245,6 +1252,29 @@ internal data class LocalCommand(
             }
 
             // Smart filtered queries
+            if ("پروژه" in text) {
+                combinedProjectFilterQueryRegex.matchEntire(text)?.let { m ->
+                    val f = Persian.normalize(m.groupValues[1]).trim()
+                    val pName = cleanEntityName(m.groupValues[2])
+                    if (pName.isNotBlank()) {
+                        val (qf, qDate) = when {
+                            f == "امروز" -> "today" to today
+                            f == "فردا" -> "tomorrow" to today.plusDays(1)
+                            "هفته" in f -> "week" to null
+                            "عقب" in f || "تاخیر" in f || "تأخیر" in f -> "overdue" to null
+                            "بدون تاریخ" in f || "بی تاریخ" in f -> "undated" to null
+                            "در حال انجام" in f -> "in_progress" to null
+                            "در انتظار" in f -> "waiting" to null
+                            "فوری" in f -> "urgent" to null
+                            "مهم" in f -> "high" to null
+                            "تکمیل" in f || "انجام" in f -> "completed" to null
+                            "بایگانی" in f -> "archived" to null
+                            else -> "all" to null
+                        }
+                        return LocalCommand("query_tasks", date = qDate, queryFilter = qf, queryProjectName = pName)
+                    }
+                }
+            }
             smartFilterQueryRegex.matchEntire(text)?.let { m ->
                 val f = Persian.normalize(m.groupValues[1]).trim()
                 val qf = when {

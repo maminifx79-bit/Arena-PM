@@ -647,4 +647,34 @@ class OnlineProtocolTest {
         assertEquals(java.time.LocalTime.of(9, 0), merged.suggestions[1].time)
         assertTrue(merged.suggestions[1].defaultedTime)
     }
+
+    @Test fun enhanceNoteAutoOfflineResolvesAliasesAndWorkspaceEntities() = runBlocking {
+        val client = OnlineClient(FakeTransport { error("no network expected") })
+        val req = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "extract_tasks",
+            transcript = "فردا ساعت ۹ صبح برای پروژه کارییا بخش فروش گزارش ارسال کنم",
+            offlineTranscript = "فردا ساعت ۹ صبح برای پروژه کارییا بخش فروش گزارش ارسال کنم",
+            title = "",
+            notebook = "",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = listOf(Project(id = "p1", name = "کاری")),
+            sections = listOf(Section(id = "s1", project_id = "p1", name = "فروش")),
+            prefs = mapOf("note.spacing" to "true"),
+            aliases = listOf(Alias(project_id = "p1", alias = "آفیس", normalized_key = Persian.key("آفیس"), kind = "alias")),
+        )
+        val outcome = client.enhanceNoteAuto(
+            config = null,
+            req = req,
+            wav = null,
+            cloudAlternatives = listOf("فردا ساعت ۹ صبح برای پروژه کاری بخش فروش گزارش ارسال کنم"),
+        )
+        assertTrue(outcome.correctedTranscript.contains("پروژه کاری"))
+        assertFalse(outcome.suggestedTitle.isNullOrBlank())
+        assertEquals(1, outcome.extractedTasks.size)
+        assertEquals("p1", outcome.extractedTasks.single().project)
+        assertEquals("s1", outcome.extractedTasks.single().section)
+    }
 }

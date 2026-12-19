@@ -287,7 +287,8 @@ object QuickParser {
 
     private val clock = SpokenClock.clock
     private val timeRangeSpan = Regex("(?<!\\S)(?:از|بین) (ساعت (?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?) تا (?:ساعت )?(?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?(?!\\S)")
-    private val subtaskClause = Regex("(?:^| )(?:با|دارای|شامل) (?:زیرکار(?:های|هاش)?|مراحل(?:ش)?) ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور )")
+    private val subtaskClause = Regex("(?:^| )(?:با|دارای|شامل) (?:زیرکار(?:های|هاش)?|مراحل(?:ش)?|چک[ ‌]?لیست(?:ش)?|موارد(?:ش)?|آیتم(?:‌| )?های(?:ش)?) ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور | با (?:تگ|برچسب)| فوری| خیلی فوری| مهم| ضروری| فردا| امروز| پس[ ‌]?فردا| امشب| هفته| ماه| تا | @)")
+    private val spokenTagClause = Regex("(?:^| )(?:با|دارای) (?:تگ|برچسب)(?:[ ‌]?های)? ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور | با (?:زیرکار|مراحل|چک[ ‌]?لیست|موارد|آیتم)| دارای | شامل | فوری| خیلی فوری| مهم| ضروری| فردا| امروز| پس[ ‌]?فردا| امشب| هفته| ماه| تا | @)")
     private val malformedTime = Regex("(?<!\\S)[0-9]+:[0-9]+(?!\\S)")
     private val offset = SpokenAlert.offset
     private val remind = SpokenAlert.remind
@@ -323,7 +324,7 @@ object QuickParser {
             .replace(Regex("(?i)(?<!\\S)(?:و )?(?:حالا |بریم سراغ |بعدش )?((?:(?:بدون|توی|تو|در|واسه|برای|داخل) )?(?:پروژه |سکشن |section |/[^0-9])|(?:(?:بدون|توی|تو|در|واسه|برای|داخل) )(?:بخش |قسمت ))"),"؛$1")
             .replace(Regex("(?<!\\S)(?:و )?(?:کار|تسک) (?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )"),"؛")
             .replace(Regex("(?:^|\\s)(?:بعدش هم|بعد از اون|بعد از آن|از اون طرف|به علاوه|کار بعدی|تسک بعدی|یکی دیگه هم|مورد بعدی|سپس|در ادامه) "),"؛")
-            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|را|یادم|از|توی|تو|در|روی|چون|اگر|وقتی|هفته|ماه|سال|آخر|اخر|پایان|هر|ماهانه|ماهیانه|هفتگی|روزانه|سالانه|فصلی|دارای|شامل)\\b|با\\s+(?:زیرکار|مراحل)|(?:به|با)\\s+(?!(?:\\S+\\s+){1,3}(?:تماس|زنگ|پیام|ایمیل|صحبت)))(?=\\p{L})"), "$1؛ ")
+            .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|بکشم|بشورم|بچینم|بگیریم|کنیم|دارم|بذارم|بنویسم) +(?!(?:و|که|تا|برای|قبل|بعد|فوری|مهم|ساعت|اولویت|هم|رو|را|یادم|از|توی|تو|در|روی|چون|اگر|وقتی|هفته|ماه|سال|آخر|اخر|پایان|هر|ماهانه|ماهیانه|هفتگی|روزانه|سالانه|فصلی|دارای|شامل)\\b|با\\s+(?:زیرکار|مراحل|چک[ ‌]?لیست|موارد|آیتم|تگ|برچسب)|(?:به|با)\\s+(?!(?:\\S+\\s+){1,3}(?:تماس|زنگ|پیام|ایمیل|صحبت)))(?=\\p{L})"), "$1؛ ")
             .replace(Regex("(کنم|بگیرم|بخرم|بدم|بزنم|بفرستم|برم) +(?=(?:فردا|امروز|پس.?فردا|برای پروژه|$weekdays) )"), "$1، ")
             .replace("بعد از ظهر", "بعدازظهر")
             .replace(Regex("[،,]\\s*نه\\s+(?:ببخشید\\s*)?[،,]?"), " نه ببخشید ")
@@ -540,8 +541,16 @@ object QuickParser {
                     }
                 }
             }
-            val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toList()
+            val tags = Regex("(?<!\\S)@([^ ]+)").findAll(text).map { it.groupValues[1] }.toMutableList()
             text = text.replace(Regex("(?<!\\S)@[^ ]+")," ")
+            spokenTagClause.find(text)?.let { tm ->
+                val rawTags = tm.groupValues[1].trim()
+                tags += rawTags.split(Regex("(?:\\s+و\\s+|\\s*[،,]\\s*)"))
+                    .map { it.trim().removePrefix("@").removeSuffix(" باشه").removeSuffix(" هست").trim() }
+                    .filter { it.isNotBlank() && it.length <= 40 }
+                text = text.removeRange(tm.range).replace(Regex("\\s+"), " ").trim()
+            }
+            val distinctTags = tags.distinct()
             val extractedSubtasks = mutableListOf<String>()
             subtaskClause.find(text)?.let { sm ->
                 val rawSubs = sm.groupValues[1].trim()
@@ -767,7 +776,7 @@ object QuickParser {
                 Regex("^(?:(?:باید|نباید|حتما|لطفا|می[ ‌]?خوام|می[ ‌]?خواهم|لازمه) )*(?:بفرستم|بدم|بدهم|بگیرم|بزنم|بخرم|کنم|بذارم|بگذارم|برم|ببرم|بیارم|بنویسم|بپردازم|ببینم|بخونم|بپرسم|بگم|بندازم|بشم|بشه|انجام بدم|ارسال کنم)$").matches(summary)
             if (bareFragment) warnings += "عنوان کار را بررسی کنید"
             val source = speech.restore(original)
-            Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,tags,
+            Suggestion(summary.ifBlank { source },owner,day,at,priority?.key ?: "none",minutes,repeat,distinctTags,
                 warnings.joinToString(" • "),ambiguous, if (best?.explicit == false && owner == best.id) "پیشنهاد خودکار" else null,
                 chosenSection,if (checkTimer || checkDate || linked || compact && summary != source) source else "",bareFragment || conflict || checkTimer || checkDate || malformed || tied || route.warning.isNotEmpty() || clocks.size > 1 || (match != null && at == null),route.proposed,(route.explicit || best?.explicit == true) && title.isNotBlank(),leads.drop(1),defaulted,extractedSubtasks)
         }

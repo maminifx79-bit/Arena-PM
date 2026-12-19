@@ -136,4 +136,30 @@ class NoteIntelligenceTest {
         assertTrue(analysis.extractedTasks.any { it.title.contains("بانک") }, analysis.extractedTasks.toString())
         assertTrue(analysis.extractedTasks.any { it.title.contains("قرارداد") }, analysis.extractedTasks.toString())
     }
+
+    @Test fun extractsBulletActionListThirdPersonDeadlineAndNotebookProjectFallback() {
+        val note = """
+            امروز درباره وضعیت پشتیبانی مشتریان صحبت کردیم.
+            • ارسال پیش‌فاکتور تا فردا
+            • تماس با وکیل
+            محمد تا سه‌شنبه قرارداد جدید را آماده کند.
+        """.trimIndent()
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "",
+            notebookName = "مالی",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        assertFalse(analysis.suggestedTitle.isNullOrBlank())
+        assertFalse(analysis.suggestedTitle!!.startsWith("امروز"))
+        val titles = analysis.extractedTasks.map { it.title }
+        assertTrue(titles.any { it.contains("پیش‌فاکتور") }, titles.toString())
+        assertTrue(titles.any { it.contains("وکیل") }, titles.toString())
+        assertTrue(titles.any { it.contains("قرارداد") }, titles.toString())
+        assertTrue(analysis.extractedTasks.all { it.project == "p2" }, analysis.extractedTasks.toString())
+    }
 }

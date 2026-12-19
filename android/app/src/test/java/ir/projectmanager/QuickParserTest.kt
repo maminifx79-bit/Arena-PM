@@ -502,4 +502,33 @@ class QuickParserTest {
         assertEquals("پرداخت قبض آب", chainedFiller.title)
         assertEquals(listOf("بررسی قبض", "واریز"), chainedFiller.subtasks)
     }
+
+    @Test fun spokenChecklistVariantsAndSpokenTagsDoNotSwallowScheduleOrPriority() {
+        val today = LocalDate.of(2026, 12, 13)
+        val checklist = QuickParser.parse(
+            "خرید تجهیزات با چک‌لیست بررسی قیمت و گرفتن فاکتور فردا فوری",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals("خرید تجهیزات", checklist.title)
+        assertEquals(listOf("بررسی قیمت", "گرفتن فاکتور"), checklist.subtasks)
+        assertEquals(today.plusDays(1), checklist.date)
+        assertEquals("urgent", checklist.priority)
+
+        val tagged = QuickParser.parse(
+            "ارسال گزارش فروش با تگ مالی و حسابرسی برای فردا ساعت ۱۰ صبح",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals("ارسال گزارش فروش", tagged.title)
+        assertEquals(listOf("مالی", "حسابرسی"), tagged.tags)
+        assertEquals(today.plusDays(1), tagged.date)
+        assertEquals(LocalTime.of(10, 0), tagged.time)
+
+        val labelWithBoth = QuickParser.parse(
+            "طراحی پوستر با برچسب کمپین با آیتم‌های ایده‌پردازی و خروجی نهایی",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals("طراحی پوستر", labelWithBoth.title)
+        assertEquals(listOf("کمپین"), labelWithBoth.tags)
+        assertEquals(listOf("ایده‌پردازی", "خروجی نهایی"), labelWithBoth.subtasks)
+    }
 }

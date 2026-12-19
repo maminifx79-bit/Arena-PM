@@ -245,4 +245,70 @@ class HybridMergerTest {
         assertEquals(listOf("s1"), secOutcome.sectionTargets.map { it.id })
         assertEquals("گزارش‌های ماهانه", secOutcome.command?.newSectionName)
     }
+
+    @Test fun mergesProjectScopedQueriesAndNoteFallbackEnrichment() {
+        val queryJson = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "query_tasks")
+            .put("tasks", JSONArray())
+            .put("command", JSONObject()
+                .put("action", "query")
+                .put("period", "today")
+                .put("project_id", "p1"))
+        val qOutcome = HybridTaskMerger.merge(
+            OnlineTaskRawResult("کارهای امروز پروژه کاری چیه", JSONObject(), queryJson, false),
+            projects, emptyList(), sections, tasks, today, zone, null, null, null, true, emptyMap()
+        )
+        assertEquals("query_tasks", qOutcome.command?.intent)
+        assertEquals("today", qOutcome.command?.queryFilter)
+        assertEquals("p1", qOutcome.command?.queryProjectId)
+        assertEquals(listOf("t1"), qOutcome.commandTargets.map { it.id })
+
+        val createFallbackJson = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put("tasks", JSONArray().put(
+                JSONObject()
+                    .put("client_temp_id", "1")
+                    .put("title", "ارسال فاکتور")
+                    .put("source_span", "ارسال فاکتور با تگ مالی فوری")
+                    .put("confidence", 0.91)
+                    .put("priority", "none")
+            ))
+        val cOutcome = HybridTaskMerger.merge(
+            OnlineTaskRawResult("ارسال فاکتور با تگ مالی فوری", JSONObject(), createFallbackJson, false),
+            projects, emptyList(), sections, tasks, today, zone, null, null, null, true, emptyMap()
+        )
+        val created = cOutcome.suggestions.single()
+        assertEquals("urgent", created.priority)
+        assertEquals(listOf("مالی"), created.tags)
+
+        val noteJson = JSONObject()
+            .put("schema_version", "1.0")
+            .put("corrected_transcript", "در این جلسه تصمیم گرفتیم روی گزارش ماهانه تمرکز کنیم.")
+            .put("suggested_title", JSONObject.NULL)
+            .put("formatted_body", "در این جلسه تصمیم گرفتیم روی گزارش ماهانه تمرکز کنیم.\n• ارسال گزارش تا فردا")
+            .put("summary", JSONObject.NULL)
+            .put("extracted_tasks", JSONArray())
+        val noteReq = OnlineNoteRequest(
+            now = now,
+            zone = zone,
+            mode = "extract_tasks",
+            transcript = "در این جلسه تصمیم گرفتیم روی گزارش ماهانه تمرکز کنیم.",
+            offlineTranscript = "در این جلسه تصمیم گرفتیم روی گزارش ماهانه تمرکز کنیم.",
+            title = "",
+            notebook = "کاری",
+            precedingContext = "",
+            dictionary = emptyMap(),
+            projects = projects,
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        val noteOutcome = HybridNoteMerger.parse(noteJson, noteReq, usedAudioStt = false)
+        assertFalse(noteOutcome.suggestedTitle.isNullOrBlank())
+        assertEquals(1, noteOutcome.extractedTasks.size)
+        assertEquals("p1", noteOutcome.extractedTasks.single().project)
+        assertEquals(today.plusDays(1), noteOutcome.extractedTasks.single().date)
+    }
 }

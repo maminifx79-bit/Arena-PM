@@ -165,3 +165,49 @@ def test_enhance_note_rejects_empty_transcript_and_retries_invalid(note_api):
         assert invalid.status_code == 422
         assert invalid.json()["code"] == "EXTRACTION_FAILED"
         assert ai.calls == 4
+
+
+def test_enhance_note_validates_recurrence_tags_and_subtasks(note_api):
+    make, ai = note_api
+    ai.note_result = {
+        "schema_version": "1.0",
+        "corrected_transcript": "هرماه یکم گزارش فروش بفرستم با تگ مالی.",
+        "suggested_title": "گزارش ماهانه",
+        "formatted_body": "هرماه یکم گزارش فروش بفرستم با تگ مالی.",
+        "summary": None,
+        "extracted_tasks": [
+            {
+                "title": "ارسال گزارش فروش",
+                "due_date": "2026-12-22",
+                "due_time": None,
+                "priority": "high",
+                "project_id": "p1",
+                "recurrence_rule": "FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR",
+                "tags": ["@مالی", "فروش"],
+                "subtasks": ["جمع‌آوری آمار", "تایید مدیر"],
+            },
+            {
+                "title": "کار با تکرار نامعتبر",
+                "due_date": "2026-12-22",
+                "recurrence_rule": "INVALID_RULE",
+            },
+        ],
+    }
+    with make() as api:
+        res = api.post(
+            "/v1/notes/enhance",
+            json={
+                "now_local": "2026-12-13T10:00:00+03:30",
+                "timezone": "Asia/Tehran",
+                "mode": "extract_tasks",
+                "transcript": "هرماه یکم گزارش فروش بفرستم با تگ مالی.",
+                "projects": [{"id": "p1", "name": "کاری"}],
+            },
+        )
+        assert res.status_code == 200
+        tasks = res.json()["extracted_tasks"]
+        assert tasks[0]["recurrence_rule"] == "FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR"
+        assert tasks[0]["tags"] == ["مالی", "فروش"]
+        assert tasks[0]["subtasks"] == ["جمع‌آوری آمار", "تایید مدیر"]
+        assert tasks[1]["recurrence_rule"] is None
+

@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from app.extraction.schema import Priority, Project
+from app.extraction.validator import RULE
 
 NoteMode = Literal["dictation", "smart_format", "summarize", "extract_tasks"]
 
@@ -45,6 +46,9 @@ class NoteExtractedTask(BaseModel):
     priority: Priority = "none"
     project_id: str | None = None
     section_name: str | None = None
+    recurrence_rule: str | None = None
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    subtasks: list[str] = Field(default_factory=list, max_length=20)
 
 
 class NoteEnhanceResult(BaseModel):
@@ -80,6 +84,13 @@ def validate_note_result(raw: str, req: NoteEnhanceRequest) -> NoteEnhanceResult
             else None
         )
         project_id = item.project_id if item.project_id in project_ids else None
+        recurrence_rule = (
+            item.recurrence_rule
+            if due_date and item.recurrence_rule and RULE.fullmatch(item.recurrence_rule)
+            else None
+        )
+        tags = [t.strip().lstrip("@") for t in item.tags if t.strip().lstrip("@")]
+        subtasks = [s.strip() for s in item.subtasks if s.strip()]
         kept.append(
             NoteExtractedTask(
                 title=title,
@@ -88,6 +99,9 @@ def validate_note_result(raw: str, req: NoteEnhanceRequest) -> NoteEnhanceResult
                 priority=item.priority,
                 project_id=project_id,
                 section_name=item.section_name.strip() if item.section_name else None,
+                recurrence_rule=recurrence_rule,
+                tags=tags,
+                subtasks=subtasks,
             )
         )
     suggested_title = result.suggested_title.strip() if result.suggested_title else None

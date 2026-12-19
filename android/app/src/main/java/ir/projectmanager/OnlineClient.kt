@@ -510,11 +510,16 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 add(Persian.key(it.name))
                 it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
             }
+            req.aliases.forEach {
+                add(Persian.key(it.alias))
+                it.alias.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
+            }
             req.sections.filterNot { it.archived }.forEach {
                 add(Persian.key(it.name))
                 it.name.split(' ').filter { w -> w.length >= 2 }.forEach { w -> add(Persian.key(w)) }
             }
             req.dictionary.values.forEach { add(Persian.key(it)) }
+            adaptiveProjects.values.flatten().forEach { add(Persian.key(it)) }
         }
         val resolved = resolveAlternatives(
             transcript = req.transcript,
@@ -523,7 +528,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             knownTerms = knownTerms,
             adaptiveWords = adaptiveWords,
         )
-        val cleaned = SpeechText.cleanForNote(resolved).ifBlank { resolved }
+        val entityResolved = resolveWorkspaceEntities(resolved, req.projects, req.aliases, req.sections)
+        val cleaned = SpeechText.cleanForNote(entityResolved).ifBlank { entityResolved }
         val prefsWithAdaptive = req.prefs.toMutableMap().apply {
             if (adaptiveWords.isNotBlank() && get("adaptive.words").isNullOrEmpty()) put("adaptive.words", adaptiveWords)
         }
@@ -1212,9 +1218,9 @@ needs_clarification, unsupported.
 ۲. تاریخ‌ها را نسبت به now_local (و today_solar/today_weekday) به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی). اگر کاربر گفت «اینجا» یا «همین پروژه» از current_project_id (و در صورت تناسب current_section_id) استفاده کن؛ اگر صراحتاً گفت «بدون پروژه» یا «ورودی»، project_id=null بگذار.
 ۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده. عبارت‌هایی مثل «یه ربع دیگه» (+15m) یا «هشت و بیست شب» (20:20) را دقیق محاسبه کن.
 ۴. اگر کار تکرارشونده است (مثل هر روز، هر هفته، هر ماه یکم، آخر هر ماه، هر سه ماه، هر سال) recurrence_rule را با فرمت RRULE بنویس؛ برای تکرارهای ماهانه یا سالانهٔ تقویم شمسی حتماً `;X-CAL=SOLAR` در انتهای آن بیاور (مثل `FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR` یا `FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR`) و due_date را اولین رخداد از now_local به بعد بگذار.
-۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار. اگر در گفتار زیرکار یا چک‌لیست («با زیرکارهای ...»، «شامل مراحل ...») آمده، آرایه subtasks را پر کن.
+۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار. اگر در گفتار زیرکار یا چک‌لیست («با زیرکارهای ...»، «با چک‌لیست ...»، «شامل مراحل ...») آمده، آرایه subtasks را پر کن و اگر برچسب گفتاری («با تگ ...»، «با برچسب ...») بیان شده tags را پر کن.
 ۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز (بدون پیشوندهای محاوره‌ای مثل یادم باشه/حواسم باشه)، source_span، confidence بین 0 تا 1، priority، tags، subtasks و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
-۷. اگر کاربر قصد تغییر، تیک‌زدن، حذف، جابه‌جایی، کپی یا پرسش دربارهٔ یک کار/پروژه/بخش موجود را دارد (نه ساخت کار تازه)، هرگز create_tasks نده! برای ویرایش یا کپی کار (update_task / copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, append_description, clear_description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project, clear_section, status, recurrence_rule, clear_repeat, reminder_offsets_minutes, clear_reminders, snooze_minutes, add_tags, remove_tags, clear_tags, add_subtasks, complete_subtask, reopen_subtask, remove_subtask, rename_subtask_from, rename_subtask_to, shift_days, shift_minutes) و tasks=[] باشد. برای query_tasks فیلد command.period یا command.filter را بگذار (today, tomorrow, week, overdue, undated, in_progress, waiting, urgent, high, completed, archived, project, all).
+۷. اگر کاربر قصد تغییر، تیک‌زدن، حذف، جابه‌جایی، کپی یا پرسش دربارهٔ یک کار/پروژه/بخش موجود را دارد (نه ساخت کار تازه)، هرگز create_tasks نده! برای ویرایش یا کپی کار (update_task / copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, append_description, clear_description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project, clear_section, status, recurrence_rule, clear_repeat, reminder_offsets_minutes, clear_reminders, snooze_minutes, add_tags, remove_tags, clear_tags, add_subtasks, complete_subtask, reopen_subtask, remove_subtask, rename_subtask_from, rename_subtask_to, shift_days, shift_minutes) و tasks=[] باشد. برای query_tasks فیلد command.period یا command.filter را بگذار (today, tomorrow, week, overdue, undated, in_progress, waiting, urgent, high, completed, archived, project, all) و اگر پرسش مربوط به یک پروژهٔ مشخص است command.project_id را هم از projects بگذار.
 ۸. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands؛ برای بازیابی یا حذف همیشگی از سطل (restore_task, purge_task): target_task_id از trashed_tasks_for_commands؛ برای empty_trash فقط action="empty_trash" باشد.
 ۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ update_project با target_project_id و فیلدهای تغییریافته (new_project_name, description, clear_description, color_index 0..4, is_default, add_aliases, remove_aliases, add_keywords, remove_keywords)؛ archive_project/delete_project با target_project_id از projects (و در delete_project اختیاری keep_tasks یا move_to_project_id)؛ unarchive_project با target_project_id از archived_projects.
 ۱۰. برای مدیریت بخش (section): create_section با new_section_name و project_id؛ سایر دستورات بخش با target_section_id از sections (یا target_section_name) و فیلد مربوطه (new_section_name، destination_project_id، reorder_delta) و tasks=[]."""
@@ -1227,9 +1233,9 @@ needs_clarification, unsupported.
   "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری استاندارد (نقطه، ویرگول، علامت سؤال برای پرسش‌ها، دو نقطه)، تبدیل شمارش‌های گفتاری به فهرست تمیز و پاراگراف‌بندی/تیترگذاری منطقی",
   "summary": "خلاصهٔ دقیق بولت‌پوینتِ نکات کلیدی، تصمیمات و اقدامات (در mode=summarize یا یادداشت‌های بیش از ۲ جمله)، وگرنه null",
   "extracted_tasks": [
-    {"title": "عنوان کار اقدام‌پذیر", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش از sections_by_project یا null"}
+    {"title": "عنوان کار اقدام‌پذیر", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش از sections_by_project یا null", "recurrence_rule": "RRULE یا null", "tags": [], "subtasks": []}
   ]
 }
-قوانین: هیچ واقعیت، عدد، تاریخ یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. برای تبدیل تاریخ شمسی یا روز هفته از now_local و today_solar و today_weekday استفاده کن. جملات گزارشیِ گذشته یا توصیفی را به‌عنوان کار استخراج نکن. در یادداشت‌های صورت‌جلسه و تعهدات سوم‌شخص (مثل «قرار شد علی تا پنجشنبه گزارش را بفرستد»)، آن اقدام را همراه نام مسئول و موعد در extracted_tasks بیاور. اگر mode برابر extract_tasks یا smart_format است تمام کارهای اقدام‌پذیر و مشخص متن را استخراج کن."""
+قوانین: هیچ واقعیت، عدد، تاریخ یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. برای تبدیل تاریخ شمسی یا روز هفته از now_local و today_solar و today_weekday استفاده کن. جملات گزارشیِ گذشته یا توصیفی را به‌عنوان کار استخراج نکن. در یادداشت‌های صورت‌جلسه، فهرست‌های بولت‌دار/شماره‌دار اقدام‌پذیر و تعهدات سوم‌شخص (مثل «قرار شد علی تا پنجشنبه گزارش را بفرستد»)، آن اقدام را همراه نام مسئول و موعد در extracted_tasks بیاور. اگر mode برابر extract_tasks یا smart_format است تمام کارهای اقدام‌پذیر و مشخص متن را استخراج کن."""
     }
 }
