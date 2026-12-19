@@ -359,13 +359,11 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             DropdownMenuItem(text = { Text(tr("Persian voice guide", "راهنمای فرمان‌های گفتاری")) },onClick = { menu = false; guide = true })
     }
     Box(Modifier.fillMaxSize()) {
-    Scaffold(
-        modifier = Modifier
-            .skipMeasureWhen(hasOverlay)
-            .then(if (hasOverlay || (page == Page.NOTES && noteEditorOpen)) Modifier.focusProperties { canFocus = false } else Modifier),
+    if (capture == null) Scaffold(
+        modifier = if (hasOverlay || (page == Page.NOTES && noteEditorOpen)) Modifier.focusProperties { canFocus = false } else Modifier,
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-        Column(Modifier.skipMeasureWhen(page == Page.NOTES && noteEditorOpen, collapse = true)) {
+        if (!(page == Page.NOTES && noteEditorOpen)) Column {
             HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().height(69.dp),verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { tab ->
@@ -392,9 +390,10 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             }
         }
     }) { padding ->
-        if (page == Page.NOTES) Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+        if (page == Page.NOTES) Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().skipMeasureWhen(hasOverlay)) {
             NoteSpace(database,prefs,zone,noteLink,onlineEnabled,::toggleOnline, onEditingChange = { noteEditorOpen = it }) { noteLink = null }
-        } else Column(Modifier.padding(padding).fillMaxSize()) {
+        } else Box(Modifier.padding(padding).fillMaxSize().skipMeasureWhen(hasOverlay)) {
+            Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp,end = 8.dp,top = 10.dp,bottom = 8.dp),verticalAlignment = Alignment.CenterVertically) {
                 if (project != null || page.ordinal > 5) IconButton({ back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack,tr("Back", "بازگشت")) }
                 Column(Modifier.weight(1f)) {
@@ -525,6 +524,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                         }
                     }
                 }
+            }
             }
         }
     }
