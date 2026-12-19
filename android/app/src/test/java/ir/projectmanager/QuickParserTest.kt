@@ -529,6 +529,6 @@ class QuickParserTest {
         ).single()
         assertEquals("طراحی پوستر", labelWithBoth.title)
         assertEquals(listOf("کمپین"), labelWithBoth.tags)
-        assertEquals(listOf("ایده‌پردازی", "خروجی نهایی"), labelWithBoth.subtasks)
+        assertEquals(listOf("ایده پردازی", "خروجی نهایی"), labelWithBoth.subtasks)
     }
 }
