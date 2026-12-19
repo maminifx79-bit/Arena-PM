@@ -52,6 +52,10 @@ data class OnlineTaskRequest(
     val sections: List<Section>,
     val openTasks: List<Task>,
     val schedulePrefs: Map<String, String>,
+    val currentProjectId: String? = null,
+    val currentSectionId: String? = null,
+    val defaultDate: LocalDate? = null,
+    val subtasksByTask: Map<String, List<Subtask>> = emptyMap(),
 )
 
 data class OnlineTaskRawResult(
@@ -990,6 +994,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
 
     private fun buildTaskContextJson(req: OnlineTaskRequest): JSONObject {
         val byProject = req.aliases.groupBy { it.project_id }
+        val sectionNames = req.sections.associate { it.id to it.name }
         val projectsArr = JSONArray()
         for (p in req.projects.filterNot { it.is_archived }.take(200)) {
             val aliases = byProject[p.id].orEmpty().filter { it.kind == "alias" }.map { it.alias }
@@ -1004,15 +1009,27 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         }
         val tasksArr = JSONArray()
         for (t in req.openTasks.filter { !it.is_completed && it.deleted_at == null }.take(100)) {
-            tasksArr.put(
-                JSONObject()
-                    .put("id", t.id)
-                    .put("title", t.title)
-                    .put("project_id", t.project_id ?: JSONObject.NULL)
-                    .put("due_date", t.due_date ?: JSONObject.NULL)
-            )
+            val obj = JSONObject()
+                .put("id", t.id)
+                .put("title", t.title)
+                .put("project_id", t.project_id ?: JSONObject.NULL)
+                .put("due_date", t.due_date ?: JSONObject.NULL)
+            if (!t.due_time.isNullOrBlank()) obj.put("due_time", t.due_time)
+            if (t.priority != "none") obj.put("priority", t.priority)
+            if (t.status != "INBOX") obj.put("status", t.status)
+            t.section_id?.let { sid -> sectionNames[sid]?.let { obj.put("section_name", it) } }
+            if (!t.recurrence_rule.isNullOrBlank()) obj.put("recurrence_rule", t.recurrence_rule)
+            val subs = req.subtasksByTask[t.id].orEmpty()
+            if (subs.isNotEmpty()) {
+                val subArr = JSONArray()
+                for (s in subs.take(15)) {
+                    subArr.put(JSONObject().put("title", s.title).put("completed", s.is_completed))
+                }
+                obj.put("subtasks", subArr)
+            }
+            tasksArr.put(obj)
         }
-        return JSONObject()
+        val root = JSONObject()
             .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
             .put("timezone", req.zone.id)
             .put("locale_calendar", "persian")
@@ -1021,6 +1038,10 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             .put("open_tasks_for_commands", tasksArr)
             .put("settings", JSONObject(req.schedulePrefs))
             .put("transcript", req.transcript)
+        if (!req.currentProjectId.isNullOrBlank()) root.put("current_project_id", req.currentProjectId)
+        if (!req.currentSectionId.isNullOrBlank()) root.put("current_section_id", req.currentSectionId)
+        if (req.defaultDate != null) root.put("default_due_date", req.defaultDate.toString())
+        return root
     }
 
     private fun buildNoteContextJson(req: OnlineNoteRequest): JSONObject {
@@ -1188,12 +1209,12 @@ needs_clarification, unsupported.
 اگر offline_transcript و transcript هر دو آمده‌اند، از تلفیق دقیق‌تر با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود استفاده کن.
 قوانین مهم:
 ۱. فقط شناسه‌های projects، archived_projects، sections، open_tasks_for_commands، completed_tasks_for_commands و trashed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
-۲. تاریخ‌ها را نسبت به now_local به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی).
-۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده.
+۲. تاریخ‌ها را نسبت به now_local (و today_solar/today_weekday) به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی). اگر کاربر گفت «اینجا» یا «همین پروژه» از current_project_id (و در صورت تناسب current_section_id) استفاده کن؛ اگر صراحتاً گفت «بدون پروژه» یا «ورودی»، project_id=null بگذار.
+۳. اگر ساعت یا زمان مشخصی بیان نشده due_time و time_hint را حتماً null بگذار (هرگز ساعت پیش‌فرض یا ۰۹:۰۰ نساز). اگر ساعت بیان شده فرمت HH:MM بده. عبارت‌هایی مثل «یه ربع دیگه» (+15m) یا «هشت و بیست شب» (20:20) را دقیق محاسبه کن.
 ۴. اگر کار تکرارشونده است (مثل هر روز، هر هفته، هر ماه یکم، آخر هر ماه، هر سه ماه، هر سال) recurrence_rule را با فرمت RRULE بنویس؛ برای تکرارهای ماهانه یا سالانهٔ تقویم شمسی حتماً `;X-CAL=SOLAR` در انتهای آن بیاور (مثل `FREQ=MONTHLY;BYMONTHDAY=1;X-CAL=SOLAR` یا `FREQ=MONTHLY;BYMONTHDAY=-1;X-CAL=SOLAR`) و due_date را اولین رخداد از now_local به بعد بگذار.
 ۵. اگر پروژه و بخش بیان شده section_name را دقیق از sections_by_project بگذار. اگر در گفتار زیرکار یا چک‌لیست («با زیرکارهای ...»، «شامل مراحل ...») آمده، آرایه subtasks را پر کن.
-۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز، source_span، confidence بین 0 تا 1، priority، tags، subtasks و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
-۷. برای ویرایش کار (update_task) یا کپی کار (copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, append_description, clear_description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project, clear_section, status, recurrence_rule, clear_repeat, reminder_offsets_minutes, clear_reminders, snooze_minutes, add_tags, remove_tags, clear_tags, add_subtasks, complete_subtask, reopen_subtask, remove_subtask, rename_subtask_from, rename_subtask_to, shift_days, shift_minutes) و tasks=[] باشد.
+۶. اگر چند کار مستقل با جداکننده‌هایی مثل «بعدش» یا «کار بعدی» گفته شده هرکدام را جدا در tasks بیاور وگرنه یک کار یکپارچه بساز؛ برای هر کار client_temp_id یکتا، title تمیز (بدون پیشوندهای محاوره‌ای مثل یادم باشه/حواسم باشه)، source_span، confidence بین 0 تا 1، priority، tags، subtasks و reminder_offsets_minutes (فقط وقتی زمان گفته شده) بگذار.
+۷. اگر کاربر قصد تغییر، تیک‌زدن، حذف، جابه‌جایی، کپی یا پرسش دربارهٔ یک کار/پروژه/بخش موجود را دارد (نه ساخت کار تازه)، هرگز create_tasks نده! برای ویرایش یا کپی کار (update_task / copy_task): command.action برابر update یا copy، target_task_id از open_tasks_for_commands و changes شامل فیلدهای تغییریافته (title, description, append_description, clear_description, priority, due_date, due_time, project_id, section_name, clear_date, clear_time, clear_project, clear_section, status, recurrence_rule, clear_repeat, reminder_offsets_minutes, clear_reminders, snooze_minutes, add_tags, remove_tags, clear_tags, add_subtasks, complete_subtask, reopen_subtask, remove_subtask, rename_subtask_from, rename_subtask_to, shift_days, shift_minutes) و tasks=[] باشد. برای query_tasks فیلد command.period یا command.filter را بگذار (today, tomorrow, week, overdue, undated, in_progress, waiting, urgent, high, completed, archived, project, all).
 ۸. برای باز کردن کار تکمیل‌شده (reopen_task): target_task_id از completed_tasks_for_commands؛ برای بازیابی یا حذف همیشگی از سطل (restore_task, purge_task): target_task_id از trashed_tasks_for_commands؛ برای empty_trash فقط action="empty_trash" باشد.
 ۹. برای مدیریت پروژه: create_project با new_project_name؛ rename_project با target_project_id و new_project_name؛ update_project با target_project_id و فیلدهای تغییریافته (new_project_name, description, clear_description, color_index 0..4, is_default, add_aliases, remove_aliases, add_keywords, remove_keywords)؛ archive_project/delete_project با target_project_id از projects (و در delete_project اختیاری keep_tasks یا move_to_project_id)؛ unarchive_project با target_project_id از archived_projects.
 ۱۰. برای مدیریت بخش (section): create_section با new_section_name و project_id؛ سایر دستورات بخش با target_section_id از sections (یا target_section_name) و فیلد مربوطه (new_section_name، destination_project_id، reorder_delta) و tasks=[]."""
@@ -1201,14 +1222,14 @@ needs_clarification, unsupported.
         private const val NOTE_SYSTEM_PROMPT = """تو دستیار تحلیل، ویرایش و ساختاردهی هوشمند یادداشت‌های فارسی هستی و فقط یک شیء JSON با schema_version="1.0" برمی‌گردانی:
 {
   "schema_version": "1.0",
-  "corrected_transcript": "متن اصلاح‌شدهٔ گفتار یا یادداشت با تلفیق transcript و offline_transcript و واژه‌نامه با حفظ دقیق منظور",
+  "corrected_transcript": "متن اصلاح‌شدهٔ گفتار یا یادداشت با تلفیق transcript و offline_transcript و واژه‌نامه و زمینهٔ قبلی با حفظ دقیق منظور",
   "suggested_title": "عنوان کوتاه و گویای پیشنهادی (حداکثر ۶ کلمه) در صورت خالی بودن عنوان، وگرنه null",
-  "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری استاندارد، تبدیل شمارش‌های گفتاری به فهرست تمیز و پاراگراف‌بندی/تیترگذاری منطقی",
+  "formatted_body": "متن ویراسته‌شده با نیم‌فاصلهٔ دقیق فارسی، نشانه‌گذاری استاندارد (نقطه، ویرگول، علامت سؤال برای پرسش‌ها، دو نقطه)، تبدیل شمارش‌های گفتاری به فهرست تمیز و پاراگراف‌بندی/تیترگذاری منطقی",
   "summary": "خلاصهٔ دقیق بولت‌پوینتِ نکات کلیدی، تصمیمات و اقدامات (در mode=summarize یا یادداشت‌های بیش از ۲ جمله)، وگرنه null",
   "extracted_tasks": [
     {"title": "عنوان کار اقدام‌پذیر", "due_date": "YYYY-MM-DD یا null", "due_time": "HH:MM یا null", "priority": "none|low|normal|high|urgent", "project_id": "شناسهٔ پروژه از ورودی یا null", "section_name": "نام بخش از sections_by_project یا null"}
   ]
 }
-قوانین: هیچ واقعیت، عدد، تاریخ یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. برای تبدیل تاریخ شمسی یا روز هفته از now_local و today_solar و today_weekday استفاده کن. جملات گزارشی گذشته را به‌عنوان کار استخراج نکن. اگر mode برابر extract_tasks یا smart_format است تمام کارهای اقدام‌پذیر و مشخص متن را استخراج کن."""
+قوانین: هیچ واقعیت، عدد، تاریخ یا ساعت جعلی نساز. اگر ساعت در متن بیان نشده due_time را حتماً null بگذار. برای تبدیل تاریخ شمسی یا روز هفته از now_local و today_solar و today_weekday استفاده کن. جملات گزارشیِ گذشته یا توصیفی را به‌عنوان کار استخراج نکن. در یادداشت‌های صورت‌جلسه و تعهدات سوم‌شخص (مثل «قرار شد علی تا پنجشنبه گزارش را بفرستد»)، آن اقدام را همراه نام مسئول و موعد در extracted_tasks بیاور. اگر mode برابر extract_tasks یا smart_format است تمام کارهای اقدام‌پذیر و مشخص متن را استخراج کن."""
     }
 }

@@ -112,4 +112,28 @@ class NoteIntelligenceTest {
         assertTrue(titles.any { it.contains("سارا") }, titles.toString())
         assertEquals("p2", analysis.extractedTasks.first { it.title.contains("گزارش") }.project)
     }
+
+    @Test fun keepsLeadingDateBeforeObligationAndExtractsActionLabels() {
+        val note = """
+            فردا ساعت ۱۰ صبح باید گزارش مالی را برای سارا بفرستم.
+            یادآوری: پس‌فردا با بانک تماس بگیرم.
+            توافق شد تا شنبه قرارداد جدید آماده شود.
+        """.trimIndent()
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "پیگیری‌ها",
+            notebookName = "",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        val report = analysis.extractedTasks.firstOrNull { it.title.contains("گزارش") }
+        assertNotNull(report, analysis.extractedTasks.toString())
+        assertEquals(LocalDate.of(2026, 12, 14), report!!.date)
+        assertEquals(LocalTime.of(10, 0), report.time)
+        assertTrue(analysis.extractedTasks.any { it.title.contains("بانک") }, analysis.extractedTasks.toString())
+        assertTrue(analysis.extractedTasks.any { it.title.contains("قرارداد") }, analysis.extractedTasks.toString())
+    }
 }

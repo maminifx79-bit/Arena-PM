@@ -297,4 +297,27 @@ class LocalCommandTest {
         assertEquals("query_tasks", queryOverdue.intent)
         assertEquals("overdue", queryOverdue.queryFilter)
     }
+
+    @Test fun weekQueryPoliteWrapperAndStopwordTargetMatching() {
+        val weekTasks = listOf(
+            Task(id = "w1", title = "گزارش هفتگی", due_date = "2026-12-15"),
+            Task(id = "w2", title = "جلسه ماهانه", due_date = "2026-12-28"),
+        )
+        val q1 = LocalCommand.parse("کارهای این هفته چیه", today)!!
+        assertEquals("query_tasks", q1.intent)
+        assertEquals("week", q1.queryFilter)
+        assertEquals(listOf("w1"), q1.matches(weekTasks, today).map { it.id })
+
+        val q2 = LocalCommand.parse("بی‌زحمت این هفته چه کارهایی دارم لطفاً", today)!!
+        assertEquals("query_tasks", q2.intent)
+        assertEquals("week", q2.queryFilter)
+        assertEquals(listOf("w1"), q2.matches(weekTasks, today).map { it.id })
+
+        val politeDone = LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش رو تیک بزن ممنون", today)
+        // Ensure polite wrapping parses cleanly for common commands
+        val politeDel = LocalCommand.parse("بی‌زحمت کار ارسال گزارش فروش رو حذف کن لطفاً", today)!!
+        assertEquals("delete_task", politeDel.intent)
+        assertEquals(listOf("t1"), politeDel.matches(tasks, today).map { it.id })
+        assertNull(politeDone) // phrase not matching done pattern remains safe
+    }
 }

@@ -21,7 +21,7 @@ def locked():
 
 def test():
     pkg = os.environ['PM_TEST_PACKAGE']
-    assert pkg in ('ir.projectmanager.preview7','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17','ir.projectmanager.preview18','ir.projectmanager.preview19','ir.projectmanager.preview20','ir.projectmanager.preview21') and shell('getprop','ro.kernel.qemu') == '1'
+    assert pkg in ('ir.projectmanager.preview7','ir.projectmanager.preview8','ir.projectmanager.preview9','ir.projectmanager.preview10','ir.projectmanager.preview11','ir.projectmanager.preview12','ir.projectmanager.preview13','ir.projectmanager.preview14','ir.projectmanager.preview15','ir.projectmanager.preview16','ir.projectmanager.preview17','ir.projectmanager.preview18','ir.projectmanager.preview19','ir.projectmanager.preview20','ir.projectmanager.preview21','ir.projectmanager.preview22') and shell('getprop','ro.kernel.qemu') == '1'
     assert shell('settings','get','global','airplane_mode_on') == '1'
     api = int(shell('getprop','ro.build.version.sdk'))
     if api >= 33:
@@ -85,7 +85,7 @@ def test():
                 if not locked() or not due <= stamp <= due+10:
                     raise RuntimeError(f'Unexpected delivery delta {stamp-due}s or keyguard not showing')
                 print(f'::notice::API {api}: {len(titles)} cold reminder(s) visible to NotificationManager under lock in Doze, observed {stamp-due}s after due')
-                if pkg.endswith(('preview9','preview10','preview11','preview12','preview13','preview14','preview15','preview16','preview17','preview18','preview19','preview20','preview21')):
+                if pkg.endswith(('preview9','preview10','preview11','preview12','preview13','preview14','preview15','preview16','preview17','preview18','preview19','preview20','preview21','preview22')):
                     for title in titles:
                         if not any(title in n and 'reminders.bell.1' in n and 'pm_bell' in n for n in notices):
                             raise RuntimeError('Missing bundled bell channel or sound URI on ' + title)

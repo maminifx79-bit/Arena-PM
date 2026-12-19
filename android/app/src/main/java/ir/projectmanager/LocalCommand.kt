@@ -104,6 +104,12 @@ internal data class LocalCommand(
         if (intent == "query_tasks") {
             return when (queryFilter) {
                 "overdue" -> pool.filter { it.due_date != null && it.due_date < today.toString() }
+                "week" -> {
+                    val end = today.plusDays(6).toString()
+                    pool.filter { it.due_date != null && it.due_date >= today.toString() && it.due_date <= end }
+                }
+                "today" -> pool.filter { it.due_date == today.toString() }
+                "tomorrow" -> pool.filter { it.due_date == today.plusDays(1).toString() }
                 "undated" -> pool.filter { it.due_date == null }
                 "in_progress" -> pool.filter { it.status == "IN_PROGRESS" }
                 "waiting" -> pool.filter { it.status == "WAITING" }
@@ -127,7 +133,9 @@ internal data class LocalCommand(
         if (exact.isNotEmpty()) return exact
         val sub = pool.filter { Persian.key(it.title).contains(key) || Persian.looseKey(it.title).contains(loose) }
         if (sub.isNotEmpty()) return sub.sortedBy { Persian.looseKey(it.title) != loose }
-        val tokens = target.split(' ').map(Persian::looseKey).filter { it.length >= 2 }
+        val stopWords = setOf("رو", "را", "به", "با", "از", "در", "تو", "توی", "برای", "کار", "تسک")
+        val rawTokens = target.split(' ').map(Persian::looseKey).filter { it.length >= 2 }
+        val tokens = rawTokens.filter { it !in stopWords }.ifEmpty { rawTokens }
         if (tokens.size >= 2) {
             val allTokens = pool.filter { task ->
                 val titleWords = task.title.split(' ').map(Persian::looseKey)
@@ -136,7 +144,8 @@ internal data class LocalCommand(
             }
             if (allTokens.isNotEmpty()) return allTokens
         }
-        val queryWords = target.split(' ').map { it.trim() }.filter { it.length >= 2 }
+        val rawWords = target.split(' ').map { it.trim() }.filter { it.length >= 2 }
+        val queryWords = rawWords.filter { Persian.looseKey(it) !in stopWords }.ifEmpty { rawWords }
         if (queryWords.isEmpty()) return emptyList()
         return pool.mapNotNull { task ->
             val titleWords = task.title.split(' ').map { it.trim() }.filter { it.length >= 2 }
@@ -282,7 +291,7 @@ internal data class LocalCommand(
         private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:حذف|پاک) کن|(?:کار |تسک )?(.+?) (?:رو |را )?بنداز (?:توی |تو )?سطل|(?:کار |تسک )?(.+?) (?:رو |را )?بذار (?:توی |تو )?سطل|(?:کار |تسک )(.+?) (?:رو |را )?(?:لغو|کنسل|از بین ببر) کن|(?:کار |تسک )(.+?) (?:رو |را )?از بین ببر")
         private val importance = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:با اولویت |بذار روی اولویت |ببر روی اولویت |اولویت )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم) (?:کن|بذار|قرار بده)|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(?:بذار روی |ببر روی |تغییر بده به |عوض کن به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?")
         private val move = Regex("(?:مهلت|موعد|تاریخ|زمان|ساعت) (?:کار |تسک )?(.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن|تغییر بده|عوض کن|ببر) (?:به |برای |روی )?(.+)|(?:کار |تسک )(.+?) (?:رو |را )?(?:بنداز|بگذار|بذار|منتقل کن|ببر) (?:به |برای |روی )?(.+)|(.+?) (?:رو |را )?(?:بنداز|منتقل کن|ببر) (?:به |برای |روی )?(امروز|فردا|پس ?فردا|شنبه|یک ?شنبه|دو ?شنبه|سه ?شنبه|چهار ?شنبه|پنج ?شنبه|جمعه.*|هفته.*|ماه.*|ساعت.*|[0-9۰-۹]{1,4}/.*)")
-        private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چه کاری|چی|چه کار) دارم|(?:کارهای|کارای|برنامهٔ|برنامه‌ی|برنامه|فهرست کارهای|لیست کارهای) (.+?)(?: رو نشون بده| چیه| چیاست)?")
+        private val query = Regex("(.+?) (?:چه کارهایی|چه کارایی|چه کارها|چه کاری|چیا|چی|چه کار) دارم|(?:کارهای|کارای|برنامهٔ|برنامه‌ی|برنامه|فهرست کارهای|لیست کارهای) (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| کدوماست| لیست کن)?")
         private val unnamed = Regex(".*پروژه (?:جدیدم|جدید|نامشخص|نامعلوم) (?:یه |یک )?(?:کار|تسک) (?:ثبت|اضافه) کن")
 
         // Trash commands
@@ -406,8 +415,10 @@ internal data class LocalCommand(
         private val cmpWhenLeadRegex = Regex("^(?:تاریخش|موعدش|مهلتش|ساعتش|زمانش|تاریخ|ساعت) (?:رو |را )?(?:بنداز|بذار|بگذار|عوض کن|تغییر بده|بکن)?\\s*(?:به |برای |روی )?")
         private val cmpWhenTrailRegex = Regex(" (?:بذار|بگذار|کن|بنداز)$")
         private val archiveTaskCmd = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:بایگانی|آرشیو) کن")
-        private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای |فهرست کارهای )?(عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها)(?: رو نشون بده| چیان| چیاست| چیا هستن)?$")
-        private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| چیه| چیاست| چیا هستن)?$")
+        private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )?(این هفته|هفته جاری|هفته‌ام|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها|همه کارا)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$|^(?:این هفته|هفته جاری) (?:چه کارهایی|چه کارایی|چیا|چی|چه برنامه[‌ ]?ای) دارم$")
+        private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| چیا هستن| کدوماست)?$")
+        private val politePrefixRegex = Regex("^(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم)\\s+")
+        private val politeSuffixRegex = Regex("\\s+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|مرسی)$")
 
         private fun hasPersianScript(text: String): Boolean {
             for (ch in text) {
@@ -915,8 +926,14 @@ internal data class LocalCommand(
 
         fun parse(input: String, today: LocalDate, prefs: Map<String, String> = emptyMap()): LocalCommand? {
             if (input.isBlank() || !hasPersianScript(input)) return null
-            val zwnjText = input.replace('ي', 'ی').replace('ك', 'ک').replace(spacesRegex, " ").trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ").removePrefix("لطفاً ")
-            val text = Persian.normalize(input).trimEnd('.', '!', '?', '؟').trim().removePrefix("لطفا ").removePrefix("لطفاً ")
+            val stripPolite = { s: String ->
+                var cur = s.trimEnd('.', '!', '?', '؟').trim()
+                while (politePrefixRegex.containsMatchIn(cur)) cur = cur.replace(politePrefixRegex, "").trim()
+                while (politeSuffixRegex.containsMatchIn(cur)) cur = cur.replace(politeSuffixRegex, "").trim()
+                cur
+            }
+            val zwnjText = stripPolite(input.replace('ي', 'ی').replace('ك', 'ک').replace(spacesRegex, " "))
+            val text = stripPolite(Persian.normalize(input))
             if (zwnjText.length < 3) return null
             val speechCheckNeeded = !text.startsWith("کار ") && !text.startsWith("تسک ") && !text.startsWith("پروژه ") &&
                 !text.startsWith("اسم پروژه ") && !text.startsWith("نام پروژه ") && !text.startsWith("یه پروژه ") && !text.startsWith("یک پروژه ") &&
@@ -1231,6 +1248,7 @@ internal data class LocalCommand(
             smartFilterQueryRegex.matchEntire(text)?.let { m ->
                 val f = Persian.normalize(m.groupValues[1]).trim()
                 val qf = when {
+                    f.isBlank() || "هفته" in f -> "week"
                     "عقب" in f || "تاخیر" in f || "تأخیر" in f -> "overdue"
                     "بدون تاریخ" in f || "بی تاریخ" in f -> "undated"
                     "در حال انجام" in f -> "in_progress"

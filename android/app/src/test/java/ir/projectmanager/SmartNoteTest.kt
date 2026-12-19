@@ -78,4 +78,13 @@ class SmartNoteTest {
         assertEquals("قرارداد سال ۱۴۰۵ است.", draft("قرارداد سال هزار و چهارصد و پنج است"))
         assertEquals("تاریخ سال ۱۳۹۵", draft("تاریخ سال هزار و سیصد و نود و پنج"))
     }
+
+    @Test fun formatsTrailingWhQuestionsPastImperfectAndCommonCompounds() {
+        assertEquals("ساعت جلسه فردا چنده؟", draft("ساعت جلسه فردا چنده"))
+        assertEquals("دلیل تاخیر پروژه چیه؟", draft("دلیل تاخیر پروژه چیه"))
+        val spaced = NoteLanguage.spacing("به عنوان نمونه ما می خواستیم به راحتی گزارش را بنویسیم")
+        assertTrue(spaced.contains("به‌عنوان"), spaced)
+        assertTrue(spaced.contains("می‌خواستیم"), spaced)
+        assertTrue(spaced.contains("به‌راحتی"), spaced)
+    }
 }

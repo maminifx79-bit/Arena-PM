@@ -423,6 +423,9 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     sections = sections,
                     openTasks = allTasks,
                     schedulePrefs = schedulePrefs,
+                    currentProjectId = current,
+                    currentSectionId = initial,
+                    defaultDate = defaultDay,
                 )
                 OnlineClient().analyzeTasksAuto(
                     config = onlineConfig,

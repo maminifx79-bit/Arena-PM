@@ -216,6 +216,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         scope.launch { persist() }
     }
     fun rendered(base: String, words: String) = NoteText.render(base,words,sessionStart,prefs)
+    val noteWordHints = remember(books, row.title) {
+        (books.map { it.name } + row.title.split(Regex("\\s+")))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+    }
     val speech = rememberDictation(
         true,
         notes = true,
@@ -225,6 +231,7 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         recordAudio = onlineNotes && (onlineConfig?.sendAudio == true),
         onlineAssist = onlineNotes,
         adaptiveWords = prefs[AdaptiveMemory.KEY_WORDS].orEmpty(),
+        wordHints = noteWordHints,
         maxSeconds = (prefs["note.minutes"]?.toIntOrNull() ?: 60) * 60
     ) { words ->
         val text = rendered(row.body,words)

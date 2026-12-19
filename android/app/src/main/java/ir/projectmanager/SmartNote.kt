@@ -3,8 +3,9 @@ package ir.projectmanager
 /** A reversible suggestion, never a replacement for the saved transcript.
  * Earlier text provides read-only context; only the new tail is returned. */
 internal object SmartNote {
-    private val startsQuestion = Regex("^(?:آیا|چرا(?! که(?: |$))|چطور|چه طور|چگونه|کجا|کی|کی‌ها|کدام|کدوم|کدوم‌ها|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|چه کسی|کِی|از کجا|تا کی)(?: |$)")
+    private val startsQuestion = Regex("^(?:آیا|چرا(?! که(?: |$))|چطور|چه طور|چگونه|کجا|کی|کی‌ها|کدام|کدوم|کدوم‌ها|چه زمانی|چقدر|مگر|چند تا|چند نفر|چند روز|چه ساعتی|چند ساعت|چند دقیقه|چجوری|چه موقع|چند وقت|چه چیزی|برای چی|چه کسی|کِی|از کجا|تا کی)(?: |$)")
     private val endsTagQuestion = Regex("(?:^| )(?:مگه نه|درسته|اینطور نیست|این‌طور نیست)$")
+    private val endsWhQuestion = Regex("(?:^| )(?:چیه|چیست|کیه|کیست|کجاست|کجان|چنده|چندتاست|چند تاست|چطوره|کدومه|کدام است)$")
     private val finish = Regex("(?:^| )(?:است|نیست|هست|بود|شد|شدیم|شدید|شدم|شدند|هستند|دارم|داریم|دارند|دارد|دارید|دارن|داری|داره|نداره|ندارند|کردم|کردیم|کردند|گفتیم|گفتند|گرفتیم|گرفتند|رسیدیم|رسید|باشه|باشد|باشیم|باشند|کنیم|کنم|کنید|کنند|بفرستم|بفرستیم|بفرستید|بگیریم|بگیرم|بگیرند|بگذاریم|بمانیم|بشه|میشه|می‌شه|می‌شود|می‌کنم|می‌کنیم|می‌رسد|می‌رسیم|می‌خواهم|می‌خواهیم|می‌گویم|می‌گویند|می‌دانم|می‌دانیم|می‌نویسم|می‌نویسیم)$")
     private val ordered = Regex("(?<!\\S)(?:مورد|نکته|گام|بند) (اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)(?= )")
     private val order = "اول دوم سوم چهارم پنجم ششم هفتم هشتم نهم دهم".split(' ')
@@ -14,7 +15,9 @@ internal object SmartNote {
         val body = line.trim().replaceFirst(startsList,"")
         if (body.isEmpty() || body.last() in ".،؛!؟:…»)") return line
         val end = when {
-            (startsQuestion.containsMatchIn(body) && body.contains(' ')) || endsTagQuestion.containsMatchIn(body) -> "؟"
+            (startsQuestion.containsMatchIn(body) && body.contains(' ')) ||
+                endsTagQuestion.containsMatchIn(body) ||
+                (endsWhQuestion.containsMatchIn(body) && body.contains(' ')) -> "؟"
             finish.containsMatchIn(body) || NoteLanguage.finite(body) -> "."
             else -> return line
         }

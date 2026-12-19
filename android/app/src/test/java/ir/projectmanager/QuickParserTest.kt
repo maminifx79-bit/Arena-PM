@@ -477,4 +477,29 @@ class QuickParserTest {
         )
         assertTrue(oddDays.all { it.time == LocalTime.of(18, 0) && it.title == "زبان بخونم" })
     }
+
+    @Test fun colloquialTimersShorthandClocksFillersAndStepSubtasks() {
+        val today = LocalDate.of(2026, 12, 13)
+        val quarter = QuickParser.parse("یه ربع دیگه با علی تماس بگیرم", today, emptyList(), voice = true, now = LocalTime.of(10, 0)).single()
+        assertEquals(today, quarter.date)
+        assertEquals(LocalTime.of(10, 15), quarter.time)
+        assertEquals("تماس با علی", quarter.title)
+
+        val halfHourColloquial = QuickParser.parse("نیم ساعته دیگه برم بانک", today, emptyList(), voice = true, now = LocalTime.of(10, 0)).single()
+        assertEquals(LocalTime.of(10, 30), halfHourColloquial.time)
+
+        val shorthandEvening = QuickParser.parse("فردا هشت و بیست شب جلسه دارم", today, emptyList(), voice = true).single()
+        assertEquals(today.plusDays(1), shorthandEvening.date)
+        assertEquals(LocalTime.of(20, 20), shorthandEvening.time)
+
+        val noonBeforeEleven = QuickParser.parse("فردا پنج دقیقه به یازده ظهر تماس بگیرم", today, emptyList(), voice = true).single()
+        assertEquals(LocalTime.of(10, 55), noonBeforeEleven.time)
+
+        val chainedFiller = QuickParser.parse(
+            "حواسم باشه فردا قبض آب رو پرداخت کنم شامل مراحل بررسی قبض و واریز باشه",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals("پرداخت قبض آب", chainedFiller.title)
+        assertEquals(listOf("بررسی قبض", "واریز"), chainedFiller.subtasks)
+    }
 }

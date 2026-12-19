@@ -23,7 +23,7 @@ internal object SpokenClock {
     // explicit period after shorthand minutes to avoid consuming task counts.
     val beforeHour = Regex("(?<!\\S)(?:ساعت )?(?:(?:(?:یک|یه) )?ربع|($num) دقیقه) (?:مانده |مونده )?به (?:ساعت )?($num)(?: ($periods))?(?!\\S)")
     private val recipient = Regex(" +(?:نفر|تا|عدد|گروه|تیم|پروژه|مشتری|شرکت|دانشجو|دانش|روز|ساعت|دقیقه)(?!\\S)")
-    val shorthand = Regex("(?<!\\S)ساعت ($num) و ($num) ($periods)(?!\\S)")
+    val shorthand = Regex("(?<!\\S)(?:ساعت )?($num) و ($num) ($periods)(?!\\S)")
     private val conjunction = Regex(" و ")
 
     /** Do not split a time or reminder at the conjunction inside a compound number. */
@@ -54,7 +54,7 @@ internal object SpokenClock {
             val hour = number(target) ?: return@replace m.value
             if (hour !in 1..12) return@replace m.value
             val period = when (val value = whenSpoken) {
-                "ظهر" -> if (hour == 12) "صبح" else value
+                "ظهر" -> if (hour in 9..12) "صبح" else value
                 "صبح" -> if (hour == 12) "شب" else value
                 "شب" -> if (hour == 1) "صبح" else value
                 else -> value

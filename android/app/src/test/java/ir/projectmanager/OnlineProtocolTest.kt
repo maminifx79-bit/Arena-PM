@@ -548,4 +548,103 @@ class OnlineProtocolTest {
         val offlineAuto = client.enhanceNoteAuto(config = null, req = noteReq, wav = null)
         assertEquals("p1", offlineAuto.extractedTasks.single().project)
     }
+
+    @Test fun richTaskContextAndHybridMergerIsolationAndInboxOverride() = runBlocking {
+        var capturedPayload: JSONObject? = null
+        val reply = JSONObject()
+            .put("schema_version", "2.0")
+            .put("intent", "create_tasks")
+            .put("command", JSONObject.NULL)
+            .put(
+                "tasks",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("client_temp_id", "t-1")
+                            .put("title", "ارسال فاکتور")
+                            .put("source_span", "فردا برای کاری فاکتور بفرستم")
+                            .put("confidence", 0.95)
+                            .put("project", JSONObject().put("project_id", "p1"))
+                            .put("due_date", "2026-12-14")
+                            .put("due_time", JSONObject.NULL)
+                            .put("priority", "normal")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("client_temp_id", "t-2")
+                            .put("title", "خرید نان")
+                            .put("source_span", "بعدش بدون پروژه نان بخرم")
+                            .put("confidence", 0.92)
+                            .put("project", JSONObject.NULL)
+                            .put("due_date", "2026-12-14")
+                            .put("due_time", JSONObject.NULL)
+                            .put("priority", "normal")
+                    )
+            )
+        val client = OnlineClient { req ->
+            when {
+                req.url.endsWith("/v1/tasks/extract") -> {
+                    capturedPayload = JSONObject(String(req.body!!, Charsets.UTF_8))
+                    OnlineHttpResponse(200, reply.toString())
+                }
+                else -> error("Unexpected url")
+            }
+        }
+        val richTask = Task(
+            id = "t1",
+            title = "تماس با سارا",
+            project_id = "p1",
+            section_id = "s1",
+            due_date = "2026-12-13",
+            due_time = "11:30",
+            priority = "high",
+            status = "IN_PROGRESS",
+            recurrence_rule = "FREQ=WEEKLY;BYDAY=SU",
+        )
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا برای کاری فاکتور بفرستم بعدش بدون پروژه نان بخرم",
+            offlineTranscript = "فردا برای کاری فاکتور بفرستم",
+            offlineAlternatives = emptyList(),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = listOf(richTask),
+            schedulePrefs = mapOf("undated" to "on", "clock.default" to "09:00"),
+            currentProjectId = "p1",
+            currentSectionId = "s1",
+            defaultDate = java.time.LocalDate.of(2026, 12, 13),
+            subtasksByTask = mapOf("t1" to listOf(Subtask(task_id = "t1", title = "آماده کردن شماره"))),
+        )
+        val raw = client.analyzeTasks(backendConfig(sendAudio = false), req, null)
+        assertEquals("p1", capturedPayload!!.optString("current_project_id"))
+        assertEquals("s1", capturedPayload!!.optString("current_section_id"))
+        val firstTaskObj = capturedPayload!!.getJSONArray("open_tasks_for_commands").getJSONObject(0)
+        assertEquals("11:30", firstTaskObj.getString("due_time"))
+        assertEquals("high", firstTaskObj.getString("priority"))
+        assertEquals("گزارش", firstTaskObj.getString("section_name"))
+        assertEquals(1, firstTaskObj.getJSONArray("subtasks").length())
+
+        val merged = HybridTaskMerger.merge(
+            raw = raw,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            tasks = listOf(richTask),
+            today = java.time.LocalDate.of(2026, 12, 13),
+            zone = zone,
+            currentProject = "p1",
+            defaultDay = null,
+            initialSection = "s1",
+            compact = true,
+            schedulePrefs = req.schedulePrefs,
+        )
+        assertEquals(2, merged.suggestions.size)
+        assertEquals("p1", merged.suggestions[0].project)
+        assertNull(merged.suggestions[1].project)
+        assertNull(merged.suggestions[1].section)
+        assertEquals(java.time.LocalTime.of(9, 0), merged.suggestions[1].time)
+        assertTrue(merged.suggestions[1].defaultedTime)
+    }
 }

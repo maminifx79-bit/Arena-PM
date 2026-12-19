@@ -252,16 +252,28 @@ internal object HybridTaskMerger {
             var projectId = projObj?.optString("project_id")
                 ?.takeIf { it.isNotBlank() && !projObj.isNull("project_id") && it in validProjects }
             val span = item.optString("source_span").trim()
-            val offlineMatch = offlineFromCloudText.getOrNull(i) ?: offlineFromCloudText.firstOrNull()
-            if (projectId == null && currentProject != null && currentProject in validProjects) {
+            val spanOrTranscript = Persian.normalize(span.ifBlank { transcript })
+            val explicitNoProject = Regex("(?<!\\S)(?:بدون پروژه|توی ورودی|تو ورودی|در ورودی|اینباکس)(?!\\S)").containsMatchIn(spanOrTranscript)
+            val offlineMatch = when {
+                offlineFromCloudText.size == array.length() -> offlineFromCloudText.getOrNull(i)
+                offlineFromCloudText.isEmpty() -> null
+                else -> offlineFromCloudText.map { cand ->
+                    val score = maxOf(
+                        AdaptiveMemory.similarity(title, cand.title),
+                        if (span.isNotBlank()) AdaptiveMemory.similarity(span, cand.detail.ifBlank { cand.title }) else 0.0,
+                    )
+                    cand to score
+                }.filter { it.second >= 0.45 }.maxByOrNull { it.second }?.first
+            }
+            if (!explicitNoProject && projectId == null && currentProject != null && currentProject in validProjects) {
                 projectId = currentProject
             }
-            if (projectId == null && offlineMatch?.project != null && offlineMatch.project in validProjects) {
+            if (!explicitNoProject && projectId == null && offlineMatch?.project != null && offlineMatch.project in validProjects) {
                 projectId = offlineMatch.project
             }
-            val newProject = if (projectId == null) offlineMatch?.newProject else null
+            val newProject = if (!explicitNoProject && projectId == null) offlineMatch?.newProject else null
             val sectionName = item.optString("section_name").trim()
-            val resolvedSection = resolveSection(projectId, sectionName, sectionByProject)
+            val resolvedSection = if (explicitNoProject) null else resolveSection(projectId, sectionName, sectionByProject)
                 ?: offlineMatch?.section?.takeIf { sid -> sectionByProject[projectId].orEmpty().any { it.id == sid } }
                 ?: initialSection?.takeIf { sid -> sectionByProject[projectId].orEmpty().any { it.id == sid } }
 
@@ -292,6 +304,7 @@ internal object HybridTaskMerger {
                 date == null -> null
                 explicitTime != null -> explicitTime
                 hint != null -> DayParts.clock(schedulePrefs, hint)
+                schedulePrefs["undated"] == "on" -> DayParts.clock(schedulePrefs, "default")
                 else -> null
             }
             val rawOffsets = intList(item.optJSONArray("reminder_offsets_minutes"))

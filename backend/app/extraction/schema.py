@@ -17,11 +17,22 @@ class Project(BaseModel):
     keywords: list[str] = []
 
 
+class SubtaskSummary(BaseModel):
+    title: str
+    completed: bool = False
+
+
 class OpenTask(BaseModel):
     id: str
     title: str
     project_id: str | None = None
     due_date: date | None = None
+    due_time: str | None = None
+    priority: Priority | None = None
+    status: TaskStatus | None = None
+    section_name: str | None = None
+    recurrence_rule: str | None = None
+    subtasks: list[SubtaskSummary] = Field(default_factory=list, max_length=15)
 
 
 class Context(BaseModel):
@@ -59,6 +70,9 @@ class Request(Context):
     sections_by_project: dict[str, list[str]] = Field(default_factory=dict)
     today_solar: str | None = None
     today_weekday: str | None = None
+    current_project_id: str | None = None
+    current_section_id: str | None = None
+    default_due_date: date | None = None
 
 
 class Match(BaseModel):

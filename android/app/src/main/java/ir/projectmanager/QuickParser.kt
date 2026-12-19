@@ -69,7 +69,7 @@ object QuickParser {
     private val weeksAheadRegex = Regex("^$weeksAhead$")
     private val monthsAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) ماه (?:دیگه|دیگر|بعد)"
     private val monthsAheadRegex = Regex("^$monthsAhead$")
-    private val countdown = Regex("(?<!\\S)($num|نیم|ربع) (ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))? (?:دیگه|دیگر|بعد)(?!\\S)")
+    private val countdown = Regex("(?<!\\S)(?:($num|نیم|ربع) (ساعته|ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))?|((?:یک|یه) ربع)) (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
@@ -287,7 +287,7 @@ object QuickParser {
 
     private val clock = SpokenClock.clock
     private val timeRangeSpan = Regex("(?<!\\S)(?:از|بین) (ساعت (?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?) تا (?:ساعت )?(?:$num|[0-9]{1,2}(?::[0-9]{1,2})?)(?: و (?:نیم|ربع|$num دقیقه))?(?: (?:صبح|ظهر|عصر|شب|بعدازظهر|بامداد))?(?!\\S)")
-    private val subtaskClause = Regex("(?:^| )(?:با|دارای) زیرکار(?:های|هاش)? ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور )")
+    private val subtaskClause = Regex("(?:^| )(?:با|دارای|شامل) (?:زیرکار(?:های|هاش)?|مراحل(?:ش)?) ([^،؛.\\n]+?)(?=$| برای | توی | در | ساعت | اولویت | یادآور )")
     private val malformedTime = Regex("(?<!\\S)[0-9]+:[0-9]+(?!\\S)")
     private val offset = SpokenAlert.offset
     private val remind = SpokenAlert.remind
@@ -297,7 +297,7 @@ object QuickParser {
         "low" to "(?:با )?اولویت پایین(?:ی)?(?: داره)?|کم اهمیت|p4",
         "normal" to "(?:با )?اولویت (?:معمولی|متوسط)|p3"
     ).mapValues { Regex("(?<!\\S)(?:${it.value})(?!\\S)") }
-    private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بفرستم|بفرستیم|بفرست|بفرسته|برم|بروم|بریم|برو|بره|ببرم|ببریم|بیارم|بیاریم|بنویسم|بنویسیم|بنویس|دارم|داریم|داره|ببینم|ببینیم|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بذار|بگذارم|بذارم|بپردازم|بپردازیم|بپرسم|بگم|بگویم|بکشم|ببندم|بدمش|بگیرمش|بفرستمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
+    private val verb = Regex("(?:کنم|کنیم|کنی|کنید|کنه|کنن|کن|بدم|بدهم|بدیم|بدهیم|بده|بدید|بدن|بگیرم|بگیریم|بگیر|بگیره|بزنم|بزنیم|بزن|بزنه|بخرم|بخریم|بخر|بخره|بخرد|بفرستم|بفرستیم|بفرست|بفرسته|بفرستد|برم|بروم|بریم|برو|بره|ببرم|ببریم|ببره|بیارم|بیاریم|بیاره|بنویسم|بنویسیم|بنویس|بنویسه|دارم|داریم|داره|ببینم|ببینیم|ببینه|بندازم|بشه|میشه|باشه|بخونم|بخونیم|بخونه|بذار|بگذارم|بذارم|بذاره|بزارم|بزاریم|بپردازم|بپردازیم|بپردازه|بپرسم|بپرسیم|بپرسمش|بگم|بگویم|بگه|بکشم|ببندم|بسازم|بسازیم|بسازه|برگردم|برگردونم|بفروشم|بفروشیم|بفروشه|بدمش|بگیرمش|بفرستمش|بخونمش|ببینمش|بنویسمش|بشم|بشورم|بچینم|فوریه|مهمه|ضروریه)$")
     private val newStart = Regex("^(?:$relative|برای |پروژه |توی پروژه |تو پروژه |#|هر |ماهانه |ماهیانه |هفتگی |روزانه |سالانه |فصلی |یک روز در میان |یه روز در میان |با [^ ]+ (?:تماس|صحبت)|خرید |پرداخت |ارسال |بررسی |تماس |جلسه |طراحی |زنگ )")
     private val destHeader = Regex("^(?:(?:برای|واسه|توی|تو|در|داخل|بدون) )?(?:پروژه |سکشن |section |#|/)")
     private val standaloneNominal = Regex("(?:^| )(?:جلسه|خرید|پرداخت|ارسال|بررسی|تماس|زنگ|طراحی|گزارش|فاکتور|پوستر|پیام|پیامک|پیغام|ایمیل|تمدید|تایید|تأیید|تحویل|واریز|دریافت|چاپ|امضا|آپدیت|به‌روزرسانی|رزرو|لغو|کار|تسک)(?: |$)")
@@ -546,7 +546,8 @@ object QuickParser {
             subtaskClause.find(text)?.let { sm ->
                 val rawSubs = sm.groupValues[1].trim()
                 extractedSubtasks += rawSubs.split(Regex("(?:\\s+و\\s+|\\s*[،,]\\s*)"))
-                    .map { it.trim() }.filter { it.isNotBlank() }
+                    .map { it.trim().removeSuffix(" باشه").removeSuffix(" هستن").removeSuffix(" هست").trim() }
+                    .filter { it.isNotBlank() }
                 text = text.removeRange(sm.range).replace(Regex("\\s+"), " ").trim()
             }
             // Handle natural time ranges like «از ساعت ۳ تا ۵ عصر» by keeping start time cleanly
@@ -608,8 +609,8 @@ object QuickParser {
                 val minute = digits.toIntOrNull() ?: when(fraction) { "نیم" -> 30; "ربع" -> 15; else -> number(fraction.removeSuffix(" دقیقه")) ?: 0 }
                 val tonight = dated?.tonight == true
                 val dawn = period == "بامداد"
-                val explicitPm = period in listOf("عصر", "شب", "بعدازظهر", "ظهر")
-                val explicitAm = dawn || period in listOf("صبح", "قبل از ظهر")
+                val explicitPm = period in listOf("عصر", "شب", "بعدازظهر") || (period == "ظهر" && h in listOf(12, 1, 2, 3, 4))
+                val explicitAm = dawn || period in listOf("صبح", "قبل از ظهر") || (period == "ظهر" && h in 9..11)
                 val (contextPm, contextAm) = if (period.isEmpty()) {
                     val hasBothCues = !tonight && text.contains("عصر ") && text.contains("صبح ")
                     if (hasBothCues) {
@@ -644,16 +645,18 @@ object QuickParser {
             }
             var checkTimer = false
             if (timer != null) {
-                val (amount,unit,extra) = timer.destructured
+                val (amount, rawUnit, extra, quarter) = timer.destructured
+                val unit = rawUnit.removeSuffix("ه")
                 val scale = if (unit == "ساعت") 60 else 1
                 val additional = when {
+                    quarter.isNotEmpty() -> 0
                     extra.isEmpty() -> 0
                     unit != "ساعت" || amount in listOf("نیم","ربع") -> -1
                     extra == "نیم" -> 30
                     extra == "ربع" -> 15
                     else -> number(extra.removeSuffix(" دقیقه")) ?: -1
                 }
-                val delta = additional + when (amount) {
+                val delta = if (quarter.isNotEmpty()) 15 else additional + when (amount) {
                     "ربع" -> scale/4
                     "نیم" -> scale/2
                     else -> (number(amount) ?: 0)*scale
@@ -731,9 +734,25 @@ object QuickParser {
             }
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
             var title = text.replace(Regex("\\s+")," ").trim()
-                .removePrefix("یادم باشه ").removePrefix("یادم نره ").removePrefix("فراموش نکنم ")
-                .removePrefix("برام ثبت کن ").removePrefix("بهم یادآوری کن ").removePrefix("یادم بنداز ")
-                .removePrefix("لطفا ").removePrefix("که ")
+            val leadFillers = listOf(
+                "حواسم باشه ", "یادت باشه ", "یادم باشه ", "یادت نره ", "یادم نره ",
+                "فراموش نکنم ", "فراموش نکن ", "یادم بیار ", "بهم خبر بده ",
+                "برام ثبت کن ", "برام یادداشت کن ", "برام بنویس ", "یه یادآوری بذار ",
+                "توی لیست بذار ", "بهم یادآوری کن ", "یادم بنداز ",
+                "قرار شد ", "قراره ", "لازمه ", "حتماً ", "حتما ", "لطفاً ", "لطفا ", "که "
+            )
+            var stripped = true
+            while (stripped) {
+                stripped = false
+                for (lead in leadFillers) {
+                    if (title.startsWith(lead)) {
+                        title = title.removePrefix(lead).trimStart()
+                        stripped = true
+                    }
+                }
+            }
+            title = title
+                .replace(Regex(" (?:رو )?(?:برام )?(?:ثبت کن|یادآوری کن|یادم بنداز)$"), "")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.startsWith("باید ") && title.removePrefix("باید ").trim().contains(' ')) {
                 title = title.removePrefix("باید ").trim()
