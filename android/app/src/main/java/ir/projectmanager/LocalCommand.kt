@@ -1392,6 +1392,7 @@ internal data class LocalCommand(
                             .singleOrNull()?.date
                         if (parsedDate != null) null to parsedDate
                         else if (qProj != null) "project" to null
+                        else if ("برنامه ام" in text || "برنامه م" in text || "برنامه چیه" in text) "today" to today
                         else "all" to null
                     }
                 }
