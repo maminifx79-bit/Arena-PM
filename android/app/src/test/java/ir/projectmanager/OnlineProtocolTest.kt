@@ -806,10 +806,9 @@ class OnlineProtocolTest {
             )
         }
         val geminiCfg = OnlineConfig(
-            enabled = true,
             mode = OnlineMode.OPENAI,
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-            secret = "AIzaSyDummyTestKey1234567890",
+            secret = "unit-test-gemini-credential-value",
             sttModel = "",
             llmModel = "gemini-2.5-flash",
             sendAudio = true,
@@ -820,6 +819,7 @@ class OnlineProtocolTest {
             zone = zone,
             transcript = "فردا ارسال گزازش مالی",
             offlineTranscript = "فردا ارسال گزازش مالی",
+            offlineAlternatives = emptyList(),
             projects = projects,
             aliases = emptyList(),
             sections = sections,
@@ -842,6 +842,7 @@ class OnlineProtocolTest {
             zone = zone,
             transcript = "فردا شیر بخرم\nشنبه گزارش کار رو بفرستم",
             offlineTranscript = "فردا شیر بخرم\nشنبه گزارش کار رو بفرستم",
+            offlineAlternatives = emptyList(),
             projects = projects,
             aliases = emptyList(),
             sections = sections,
