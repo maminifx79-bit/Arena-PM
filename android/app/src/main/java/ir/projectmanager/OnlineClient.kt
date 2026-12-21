@@ -498,7 +498,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val vocab = ProjectVocabulary.build(req.projects, req.aliases, req.openTasks, adaptiveKeywords = adaptiveProjects)
         if (action != null) {
             val targets = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(req.openTasks, today)
-            val destOnlyUnmatched = action.kind == "update_task" &&
+            val destOnlyUnmatched = action.intent == "update_task" &&
                 targets.isEmpty() &&
                 action.destinationProject != null &&
                 !resolved.startsWith("کار ") &&
