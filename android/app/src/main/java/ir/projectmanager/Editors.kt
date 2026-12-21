@@ -436,22 +436,22 @@ internal fun ReminderControls(access: ReminderPermissions, showChannels: Boolean
                 .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,channel.id)) }) { Text(tr("${channel.name} • Off", "${channel.name} • خاموش")) }
         }
         if (exact) Text(tr("Exact alarms are enabled", "زمان‌بندی دقیق فعال است"))
+        if (!access.ignoringBattery) {
+            Text(tr("Battery optimization may delay reminders while the phone is locked.", "بهینه‌سازی باتری ممکن است یادآورها را در حالت قفل گوشی به تأخیر بیندازد."))
+            TextButton({
+                val direct = android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:${ctx.packageName}")
+                )
+                if (runCatching { ctx.startActivity(direct) }.isFailure) {
+                    ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }) { Text(tr("Allow unrestricted background reminders", "آزادسازی باتری برای یادآوری روی قفل گوشی")) }
+        }
     }
     if (android.os.Build.VERSION.SDK_INT >= 31 && !exact) {
         Text(tr("Without exact alarm access, notifications may arrive late.", "بدون اجازهٔ آلارم دقیق، اعلان ممکن است دیرتر برسد."))
         TextButton({ ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             android.net.Uri.parse("package:${ctx.packageName}"))) }) { Text(tr("Allow exact alarms", "اجازهٔ آلارم دقیق")) }
-    }
-    if (!access.ignoringBattery) {
-        Text(tr("Battery optimization may delay reminders while the phone is locked.", "بهینه‌سازی باتری ممکن است یادآورها را در حالت قفل گوشی به تأخیر بیندازد."))
-        TextButton({
-            val direct = android.content.Intent(
-                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                android.net.Uri.parse("package:${ctx.packageName}")
-            )
-            if (runCatching { ctx.startActivity(direct) }.isFailure) {
-                ctx.openAccessSettings(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            }
-        }) { Text(tr("Allow unrestricted background reminders", "آزادسازی باتری برای یادآوری روی قفل گوشی")) }
     }
 }

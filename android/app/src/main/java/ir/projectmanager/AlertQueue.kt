@@ -18,12 +18,15 @@ private fun Context.armNext(at: Long?) {
     val alarms = getSystemService(AlarmManager::class.java)
     val wake = alertWake()
     if (at == null) return alarms.cancel(wake)
-    val triggerAt = maxOf(at, System.currentTimeMillis() + 500L)
+    val now = System.currentTimeMillis()
+    val triggerAt = maxOf(at, now + 500L)
+    val delta = triggerAt - now
     try {
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
-            // Use AlarmClock for reminders within 7 days so Deep Doze and OEM battery sleep
-            // (Xiaomi/Samsung/Huawei/etc.) always wake the phone on time without opening the app.
-            if (triggerAt - System.currentTimeMillis() <= 7L * 24L * 3600_000L) {
+            // Use AlarmClock for reminders 6m..7d away so Deep Doze and OEM battery sleep
+            // (Xiaomi/Samsung/Huawei/etc.) always wake on time; within 6m use setExactAndAllowWhileIdle
+            // so short alarms never block Android's deep-idle transitions.
+            if (delta in (6L * 60_000L)..(7L * 24L * 3600_000L)) {
                 alarms.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, openReminder()), wake)
             } else {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, wake)

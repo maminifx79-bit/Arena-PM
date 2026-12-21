@@ -27,17 +27,20 @@ class NotificationTest {
         val dao = ctx.db().records()
         val due = System.currentTimeMillis()+6500L
         val task = Task(title = "آزمایش اعلان",due_at_utc = due,priority = "urgent")
+        val longTask = Task(title = "آزمایش آلارم قفل",due_at_utc = System.currentTimeMillis() + 10L * 60_000L)
         try {
             assertTrue(ctx.notificationsAllowed())
             assertTrue(ctx.exactAllowed())
+            dao.save(longTask,emptyList(),emptyList(),listOf(0))
+            delay(500)
+            assertNotNull(ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock)
+            dao.trash(longTask.id,true)
             dao.save(task,emptyList(),emptyList(),listOf(0))
             val alarm = dao.reminders(task.id).single()
             // Remove the system schedule and exercise the same no-data receiver path as boot/time changes.
             val intent = android.content.Intent(ctx,AlarmReceiver::class.java)
             val pending = ctx.alertWake()
-            delay(600)
-            val alarmClock = ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock
-            assertNotNull(alarmClock)
+            delay(400)
             ctx.getSystemService(android.app.AlarmManager::class.java).cancel(pending)
             ctx.sendBroadcast(intent)
             withTimeout(25000) { while (manager.activeNotifications.none { it.tag == alarm.id }) delay(200) }
@@ -62,6 +65,7 @@ class NotificationTest {
             assertTrue(dao.task(task.id)!!.is_completed)
         } finally {
             dao.storeSettings(listOf(Setting("snooze","10")))
+            dao.trash(longTask.id,true)
             dao.trash(task.id,true)
             dao.reminders(task.id).forEach { manager.cancel(it.id,1) }
         }
