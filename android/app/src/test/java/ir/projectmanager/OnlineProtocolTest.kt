@@ -769,4 +769,96 @@ class OnlineProtocolTest {
         client.enhanceNoteAuto(config = null, req = req, wav = null)
         assertTrue(httpCalls <= 4, "Expected bounded lookups on long dictation, got $httpCalls")
     }
+
+    @Test fun geminiDirectMultimodalAudioAndThinkingStripping() = runBlocking {
+        var sawInputAudio = false
+        val client = OnlineClient { req ->
+            val body = JSONObject(String(req.body ?: ByteArray(0), Charsets.UTF_8))
+            val userContent = body.getJSONArray("messages").getJSONObject(1).get("content")
+            if (userContent is JSONArray) {
+                sawInputAudio = (0 until userContent.length()).any {
+                    userContent.getJSONObject(it).optString("type") == "input_audio"
+                }
+            }
+            OnlineHttpResponse(
+                200,
+                JSONObject().put(
+                    "choices",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "message",
+                            JSONObject().put(
+                                "content",
+                                """<think>analyzing Persian audio</think>
+                                ```json
+                                {
+                                  "schema_version":"2.0",
+                                  "intent":"create_tasks",
+                                  "transcript":"فردا ارسال گزارش مالی",
+                                  "tasks":[{"client_temp_id":"g1","title":"ارسال گزارش مالی","due_date":"2026-12-14","priority":"normal","confidence":0.97}],
+                                  "questions":[]
+                                }
+                                ```"""
+                            )
+                        )
+                    )
+                ).toString()
+            )
+        }
+        val geminiCfg = OnlineConfig(
+            enabled = true,
+            mode = OnlineMode.OPENAI,
+            baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+            secret = "AIzaSyDummyTestKey1234567890",
+            sttModel = "",
+            llmModel = "gemini-2.5-flash",
+            sendAudio = true,
+        )
+        val wav = ByteArray(128) { 1 }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا ارسال گزازش مالی",
+            offlineTranscript = "فردا ارسال گزازش مالی",
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val raw = client.analyzeTasks(geminiCfg, req, wav)
+        assertTrue(sawInputAudio)
+        assertTrue(raw.usedAudioStt)
+        assertEquals("فردا ارسال گزارش مالی", raw.transcript)
+        assertEquals("ارسال گزارش مالی", raw.responseJson.getJSONArray("tasks").getJSONObject(0).getString("title"))
+    }
+
+    @Test fun keylessMultiLineCloudAlternativesImproveMatchingLines() = runBlocking {
+        val client = OnlineClient {
+            OnlineHttpResponse(200, "{\"query\":{\"searchinfo\":{\"totalhits\":0},\"search\":[]}}")
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا شیر بخرم\nشنبه گزارش کار رو بفرستم",
+            offlineTranscript = "فردا شیر بخرم\nشنبه گزارش کار رو بفرستم",
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+        )
+        val out = client.analyzeTasksAuto(
+            config = null,
+            req = req,
+            wav = null,
+            cloudAlternatives = listOf(
+                "فردا شیر بخرم",
+                "شنبه گزارش کاری رو بفرستم",
+            ),
+            usedCloudMic = true,
+        )
+        assertEquals(2, out.suggestions.size)
+        assertEquals("p1", out.suggestions[1].project)
+    }
 }

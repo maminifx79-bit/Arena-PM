@@ -18,13 +18,20 @@ private fun Context.armNext(at: Long?) {
     val alarms = getSystemService(AlarmManager::class.java)
     val wake = alertWake()
     if (at == null) return alarms.cancel(wake)
+    val triggerAt = maxOf(at, System.currentTimeMillis() + 500L)
     try {
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,wake)
+            // Use AlarmClock for reminders within 7 days so Deep Doze and OEM battery sleep
+            // (Xiaomi/Samsung/Huawei/etc.) always wake the phone on time without opening the app.
+            if (triggerAt - System.currentTimeMillis() <= 7L * 24L * 3600_000L) {
+                alarms.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, openReminder()), wake)
+            } else {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, wake)
+            }
             return
         }
     } catch (_: SecurityException) { /* exact access changed between check and set */ }
-    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,wake)
+    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, wake)
 }
 
 /** Serialized across boot, foreground, Room observers and notification buttons. The private
@@ -42,8 +49,14 @@ internal suspend fun Context.refreshAlerts() = queueLock.withLock {
         byNote.map { (key,row) -> Ticket(key,row.remind,key) }
     val current = tickets.associate { it.key to it.at }
     val manager = getSystemService(NotificationManager::class.java)
-    val now = System.currentTimeMillis()
-    val plan = AlarmPlan.build(now,tickets,previous)
+    var now = System.currentTimeMillis()
+    var plan = AlarmPlan.build(now,tickets,previous)
+    val nextGap = plan.next?.let { it - now }
+    if (plan.due.isEmpty() && nextGap != null && nextGap in 1L..1500L) {
+        kotlinx.coroutines.delay((nextGap + 25L).coerceAtMost(1550L))
+        now = System.currentTimeMillis()
+        plan = AlarmPlan.build(now,tickets,previous)
+    }
     val state = plan.armed.toMutableMap()
     for ((key,stamp) in previous) if (stamp < 0) {
         if (current[key] == -stamp) state[key] = stamp

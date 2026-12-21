@@ -360,7 +360,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     }
     Box(Modifier.fillMaxSize()) {
     if (capture == null) Scaffold(
-        modifier = if (hasOverlay || (page == Page.NOTES && noteEditorOpen)) Modifier.focusProperties { canFocus = false } else Modifier,
+        modifier = if (hasOverlay) Modifier.focusProperties { canFocus = false } else Modifier,
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
         if (!(page == Page.NOTES && noteEditorOpen)) Column {

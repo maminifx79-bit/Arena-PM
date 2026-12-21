@@ -378,7 +378,7 @@ fun OnlineSetupDialog(
                     Switch(checked = useForNotes, onCheckedChange = { useForNotes = it })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Send recorded voice audio for online STT", "ارسال صدای ضبط‌شده برای تبدیل گفتار دقیق‌تر"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("Send recorded voice audio (STT or Gemini audio)", "ارسال صدای ضبط‌شده (STT یا صوت مستقیم در Gemini)"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = sendAudio, onCheckedChange = { sendAudio = it })
                 }
 

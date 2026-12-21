@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -247,7 +248,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         // Direct OpenAI-compatible mode
         var effectiveTranscript = req.transcript
         var usedStt = false
-        val activeChunks = if (config.sendAudio && config.sttModel.isNotBlank()) wavChunks.filter { it.size > 44 } else emptyList()
+        val rawWavChunks = if (config.sendAudio) wavChunks.filter { it.size > 44 } else emptyList()
+        val activeChunks = if (config.sttModel.isNotBlank()) rawWavChunks else emptyList()
         if (activeChunks.isNotEmpty()) {
             val hint = buildSpeechHint(req.projects, req.aliases, req.sections, req.openTasks)
             val stt = transcribeChunksOpenAi(base, auth, config.sttModel.trim(), activeChunks, hint)
@@ -256,6 +258,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 usedStt = true
             }
         }
+        val multimodalAudioChunks = if (!usedStt && supportsDirectMultimodalAudio(base, config)) {
+            selectMultimodalChunks(rawWavChunks)
+        } else emptyList()
         requestJson.put("transcript", effectiveTranscript)
         val userPayload = JSONObject(requestJson.toString()).apply {
             put("offline_transcript", req.offlineTranscript)
@@ -264,6 +269,7 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
             put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
             put("sections_by_project", buildSectionsJson(req.sections))
+            if (multimodalAudioChunks.isNotEmpty()) put("has_audio_attachment", true)
             val completedArr = JSONArray()
             for (t in req.openTasks.filter { it.is_completed && it.deleted_at == null }.take(40)) {
                 completedArr.put(JSONObject().put("id", t.id).put("title", t.title).put("project_id", t.project_id ?: JSONObject.NULL))
@@ -285,8 +291,17 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             }
             if (sectionsArr.length() > 0) put("sections", sectionsArr)
         }
-        val content = chatJson(base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString())
+        val (content, usedDirectAudio) = chatJsonWithAudio(
+            base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString(), multimodalAudioChunks
+        )
+        if (usedDirectAudio) usedStt = true
         val parsed = JSONObject(extractJsonObject(stripFences(content)))
+        val audioTranscript = parsed.optString("transcript").trim()
+            .replace('ي', 'ی').replace('ك', 'ک')
+        if (usedDirectAudio && audioTranscript.isNotBlank()) {
+            effectiveTranscript = audioTranscript
+            requestJson.put("transcript", effectiveTranscript)
+        }
         verifyReq.put("transcript", effectiveTranscript)
         VoiceContract.verify(parsed, verifyReq)
         OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
@@ -372,7 +387,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         // Direct OpenAI-compatible mode
         var effectiveTranscript = req.transcript
         var usedStt = false
-        val activeChunks = if (config.sendAudio && config.sttModel.isNotBlank()) wavChunks.filter { it.size > 44 } else emptyList()
+        val rawWavChunks = if (config.sendAudio) wavChunks.filter { it.size > 44 } else emptyList()
+        val activeChunks = if (config.sttModel.isNotBlank()) rawWavChunks else emptyList()
         if (activeChunks.isNotEmpty()) {
             val hint = (listOf(req.title, req.notebook) + req.dictionary.values + req.projects.map { it.name } + req.sections.map { it.name })
                 .filter { it.isNotBlank() }.distinct().joinToString("، ").take(450)
@@ -382,12 +398,19 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 usedStt = true
             }
         }
+        val multimodalAudioChunks = if (!usedStt && supportsDirectMultimodalAudio(base, config)) {
+            selectMultimodalChunks(rawWavChunks)
+        } else emptyList()
         val payload = buildNoteContextJson(req).apply {
             put("transcript", effectiveTranscript)
             if (req.offlineTranscript.isNotBlank()) put("offline_transcript", req.offlineTranscript)
             if (cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(cloudAlternatives.take(5)))
+            if (multimodalAudioChunks.isNotEmpty()) put("has_audio_attachment", true)
         }
-        val content = chatJson(base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString())
+        val (content, usedDirectAudio) = chatJsonWithAudio(
+            base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString(), multimodalAudioChunks
+        )
+        if (usedDirectAudio) usedStt = true
         val parsed = JSONObject(extractJsonObject(stripFences(content)))
         HybridNoteMerger.parse(parsed, req, usedAudioStt = usedStt)
     }
@@ -472,21 +495,37 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val resolved = SpeechText.normalizeColloquial(entityResolved)
         val action = LocalCommand.parse(resolved, today, req.schedulePrefs)
             ?.resolveDestination(req.projects, req.aliases, req.sections)
-        if (action != null) {
-            return@withContext HybridTaskOutcome(
-                transcript = resolved,
-                command = action,
-                commandTargets = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(req.openTasks, today),
-                projectTargets = if (action.isProjectCommand) action.matchesProjects(req.projects, req.aliases) else emptyList(),
-                sectionTargets = if (action.isSectionCommand) action.matchesSections(req.sections, req.projects, req.aliases) else emptyList(),
-                usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
-            )
-        }
         val vocab = ProjectVocabulary.build(req.projects, req.aliases, req.openTasks, adaptiveKeywords = adaptiveProjects)
+        if (action != null) {
+            val targets = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(req.openTasks, today)
+            val destOnlyUnmatched = action.kind == "update_task" &&
+                targets.isEmpty() &&
+                action.destinationProject != null &&
+                !resolved.startsWith("کار ") &&
+                !resolved.startsWith("تسک ")
+            if (!destOnlyUnmatched) {
+                return@withContext HybridTaskOutcome(
+                    transcript = resolved,
+                    command = action,
+                    commandTargets = targets,
+                    projectTargets = if (action.isProjectCommand) action.matchesProjects(req.projects, req.aliases) else emptyList(),
+                    sectionTargets = if (action.isSectionCommand) action.matchesSections(req.sections, req.projects, req.aliases) else emptyList(),
+                    usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
+                )
+            }
+        }
         val parsed = QuickParser.parse(
             resolved, today, vocab, currentProject, defaultDay, req.sections, initialSection, compact,
             voice = true, now = req.now.toLocalTime(), schedulePrefs = req.schedulePrefs
         )
+        if (parsed.isEmpty() && action != null) {
+            return@withContext HybridTaskOutcome(
+                transcript = resolved,
+                command = action,
+                commandTargets = emptyList(),
+                usedAudioStt = usedCloudMic || cloudAlternatives.isNotEmpty(),
+            )
+        }
         HybridTaskOutcome(
             transcript = resolved,
             suggestions = parsed,
@@ -578,18 +617,31 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             .map { AdaptiveMemory.applyWords(it.replace('ي', 'ی').replace('ك', 'ک').trim(), adaptiveWords) }
             .filter { it.isNotBlank() }
 
-        val allowWholeLineCloudReplace = '\n' !in raw
-        var queriesLeft = maxOnlineLookups ?: if ('\n' in raw || raw.length > 80) 12 else 5
+        val multiLine = '\n' in raw
+        var queriesLeft = maxOnlineLookups ?: if (multiLine || raw.length > 80) 12 else 5
 
         fun resolveLine(initialLine: String): String {
             var base = initialLine.trim()
             if (base.isBlank()) return ""
 
-            // 1. Prefer cloud ASR hypothesis for single-utterance input when it does not truncate the transcript.
-            if (allowWholeLineCloudReplace && cleanedCloud.isNotEmpty()) {
+            // 1. Prefer cloud ASR hypothesis for the utterance when it aligns and does not truncate the transcript.
+            if (cleanedCloud.isNotEmpty()) {
                 val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val baseKeys = baseTokens.map(Persian::key).toSet()
                 val baseKnownHits = baseTokens.count { Persian.key(it) in knownTerms }
-                val bestCloud = cleanedCloud.maxByOrNull { cand ->
+                val scopedCloud = if (!multiLine) {
+                    cleanedCloud
+                } else {
+                    cleanedCloud.filter { cand ->
+                        val candKeys = cand.split(Regex("\\s+")).filter { it.isNotBlank() }.map(Persian::key).toSet()
+                        if (candKeys.isEmpty() || baseKeys.isEmpty()) false
+                        else {
+                            val overlap = candKeys.count { it in baseKeys }
+                            overlap * 2 >= minOf(candKeys.size, baseKeys.size)
+                        }
+                    }
+                }
+                val bestCloud = scopedCloud.maxByOrNull { cand ->
                     val tokens = cand.split(Regex("\\s+")).filter { it.isNotBlank() }
                     val hits = tokens.count { Persian.key(it) in knownTerms }
                     val primaryBonus = if (Persian.key(cand) == Persian.key(cleanedCloud.first())) 3 else 0
@@ -948,52 +1000,129 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
 
     private fun isReasoningModel(model: String): Boolean {
         val base = model.trim().lowercase().substringAfterLast('/')
-        return base.startsWith("gpt-5") || base.startsWith("o1") || base.startsWith("o3") || base.startsWith("o4")
+        return base.startsWith("gpt-5") || base.startsWith("o1") || base.startsWith("o3") ||
+            base.startsWith("o4") || base.startsWith("gemini-2.5") || base.startsWith("deepseek-r1") ||
+            base.startsWith("qwq")
     }
 
-    private fun chatJson(base: String, auth: Map<String, String>, model: String, system: String, user: String): String {
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", system))
-            .put(JSONObject().put("role", "user").put("content", user))
+    private fun supportsDirectMultimodalAudio(base: String, config: OnlineConfig): Boolean {
+        if (!config.sendAudio || config.sttModel.isNotBlank()) return false
+        val b = base.lowercase()
+        val m = config.llmModel.trim().lowercase().substringAfterLast('/')
+        return "generativelanguage.googleapis.com" in b || m.startsWith("gemini")
+    }
 
-        fun buildBody(reasoning: Boolean, includeJsonFormat: Boolean): JSONObject = JSONObject()
-            .put("model", model)
-            .apply {
-                if (reasoning) {
-                    put("max_completion_tokens", 8192)
-                } else {
-                    put("temperature", 0)
-                    put("max_tokens", 6144)
-                }
-                if (includeJsonFormat) {
-                    put("response_format", JSONObject().put("type", "json_object"))
-                }
+    private fun selectMultimodalChunks(chunks: List<ByteArray>): List<ByteArray> {
+        if (chunks.isEmpty()) return emptyList()
+        val out = mutableListOf<ByteArray>()
+        var total = 0
+        for (c in chunks) {
+            if (c.size <= 44 || total + c.size > 3_500_000) break
+            out += c
+            total += c.size
+        }
+        return out
+    }
+
+    private fun executeWithTransientRetry(request: OnlineHttpRequest): OnlineHttpResponse {
+        var resp = transport.execute(request)
+        if (resp.code in listOf(429, 502, 503, 504)) {
+            Thread.sleep(650)
+            resp = transport.execute(request)
+        }
+        return resp
+    }
+
+    private fun chatJsonWithAudio(
+        base: String,
+        auth: Map<String, String>,
+        model: String,
+        system: String,
+        user: String,
+        audioChunks: List<ByteArray>,
+    ): Pair<String, Boolean> {
+        fun buildUserContent(withAudio: Boolean): Any {
+            if (!withAudio || audioChunks.isEmpty()) return user
+            val parts = JSONArray().put(JSONObject().put("type", "text").put("text", user))
+            for (chunk in audioChunks) {
+                parts.put(
+                    JSONObject()
+                        .put("type", "input_audio")
+                        .put(
+                            "input_audio",
+                            JSONObject()
+                                .put("data", Base64.getEncoder().encodeToString(chunk))
+                                .put("format", "wav")
+                        )
+                )
             }
-            .put("messages", messages)
+            return parts
+        }
 
-        fun postChat(body: JSONObject) = transport.execute(
+        fun buildBody(reasoning: Boolean, includeJsonFormat: Boolean, withAudio: Boolean): JSONObject {
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", buildUserContent(withAudio)))
+            return JSONObject()
+                .put("model", model)
+                .apply {
+                    if (reasoning) {
+                        put("max_completion_tokens", 8192)
+                    } else {
+                        put("temperature", 0)
+                        put("max_tokens", 6144)
+                    }
+                    if (includeJsonFormat) {
+                        put("response_format", JSONObject().put("type", "json_object"))
+                    }
+                }
+                .put("messages", messages)
+        }
+
+        fun postChat(body: JSONObject) = executeWithTransientRetry(
             OnlineHttpRequest(
                 "POST", "$base/chat/completions",
                 headers = auth,
                 body = body.toString().toByteArray(Charsets.UTF_8),
                 contentType = "application/json; charset=utf-8",
                 connectTimeoutMs = 15000,
-                readTimeoutMs = 90000,
+                readTimeoutMs = if (audioChunks.isNotEmpty()) 120000 else 90000,
             )
         )
 
         val preferReasoning = isReasoningModel(model)
-        var resp = postChat(buildBody(preferReasoning, includeJsonFormat = true))
+        if (audioChunks.isNotEmpty()) {
+            var audioResp = postChat(buildBody(preferReasoning, includeJsonFormat = true, withAudio = true))
+            if (audioResp.code == 400 && preferReasoning) {
+                audioResp = postChat(buildBody(reasoning = false, includeJsonFormat = true, withAudio = true))
+            }
+            if (audioResp.code == 400) {
+                audioResp = postChat(buildBody(reasoning = false, includeJsonFormat = false, withAudio = true))
+            }
+            if (audioResp.code in 200..299) {
+                val json = JSONObject(audioResp.body)
+                val content = json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+                return content to true
+            }
+            if (audioResp.code !in listOf(400, 404, 415, 422)) {
+                ensureOk(audioResp)
+            }
+        }
+
+        var resp = postChat(buildBody(preferReasoning, includeJsonFormat = true, withAudio = false))
         if (resp.code == 400 && preferReasoning) {
-            resp = postChat(buildBody(reasoning = false, includeJsonFormat = true))
+            resp = postChat(buildBody(reasoning = false, includeJsonFormat = true, withAudio = false))
         }
         if (resp.code == 400) {
-            resp = postChat(buildBody(reasoning = false, includeJsonFormat = false))
+            resp = postChat(buildBody(reasoning = false, includeJsonFormat = false, withAudio = false))
         }
         ensureOk(resp)
         val json = JSONObject(resp.body)
-        return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content") to false
     }
+
+    private fun chatJson(base: String, auth: Map<String, String>, model: String, system: String, user: String): String =
+        chatJsonWithAudio(base, auth, model, system, user, emptyList()).first
 
     private fun ensureOk(resp: OnlineHttpResponse) {
         if (resp.code in 200..299) return
@@ -1122,20 +1251,20 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     }
 
     internal fun extractJsonObject(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.startsWith("{") && trimmed.endsWith("}")) return trimmed
-        val start = trimmed.indexOf('{')
-        val end = trimmed.lastIndexOf('}')
-        return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+        val noThink = raw.replace(Regex("(?is)<think>.*?</think>"), "").trim()
+        if (noThink.startsWith("{") && noThink.endsWith("}")) return noThink
+        val start = noThink.indexOf('{')
+        val end = noThink.lastIndexOf('}')
+        return if (start >= 0 && end > start) noThink.substring(start, end + 1) else noThink
     }
 
     internal fun stripFences(raw: String): String {
-        val trimmed = raw.trim()
-        if (!trimmed.startsWith("```")) return trimmed
-        val firstNewline = trimmed.indexOf('\n')
-        val endFence = trimmed.lastIndexOf("```")
-        if (firstNewline <= 0 || endFence <= firstNewline) return trimmed
-        return trimmed.substring(firstNewline + 1, endFence).trim()
+        val noThink = raw.replace(Regex("(?is)<think>.*?</think>"), "").trim()
+        if (!noThink.startsWith("```")) return noThink
+        val firstNewline = noThink.indexOf('\n')
+        val endFence = noThink.lastIndexOf("```")
+        if (firstNewline <= 0 || endFence <= firstNewline) return noThink
+        return noThink.substring(firstNewline + 1, endFence).trim()
     }
 
     private sealed class MultipartPart {
@@ -1251,7 +1380,7 @@ create_tasks, update_task, copy_task, complete_task, reopen_task, delete_task, r
 create_project, rename_project, update_project, archive_project, unarchive_project, delete_project,
 create_section, rename_section, move_section, duplicate_section, archive_section, unarchive_section, reorder_section, delete_section,
 needs_clarification, unsupported.
-اگر offline_transcript، offline_alternatives یا speech_alternatives همراه transcript آمده‌اند، تمام آن‌ها را با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود برای درک دقیق‌ترین متن گفتاری با هم تلفیق کن و محاوره‌های روزمرهٔ ایرانی (مثل «یه کار بذار واسه فردا که...»، «تیکِ... رو بزن»، «بنداز پس‌فردا»، «ببرش تو پروژه...»، «عقب بنداز»، «کنسل کن») را دقیق بفهم.
+اگر offline_transcript، offline_alternatives یا speech_alternatives همراه transcript آمده‌اند، یا فایل صوتی همراه پیام ارسال شده (has_audio_attachment=true)، صدا و متون را با توجه به نام پروژه‌ها، بخش‌ها و کارهای موجود برای درک دقیق‌ترین متن گفتاری با هم تلفیق کن (اگر صدا پیوست است، متنِ شنیده‌شده را در فیلد اختیاری transcript هم برگردان) و محاوره‌های روزمرهٔ ایرانی (مثل «یه کار بذار واسه فردا که...»، «یه یادآوری برای... بذار»، «تیکِ... رو بزن»، «بنداز پس‌فردا»، «ببرش تو پروژه...»، «عقب بنداز»، «تاریخشو عوض کن»، «کنسل کن») را دقیق بفهم.
 قوانین مهم:
 ۱. فقط شناسه‌های projects، archived_projects، sections، open_tasks_for_commands، completed_tasks_for_commands و trashed_tasks_for_commands ورودی مجازند؛ هرگز ID جعلی نساز.
 ۲. تاریخ‌ها را نسبت به now_local (و today_solar/today_weekday) به YYYY-MM-DD میلادی تبدیل کن. اگر تاریخ گفته نشده due_date=null (مگر برای کارهای تکرارشونده که اولین رخداد آینده در تقویم شمسی را محاسبه می‌کنی). اگر کاربر گفت «اینجا» یا «همین پروژه» از current_project_id (و در صورت تناسب current_section_id) استفاده کن؛ اگر صراحتاً گفت «بدون پروژه» یا «ورودی»، project_id=null بگذار.

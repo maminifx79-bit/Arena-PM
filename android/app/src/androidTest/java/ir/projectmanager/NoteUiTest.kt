@@ -33,7 +33,11 @@ class NoteUiTest {
         rule.waitUntil(7000) { rule.onAllNodesWithText("دفتر ایده‌ها",useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
         rule.onNodeWithTag("newNote").performClick()
         rule.waitUntil(7000) { rule.onAllNodesWithTag("noteTitle").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("noteTitle").performClick()
+        rule.onNodeWithTag("noteTitle").assertIsFocused()
         rule.onNodeWithTag("noteTitle").performTextInput("اولین نوشته")
+        rule.onNodeWithTag("noteBody").performClick()
+        rule.onNodeWithTag("noteBody").assertIsFocused()
         rule.onNodeWithTag("noteBody").performTextInput("پروژه تست فردا خرید کنم")
         rule.waitUntil(7000) { runBlocking { dao.list("فردا خرید").first().any { it.book != null && it.title == "اولین نوشته" } } }
         rule.onNodeWithTag("saveNote").performClick()

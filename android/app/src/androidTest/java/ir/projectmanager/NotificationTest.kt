@@ -36,6 +36,8 @@ class NotificationTest {
             val intent = android.content.Intent(ctx,AlarmReceiver::class.java)
             val pending = ctx.alertWake()
             delay(600)
+            val alarmClock = ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock
+            assertNotNull(alarmClock)
             ctx.getSystemService(android.app.AlarmManager::class.java).cancel(pending)
             ctx.sendBroadcast(intent)
             withTimeout(25000) { while (manager.activeNotifications.none { it.tag == alarm.id }) delay(200) }

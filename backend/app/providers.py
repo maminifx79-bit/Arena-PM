@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Protocol
 
@@ -37,7 +38,11 @@ class Problem(Exception):
 
 def _is_reasoning_model(model: str) -> bool:
     base = model.strip().lower().rsplit("/", 1)[-1]
-    return base.startswith(("gpt-5", "o1", "o3", "o4"))
+    return base.startswith(("gpt-5", "o1", "o3", "o4", "gemini-2.5", "deepseek-r1", "qwq"))
+
+
+def _strip_thinking(text: str) -> str:
+    return re.sub(r"(?is)<think>.*?</think>", "", text).strip()
 
 
 class OpenAICompatible:
@@ -134,7 +139,7 @@ class OpenAICompatible:
         )
         result = await self._chat_with_fallback(system, request.model_dump_json())
         try:
-            return result["choices"][0]["message"]["content"]
+            return _strip_thinking(result["choices"][0]["message"]["content"])
         except (IndexError, TypeError, KeyError):
             return ""
 
@@ -144,6 +149,6 @@ class OpenAICompatible:
         )
         result = await self._chat_with_fallback(system, request.model_dump_json())
         try:
-            return result["choices"][0]["message"]["content"]
+            return _strip_thinking(result["choices"][0]["message"]["content"])
         except (IndexError, TypeError, KeyError):
             return ""

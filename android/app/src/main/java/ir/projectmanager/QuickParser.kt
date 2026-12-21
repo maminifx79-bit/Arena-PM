@@ -69,7 +69,7 @@ object QuickParser {
     private val weeksAheadRegex = Regex("^$weeksAhead$")
     private val monthsAhead = "(?:یک|یه|دو|سه|چهار|[1-4]) ماه (?:دیگه|دیگر|بعد)"
     private val monthsAheadRegex = Regex("^$monthsAhead$")
-    private val countdown = Regex("(?<!\\S)(?:($num|نیم|ربع) (ساعته|ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))?|((?:یک|یه) ربع)) (?:دیگه|دیگر|بعد)(?!\\S)")
+    private val countdown = Regex("(?<!\\S)(?:($num|نیم|ربع) (ساعته|ساعت|دقیقه)(?: و (نیم|ربع|$num دقیقه))?|((?:یک|یه|سه) ربع)) (?:دیگه|دیگر|بعد)(?!\\S)")
     private val dashed = Regex("(?<!\\p{N})(\\p{Nd}{4})-(\\p{Nd}{1,2})-(\\p{Nd}{1,2})(?!\\p{N})")
     private val weeklyList = Regex("(?<!\\S)هر $weekdays(?: و $weekdays){1,6}(?!\\S)")
     private val weeklyPrefix = Regex("(?:^| )هر $weekdays(?: و $weekdays){0,5}$")
@@ -569,6 +569,20 @@ object QuickParser {
             }
             val priority = priorityTerms.entries.firstOrNull { it.value.containsMatchIn(text) }
             if (priority != null) text = text.replace(priority.value," ")
+            // Unwrap natural Iranian reminder/task frames before SpokenAlert.remind strips «یادآور».
+            val spokenFrameWithSchedule = Regex("^(?:(?:سلام|خب|ببین|راستی|اگه میشه|اگه می‌شه|لطفاً|لطفا|برام|واسم|بهم|می‌خواستم|می‌خوام|می‌شه) +)*(?:یه |یک )?(کار|تسک|یادآوری|یادآور|یادداشت)(?: جدید| تازه)? (?:برای|واسه) (.+?) (?:بذار|بگذار|ثبت کن|اضافه کن|بنویس|ایجاد کن|تنظیم کن)(?: که)? +(.+)$")
+            spokenFrameWithSchedule.matchEntire(text)?.let { fm ->
+                val kind = fm.groupValues[1]
+                val sched = fm.groupValues[2].trim()
+                val rest = fm.groupValues[3].trim()
+                text = if (kind.startsWith("یادآور")) "$sched یادآور بذار $rest" else "$sched $rest"
+            }
+            val spokenFrameSimple = Regex("^(?:(?:سلام|خب|ببین|راستی|اگه میشه|اگه می‌شه|لطفاً|لطفا|برام|واسم|بهم|می‌خواستم|می‌خوام|می‌شه) +)*(?:(?:(?:یه |یک )?(?:کار|تسک|یادآوری|یادآور|یادداشت)(?: جدید| تازه)? +)(?:برام |واسم )?(?:بذار|بگذار|ثبت کن|اضافه کن|بنویس|ایجاد کن|یادداشت کن|تنظیم کن)|(?:برام |واسم )(?:بذار|بگذار)|(?:ثبت کن|اضافه کن|بنویس|ایجاد کن|یادداشت کن)|(?:بذار|بگذار) که)(?: که)? +(.+)$")
+            spokenFrameSimple.matchEntire(text)?.let { fm ->
+                val hasRem = text.contains("یادآور")
+                val rest = fm.groupValues[1].trim()
+                text = if (hasRem) "یادآور بذار $rest" else rest
+            }
             val leads = offset.findAll(text).map { SpokenAlert.minutes(it) }.distinct().toMutableList()
             text = text.replace(offset," ")
             if ((leads.isEmpty() && remind.containsMatchIn(text)) || SpokenAlert.atDue.containsMatchIn(text)) leads.add(0)
@@ -665,7 +679,7 @@ object QuickParser {
                     extra == "ربع" -> 15
                     else -> number(extra.removeSuffix(" دقیقه")) ?: -1
                 }
-                val delta = if (quarter.isNotEmpty()) 15 else additional + when (amount) {
+                val delta = if (quarter.isNotEmpty()) (if (quarter.startsWith("سه")) 45 else 15) else additional + when (amount) {
                     "ربع" -> scale/4
                     "نیم" -> scale/2
                     else -> (number(amount) ?: 0)*scale
@@ -743,15 +757,17 @@ object QuickParser {
             }
             if (minutes != null && at == null) warnings += "برای یادآوری ساعت تعیین کنید"
             var title = text.replace(Regex("\\s+")," ").trim()
-            val wrapperPattern = Regex("^(?:(?:سلام|خب|ببین|راستی|اگه میشه|اگه می‌شه|لطفاً|لطفا|برام|واسم|بهم|می‌خواستم|می‌خوام|می‌شه) +)*(?:یه |یک )?(?:کار|تسک|یادآوری)(?: جدید| تازه)? (?:بذار|بگذار|ثبت کن|اضافه کن|بنویس|ایجاد کن)(?: (?:برای|واسه))?(?: که)? +")
+            val wrapperPattern = Regex("^(?:(?:سلام|خب|ببین|راستی|اگه میشه|اگه می‌شه|لطفاً|لطفا|برام|واسم|بهم|می‌خواستم|می‌خوام|می‌شه) +)*(?:یه |یک )?(?:کار|تسک|یادآوری|یادآور|یادداشت)(?: جدید| تازه)? (?:بذار|بگذار|ثبت کن|اضافه کن|بنویس|ایجاد کن|یادداشت کن|تنظیم کن)(?: (?:برای|واسه))?(?: که)? +")
             title = title.replace(wrapperPattern, "").trim()
             title = title.replace(Regex("^(?:می‌خوام |می‌خواهم |بهم )?(?:یادم بنداز(?:ی)?|یادآوری کن(?:ی)?|خبر بد(?:ه|ی))(?: که)? +"), "").trim()
             val leadFillers = listOf(
                 "حواسم باشه ", "یادت باشه ", "یادم باشه ", "یادت نره ", "یادم نره ",
                 "فراموش نکنم ", "فراموش نکن ", "یادم بیار ", "بهم خبر بده ",
+                "برنامه‌ام اینه که ", "برنامه ام اینه که ", "برنامه‌م اینه که ", "موضوع اینه که ",
                 "برام ثبت کن ", "برام یادداشت کن ", "برام بنویس ", "یه یادآوری بذار ",
-                "توی لیست بذار ", "بهم یادآوری کن ", "یادم بنداز ",
-                "قرار شد ", "قراره ", "لازمه ", "حتماً ", "حتما ", "لطفاً ", "لطفا ", "برای که ", "واسه که ", "که "
+                "یادداشت کن که ", "یادداشت کن ", "توی لیست بذار ", "بهم یادآوری کن ", "یادم بنداز ",
+                "قرار شد که ", "قرار شد ", "قراره که ", "قراره ", "لازمه که ", "لازمه ",
+                "می‌خوام که ", "حتماً ", "حتما ", "لطفاً ", "لطفا ", "برای که ", "واسه که ", "که "
             )
             var stripped = true
             while (stripped) {
@@ -764,7 +780,7 @@ object QuickParser {
                 }
             }
             title = title
-                .replace(Regex(" (?:رو )?(?:برام )?(?:ثبت کن|یادآوری کن|یادم بنداز)$"), "")
+                .replace(Regex(" (?:رو )?(?:برام |واسم )?(?:ثبت کن|یادآوری کن|یادم بنداز|یادداشت کن|توی لیست بذار)$"), "")
                 .replace(Regex(" (?:برای|واسه|در|توی|تو)$"), "")
                 .replace(Regex("(?:^و | و$| رو(?= (?:پرداخت|انجام|ارسال|بررسی|شروع)))"), "").trim()
             if (title.startsWith("باید ") && title.removePrefix("باید ").trim().contains(' ')) {

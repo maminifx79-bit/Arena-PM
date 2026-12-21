@@ -547,5 +547,28 @@ class QuickParserTest {
         ).single()
         assertEquals(LocalTime.of(17, 0), reminded.time)
         assertEquals("پرداخت قبض برق", reminded.title)
+
+        val threeQuarters = QuickParser.parse(
+            "سه ربع دیگه با علی تماس بگیرم",
+            today, emptyList(), voice = true, now = LocalTime.of(10, 0)
+        ).single()
+        assertEquals(LocalTime.of(10, 45), threeQuarters.time)
+        assertEquals("تماس با علی", threeQuarters.title)
+
+        val reminderWrapper = QuickParser.parse(
+            "یه یادآوری برای فردا ساعت ۱۰ صبح بذار با علی تماس بگیرم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(today.plusDays(1), reminderWrapper.date)
+        assertEquals(LocalTime.of(10, 0), reminderWrapper.time)
+        assertEquals(0, reminderWrapper.reminder)
+        assertEquals("تماس با علی", reminderWrapper.title)
+
+        val noteWrapper = QuickParser.parse(
+            "یادداشت کن پس‌فردا قبض آب رو پرداخت کنم",
+            today, emptyList(), voice = true
+        ).single()
+        assertEquals(today.plusDays(2), noteWrapper.date)
+        assertEquals("پرداخت قبض آب", noteWrapper.title)
     }
 }

@@ -287,12 +287,26 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 val parsedAction = if (typed.length <= 1200) LocalCommand.parse(typed,today,schedulePrefs) else null
                 if (parsedAction != null) {
                     val action = parsedAction.resolveDestination(allProjects, aliases, sections)
-                    return@withContext CapturePreview(
-                        command = action,
-                        targets = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(allTasks, today),
-                        projectTargets = if (action.isProjectCommand) action.matchesProjects(allProjects, aliases) else emptyList(),
-                        sectionTargets = if (action.isSectionCommand) action.matchesSections(sections, allProjects, aliases) else emptyList(),
-                    )
+                    val matchedTasks = if (action.isProjectCommand || action.isSectionCommand) emptyList() else action.matches(allTasks, today)
+                    val matchedProjects = if (action.isProjectCommand) action.matchesProjects(allProjects, aliases) else emptyList()
+                    val matchedSections = if (action.isSectionCommand) action.matchesSections(sections, allProjects, aliases) else emptyList()
+                    val fallbackSuggestions = if (
+                        action.intent == "update_task" &&
+                        matchedTasks.isEmpty() &&
+                        action.destinationProject != null &&
+                        !typed.trimStart().startsWith("کار ") &&
+                        !typed.trimStart().startsWith("تسک ")
+                    ) {
+                        QuickParser.parse(typed, today, vocabulary.value, current, defaultDay, sections, initial, compact, voice = voiceInput, now = LocalTime.now(zone), schedulePrefs = schedulePrefs)
+                    } else emptyList()
+                    if (fallbackSuggestions.isEmpty()) {
+                        return@withContext CapturePreview(
+                            command = action,
+                            targets = matchedTasks,
+                            projectTargets = matchedProjects,
+                            sectionTargets = matchedSections,
+                        )
+                    }
                 }
                 val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone),schedulePrefs = schedulePrefs)
                 openKeys.value // Warm the duplicate index off the UI thread before showing cards.

@@ -273,10 +273,10 @@ internal object OnlineMicSession {
                             if (!notes && receivedAny) break
                             if (!notes && !receivedAny && noMatchStreak >= 2) break
                         } else {
-                            if (!notes && receivedAny && idleMs >= 14000L) break
-                            if (!notes && !receivedAny && noMatchStreak >= 4) break
-                            if (notes && receivedAny && idleMs >= 6000L) break
-                            if (notes && noMatchStreak >= 6 && !receivedAny) break
+                            if (!notes && receivedAny && idleMs >= 16000L) break
+                            if (!notes && !receivedAny && noMatchStreak >= 6) break
+                            if (notes && receivedAny && idleMs >= 7000L) break
+                            if (notes && noMatchStreak >= 7 && !receivedAny) break
                         }
                         delay(120)
                         continue

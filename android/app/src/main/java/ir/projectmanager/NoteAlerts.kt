@@ -38,6 +38,10 @@ class NoteReceiver : BroadcastReceiver() {
         val expected = parts.getOrNull(1)?.toLongOrNull() ?: return
         val minutes = parts.getOrNull(2)?.toIntOrNull() ?: return
         val work = goAsync()
+        val lock = ctx.getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"ProjectManager:noteAction")
+        lock.setReferenceCounted(false)
+        lock.acquire(9000L)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val now = System.currentTimeMillis()
@@ -48,7 +52,7 @@ class NoteReceiver : BroadcastReceiver() {
                 }
                 ctx.db().notes().postpone(id,expected,next,now)
                 ctx.refreshAlerts()
-            } finally { work.finish() }
+            } finally { if (lock.isHeld) lock.release(); work.finish() }
         }
     }
 }

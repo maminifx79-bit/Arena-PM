@@ -393,4 +393,46 @@ class LocalCommandTest {
         assertNull(LocalCommand.parse("سلام فردا شیر بخرم بعدش با علی تماس بگیرم", today))
         assertNull(LocalCommand.parse("به علی زنگ بزن و بگو فایل رو بفرسته", today))
     }
+
+    @Test fun colloquialCliticsAndCommandsWithoutLiteralTaskWord() {
+        val dateShift = LocalCommand.parse("ارسال گزارش فروش تاریخشو بنداز فردا", today)!!
+        assertEquals("update_task", dateShift.intent)
+        assertEquals(today.plusDays(1), dateShift.date)
+        assertEquals(listOf("t1"), dateShift.matches(tasks, today).map { it.id })
+
+        val timeShift = LocalCommand.parse("پرداخت فاکتور برق ساعتشو بکن ۵ عصر", today)!!
+        assertEquals("update_task", timeShift.intent)
+        assertEquals(LocalTime.of(17, 0), timeShift.time)
+        assertEquals(listOf("t3"), timeShift.matches(tasks, today).map { it.id })
+
+        val prioRaise = LocalCommand.parse("ارسال گزارش فروش اولویتشو بکن فوری", today)!!
+        assertEquals("update_priority", prioRaise.intent)
+        assertEquals("urgent", prioRaise.priority)
+        assertEquals(listOf("t1"), prioRaise.matches(tasks, today).map { it.id })
+
+        val closeVerb = LocalCommand.parse("فاکتور برق رو ببند", today)!!
+        assertEquals("complete_task", closeVerb.intent)
+        assertEquals(listOf("t3"), closeVerb.matches(tasks, today).map { it.id })
+
+        val finishClitic = LocalCommand.parse("ارسال گزارش فروش رو تمومش کن", today)!!
+        assertEquals("complete_task", finishClitic.intent)
+        assertEquals(listOf("t1"), finishClitic.matches(tasks, today).map { it.id })
+
+        val delNatural = LocalCommand.parse("پرداخت فاکتور برق رو دیگه نمیخوام حذفش کن", today)!!
+        assertEquals("delete_task", delNatural.intent)
+        assertEquals(listOf("t3"), delNatural.matches(tasks, today).map { it.id })
+
+        val queryPlan = LocalCommand.parse("برنامم چیه", today)!!
+        assertEquals("query_tasks", queryPlan.intent)
+        assertEquals("today", queryPlan.queryFilter)
+
+        val queryProj = LocalCommand.parse("کارام توی پروژه مالی چیاست", today)!!
+            .resolveDestination(projects, emptyList(), sections)
+        assertEquals("query_tasks", queryProj.intent)
+        assertEquals("p2", queryProj.queryProjectId)
+
+        // Creation phrases with dates/meetings must NOT be hijacked into updates
+        assertNull(LocalCommand.parse("فردا ساعت ۴ عصر با دکتر قرار بذار", today))
+        assertNull(LocalCommand.parse("پنج‌شنبه جلسه بذار با تیم فروش", today))
+    }
 }

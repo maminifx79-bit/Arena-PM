@@ -194,6 +194,10 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                 var needVosk = !tryDirectOnlineMic
                 if (tryDirectOnlineMic) {
                     voice.activeEngine = "online_cloud"
+                    val domainKeys = buildSet {
+                        addAll(names.map(Persian::key))
+                        addAll(hintWords.map(Persian::key))
+                    }
                     val outcome = OnlineMicSession.run(
                         context = ctx.applicationContext,
                         continuous = keepGoing,
@@ -204,12 +208,26 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                         onRms = { rms -> voice.level = rms },
                         onPartial = { p -> voice.partial = p },
                         onWords = { hypotheses ->
-                            val primary = hypotheses.firstOrNull().orEmpty()
-                            val rest = hypotheses.drop(1)
-                            if (primary.isNotBlank()) {
-                                cloudCollected.addAll(hypotheses)
-                                voice.cloudAlternatives = cloudCollected.distinctBy(Persian::key)
-                                deliver(Transcript(primary, uncertain = false, alternatives = rest))
+                            if (hypotheses.isNotEmpty()) {
+                                val normalizedHyps = hypotheses.map {
+                                    AdaptiveMemory.applyWords(it, learnedRaw)
+                                }.distinctBy(Persian::key)
+                                val primary = if (normalizedHyps.size == 1 || domainKeys.isEmpty()) {
+                                    normalizedHyps.first()
+                                } else {
+                                    normalizedHyps.withIndex().maxByOrNull { (idx, cand) ->
+                                        val toks = cand.split(' ', '‌', '\t').filter { it.length >= 2 }
+                                        val hits = toks.count { Persian.key(it) in domainKeys }
+                                        val firstBonus = if (idx == 0) 2 else 0
+                                        hits * 10 + firstBonus + minOf(toks.size, 6)
+                                    }?.value ?: normalizedHyps.first()
+                                }
+                                val rest = normalizedHyps.filter { it != primary }
+                                if (primary.isNotBlank()) {
+                                    cloudCollected.addAll(normalizedHyps)
+                                    voice.cloudAlternatives = cloudCollected.distinctBy(Persian::key)
+                                    deliver(Transcript(primary, uncertain = false, alternatives = rest))
+                                }
                             }
                         },
                     )

@@ -134,7 +134,7 @@ internal data class LocalCommand(
         if (exact.isNotEmpty()) return exact
         val sub = pool.filter { Persian.key(it.title).contains(key) || Persian.looseKey(it.title).contains(loose) }
         if (sub.isNotEmpty()) return sub.sortedBy { Persian.looseKey(it.title) != loose }
-        val stopWords = setOf("رو", "را", "به", "با", "از", "در", "تو", "توی", "برای", "کار", "تسک")
+        val stopWords = setOf("رو", "را", "به", "با", "از", "در", "تو", "توی", "برای", "کار", "تسک", "من", "اون", "این", "همون", "دیگه", "قبلی", "جدیده", "مال")
         val rawTokens = target.split(' ').map(Persian::looseKey).filter { it.length >= 2 }
         val tokens = rawTokens.filter { it !in stopWords }.ifEmpty { rawTokens }
         if (tokens.size >= 2) {
@@ -154,10 +154,12 @@ internal data class LocalCommand(
             val matchedScore = queryWords.sumOf { qw ->
                 titleWords.maxOf { tw ->
                     val sim = AdaptiveMemory.similarity(qw, tw)
-                    if (sim >= 0.70) sim else 0.0
+                    if (sim >= 0.66) sim else 0.0
                 }
             } / queryWords.size.toDouble()
-            if (matchedScore >= 0.58) task to matchedScore else null
+            val wholeSim = AdaptiveMemory.similarity(queryWords.joinToString(" "), task.title)
+            val best = maxOf(matchedScore, if (wholeSim >= 0.68) wholeSim else 0.0)
+            if (best >= 0.54) task to best else null
         }.sortedByDescending { it.second }.take(5).map { it.first }
     }
 
@@ -287,9 +289,9 @@ internal data class LocalCommand(
     }
 
     companion object {
-        private val done = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام شده|تکمیل شده) (?:علامت )?(?:بزن|کن)|(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام دادم|تکمیل کردم|ببند|تکمیل کن)|(?:کار |تسک )?(.+?) (?:انجام|تکمیل|تموم|تمام) شد|تیک (?:کار |تسک )?(.+?) (?:رو |را )?بزن|(?:کار |تسک )?(.+?) (?:رو |را )?خط بزن")
+        private val done = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام شده|تکمیل شده) (?:علامت )?(?:بزن|کن)|(?:کار |تسک )?(.+?) (?:رو |را )?(?:انجام دادم|تکمیل کردم|تیک زدم|ببند|تکمیل کن)|(?:کار |تسک )?(.+?) (?:انجام|تکمیل|تموم|تمام|حل|ردیف|اوکی) شد|تیک (?:کار |تسک )?(.+?) (?:رو |را )?بزن|(?:کار |تسک )?(.+?) (?:رو |را )?خط بزن")
         private val reopenCmd = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:دوباره )?(?:باز کن|برگردون به انجام نشده|برگردان به انجام نشده)|تیک (?:کار |تسک )?(.+?) (?:رو |را )?(?:بردار|حذف کن|پاک کن)")
-        private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:حذف|پاک) کن|(?:کار |تسک )?(.+?) (?:رو |را )?بنداز (?:توی |تو )?سطل|(?:کار |تسک )?(.+?) (?:رو |را )?بذار (?:توی |تو )?سطل|(?:کار |تسک )(.+?) (?:رو |را )?(?:لغو|کنسل|از بین ببر) کن|(?:کار |تسک )(.+?) (?:رو |را )?از بین ببر")
+        private val deletion = Regex("(?:کار |تسک )?(.+?) (?:رو |را )?(?:حذف|پاک) کن|(?:کار |تسک )?(.+?) (?:رو |را )?بنداز (?:توی |تو )?سطل|(?:کار |تسک )?(.+?) (?:رو |را )?بذار (?:توی |تو )?سطل|(?:کار |تسک )?(.+?) (?:رو |را )?(?:لغو|کنسل|از بین ببر) کن|(?:کار |تسک )?(.+?) (?:رو |را )?از بین ببر")
         private val importance = Regex(
             "(?:کار |تسک )?(.+?) (?:رو |را )?(?:با اولویت |بذار روی اولویت |ببر روی اولویت |اولویت )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم) (?:کن|بذار|قرار بده)" +
                 "|اولویت (?:کار |تسک )?(.+?) (?:رو |را )?(?:بذار روی |ببر روی |تغییر بده به |عوض کن به |بکن )?(فوری|مهم|بالا|معمولی|متوسط|عادی|کم اهمیت|پایین|کم)(?: کن| بذار)?" +
@@ -424,8 +426,8 @@ internal data class LocalCommand(
         private val smartFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )?(این هفته|هفته جاری|هفته‌ام|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده|همه کارها|همه کارا)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$|^(?:این هفته|هفته جاری) (?:چه کارهایی|چه کارایی|چیا|چی|چه برنامه[‌ ]?ای) دارم$")
         private val combinedProjectFilterQueryRegex = Regex("^(?:کارهای |کارای |برنامهٔ |برنامه‌ی |برنامه |لیست کارهای |فهرست کارهای )(امروز|فردا|این هفته|هفته جاری|عقب[ ‌]?افتاده|تاخیری|تأخیری|بدون تاریخ|بی[ ‌]?تاریخ|در حال انجام|در انتظار|فوری|خیلی فوری|مهم|تکمیل[ ‌]?شده|انجام[ ‌]?شده|بایگانی[ ‌]?شده) (?:توی |تو |در |برای )?پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیان| چیاست| چیا هستن| کدوماست| کدوم‌هاست| لیست کن)?$")
         private val projectTasksQueryRegex = Regex("^(?:کارهای |کارای |لیست کارهای )پروژه(?: ی|ٔ)? (.+?)(?: رو نشون بده| رو بیار| چیه| چیاست| چیا هستن| کدوماست)?$")
-        private val politePrefixRegex = Regex("^(?:سلام|خب|ببین|ببینید|راستی|راستش|یه لحظه|اگه میشه|اگه می‌شه|اگر میشه|اگر می‌شه|یه لطفی کن|لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم|میشه لطفا|می‌شه لطفاً|می‌تونی|میتونی|می‌خواستم|میخواستم|برام|بهم|واسم)[،,:\\s]+")
-        private val politeSuffixRegex = Regex("[،,\\s]+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|مرسی|ممنون می‌شم|ممنون میشم|دیگه لازم نیست|دیگه|برام|بهم|واسم)[.؟?!]*$")
+        private val politePrefixRegex = Regex("^(?:سلام|خب|ببین|ببینید|راستی|راستش|یه لحظه|یه کاری کن|اگه میشه|اگه می‌شه|اگر میشه|اگر می‌شه|اگه زحمتی نیست|یه لطفی کن|لطف کن|لطفا|لطفاً|بی‌زحمت|بی زحمت|یه زحمت بکش|زحمت بکش|ممنون می‌شم|ممنون میشم|ممنون می‌شوم|میشه لطفا|می‌شه لطفاً|می‌شه|میشه|می‌تونی|میتونی|می‌خواستم|میخواستم|برام|بهم|واسم)[،,:\\s]+")
+        private val politeSuffixRegex = Regex("[،,\\s]+(?:لطفا|لطفاً|بی‌زحمت|بی زحمت|ممنون|ممنونم|مرسی|ممنون می‌شم|ممنون میشم|دیگه لازم نیست|دیگه|برام|بهم|واسم|باشه|اوکی)[.؟?!]*$")
 
         private fun hasPersianScript(text: String): Boolean {
             for (ch in text) {
@@ -933,14 +935,15 @@ internal data class LocalCommand(
 
         fun parse(input: String, today: LocalDate, prefs: Map<String, String> = emptyMap()): LocalCommand? {
             if (input.isBlank() || !hasPersianScript(input)) return null
+            val normalizedInput = SpeechText.normalizeColloquial(input)
             val stripPolite = { s: String ->
                 var cur = s.trimEnd('.', '!', '?', '؟').trim()
                 while (politePrefixRegex.containsMatchIn(cur)) cur = cur.replace(politePrefixRegex, "").trim()
                 while (politeSuffixRegex.containsMatchIn(cur)) cur = cur.replace(politeSuffixRegex, "").trim()
                 cur
             }
-            val zwnjText = stripPolite(input.replace('ي', 'ی').replace('ك', 'ک').replace(spacesRegex, " "))
-            val text = stripPolite(Persian.normalize(input))
+            val zwnjText = stripPolite(normalizedInput.replace(spacesRegex, " "))
+            val text = stripPolite(Persian.normalize(normalizedInput))
             if (zwnjText.length < 3) return null
             val speechCheckNeeded = !text.startsWith("کار ") && !text.startsWith("تسک ") && !text.startsWith("پروژه ") &&
                 !text.startsWith("اسم پروژه ") && !text.startsWith("نام پروژه ") && !text.startsWith("یه پروژه ") && !text.startsWith("یک پروژه ") &&
@@ -1331,21 +1334,23 @@ internal data class LocalCommand(
         }
 
         private val multiTaskGuardRegex = Regex("(?<!\\S)(?:بعدش|سپس|کار بعدی|تسک بعدی|و بعد)(?!\\S)")
-        private val queryCueRegex = Regex("(?:چه کارهایی|چه کارایی|چه کاری|چیا داریم|چی داریم|چی مونده|چه کارایی مونده|چند تا کار|چندتا کار|لیست کار|فهرست کار|نشون بده|نشان بده|بهم بگو|بگو ببینم|چیاست|چیا هستن|چیه|کدوماست|کدوم کار)")
+        private val queryCueRegex = Regex("(?:چه کارهایی|چه کارایی|چه کاری|چیا داریم|چیا دارم|چی داریم|چی دارم|چی مونده|چیا مونده|چه کارایی مونده|چند تا کار|چندتا کار|کارهام|کارام|برنامه‌ام|برنامه‌م|برنامه چیه|چه خبره|لیست کار|فهرست کار|نشون بده|نشان بده|بهم بگو|بگو ببینم|چیاست|چیا هستن|چیه|کدوماست|کدوما|کدوم کار)")
         private val createVerbGuardRegex = Regex("(?:ثبت کن|اضافه کن|ایجاد کن|بنویس|بساز|یادآوری کن|یادم بنداز|یه کار بذار|یک کار بذار|یه یادآوری)")
-        private val flexCompleteTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دیگه )?(?:تیکش رو بزن|تیک بزن|انجام شده بذار|انجام شد|تکمیل شد|تموم شد|تمومش کن|ببندش|ببند|انجامش بده|تکمیلش کن|خطش بزن|خط بزن)$")
-        private val flexCompleteHeadRegex = Regex("^تیک(?: کار| تسک)?\\s+(.+?)(?:\\s+(?:رو|را))?\\s+بزن(?: انجام شد)?$")
+        private val flexCompleteTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دیگه )?(?:تیکش رو بزن|تیک بزن|تیک زدم|انجام شده بذار|انجام شد|تکمیل شد|تموم شد|تمومش کن|تموم کردم|ببندش|ببند|بستم|انجامش بده|انجامش دادم|انجام دادم|تکمیلش کن|تکمیل کردم|خطش بزن|خط بزن|اوکی شد|حل شد|ردیف شد)$")
+        private val flexCompleteHeadRegex = Regex("^(?:تیک(?: کار| تسک)?\\s+(.+?)(?:\\s+(?:رو|را))?\\s+بزن(?: انجام شد)?|(?:انجام شد|تموم شد|تکمیل شد|ببند|تیک بزن)\\s+(?:کار |تسک )?(.+?)(?:\\s+(?:رو|را))?)$")
         private val flexDeleteTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دیگه لازم نیست )?(?:حذفش کن|پاکش کن|حذف کن|پاک کن|کنسلش کن|کنسل کن|لغوش کن|لغو کن|بندازش دور|بی‌خیالش شو|بی خیالش شو)$")
+        private val flexDeleteHeadRegex = Regex("^(?:کنسل کن|لغو کن|پاک کن|حذف کن)\\s+(?:کار |تسک )?(.+?)(?:\\s+(?:رو|را))?$")
         private val flexRestoreTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:از سطل )?(?:برگردونش|برگردون|برگردان|بازیابیش کن|بازیابی کن|ریکاور کن)$")
         private val flexReopenTailRegex = Regex("^(.+?)\\s+(?:رو|را)\\s+(?:دوباره )?(?:بازش کن|باز کن|برگردون به انجام نشده)$")
         private val flexRelClauseRegex = Regex("\\s+که\\s+(?:دیروز|امروز|قبلا|قبلاً|هفته پیش|داشتم|ثبت کردم|گذاشتم|گفتم|نوشتم).*$")
         private val flexShiftRegex = Regex("($num|[0-9۰-۹]+|یک|یه|دو|سه|چهار|پنج|هفت|نیم|ربع)\\s+(روز|هفته|ماه|ساعت|دقیقه)\\s+(?:بنداز(?:ش)?\\s+|ببر(?:ش)?\\s+)?(عقب|جلو|به تعویق بنداز|زودتر(?: کن)?|دیرتر(?: کن)?)")
         private val flexQueryProjRegex = Regex("(?:توی|تو|در|داخل|برای|از)?\\s*پروژه(?: ی|ٔ)?\\s+([^،؟?]+?)(?=\\s+(?:چه |چیا|چی|رو |چند|داریم|دارم|مونده|چیاست|چیه|کدوما|بگو|نشون|نشان|$))")
+        private val flexCreationVerbGuard = Regex("(?<!\\S)(?:بفرستم|بخرم|بگیرم|بدم|بنویسم|بسازم|بذارم|بگذارم|بپردازم|برم|ثبت کنم|ایجاد کنم|اضافه کنم)(?!\\S)")
         private fun cleanFlexTarget(raw: String): String {
             var s = cleanEntityName(raw)
-                .replace(Regex("^(?:لطفا|لطفاً|اون|این|همون)\\s+"), "")
+                .replace(Regex("^(?:من|لطفا|لطفاً|اون|این|همون)\\s+"), "")
                 .replace(Regex("^(?:کار|تسک)\\s+"), "")
-                .replace(Regex("^(?:اون|این|همون)\\s+"), "")
+                .replace(Regex("^(?:من|اون|این|همون)\\s+"), "")
                 .replace(flexRelClauseRegex, "")
                 .trim()
             return s
@@ -1368,7 +1373,7 @@ internal data class LocalCommand(
             }
 
             // 1. Flexible natural Persian queries (never when a creation verb is present)
-            if (queryCueRegex.containsMatchIn(text) && !createVerbGuardRegex.containsMatchIn(text)) {
+            if (queryCueRegex.containsMatchIn(text) && !createVerbGuardRegex.containsMatchIn(text) && !flexCreationVerbGuard.containsMatchIn(text)) {
                 val qProj = flexQueryProjRegex.find(text)?.groupValues?.get(1)?.let(::cleanEntityName)?.takeIf { it.isNotBlank() }
                 val (qf, qDate) = when {
                     "عقب" in text || "تاخیر" in text || "تأخیر" in text -> "overdue" to null
@@ -1397,13 +1402,19 @@ internal data class LocalCommand(
 
             // 2. Flexible lifecycle commands (complete / delete / reopen / restore)
             flexCompleteHeadRegex.matchEntire(text)?.let { m ->
-                val t = cleanFlexTarget(m.groupValues[1])
+                val t = cleanFlexTarget(firstNonEmpty(m.groupValues[1], m.groupValues[2]))
                 if (t.isNotBlank()) return LocalCommand("complete_task", target = t)
             }
             flexCompleteTailRegex.matchEntire(text)?.let { m ->
                 val t = cleanFlexTarget(m.groupValues[1])
                 if (t.isNotBlank() && (hasExplicitTaskOrContainer || " رو " in text || " را " in text)) {
                     return LocalCommand("complete_task", target = t)
+                }
+            }
+            flexDeleteHeadRegex.matchEntire(text)?.let { m ->
+                val t = cleanFlexTarget(m.groupValues[1])
+                if (t.isNotBlank() && !t.startsWith("پروژه")) {
+                    return LocalCommand("delete_task", target = t)
                 }
             }
             flexDeleteTailRegex.matchEntire(text)?.let { m ->
@@ -1421,19 +1432,16 @@ internal data class LocalCommand(
                 if (t.isNotBlank()) return LocalCommand("reopen_task", target = t)
             }
 
-            // 3. Flexible task attribute updates (e.g., «کار X رو تاریخش رو بنداز پس‌فردا» / «کار X رو اولویتش رو بکن فوری»)
+            // 3. Flexible task attribute updates (e.g., «کار X رو تاریخش رو بنداز پس‌فردا» / «ارسال گزارش رو بنداز سه روز دیگه»)
             val hasEditVerb = Regex("(?:بنداز(?:ش)?|ببر(?:ش)?|منتقل کن|انتقال بده|جابجا کن|جابه‌جا کن|عوض کن|تغییر بده|بکن|بذار(?:ش)?|بگذار(?:ش)?)").containsMatchIn(text)
-            if (hasEditVerb && (" رو " in text || " را " in text)) {
+            if (hasEditVerb && (" رو " in text || " را " in text) && !createVerbGuardRegex.containsMatchIn(text) && !flexCreationVerbGuard.containsMatchIn(text)) {
                 val headSplit = Regex("^(?:کار |تسک |اون کار |این کار |موعد کار |تاریخ کار |ساعت کار |اولویت کار )?(.+?)\\s+(?:رو|را)\\s+(.+)$").matchEntire(text)
                 if (headSplit != null) {
                     val rawTarget = headSplit.groupValues[1]
                     val rhs = headSplit.groupValues[2].trim()
                     val t = cleanFlexTarget(rawTarget)
-                    val explicitTaskRef = hasExplicitTaskOrContainer ||
-                        rhs.startsWith("تاریخش") || rhs.startsWith("موعدش") || rhs.startsWith("مهلتش") ||
-                        rhs.startsWith("ساعتش") || rhs.startsWith("زمانش") || rhs.startsWith("اولویتش") ||
-                        rhs.startsWith("وضعیتش") || rhs.startsWith("ببرش") || rhs.startsWith("بندازش")
-                    if (t.isNotBlank() && explicitTaskRef) {
+                    val targetLooksLikeDatePrefix = Regex("^(?:فردا|امروز|پس[ ‌]?فردا|دیروز|ساعت)\\b").containsMatchIn(t)
+                    if (t.isNotBlank() && !targetLooksLikeDatePrefix) {
                         var date: LocalDate? = null
                         var time: LocalTime? = null
                         var shiftDays: Int? = null

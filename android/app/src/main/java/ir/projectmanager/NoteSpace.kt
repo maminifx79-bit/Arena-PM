@@ -13,9 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -536,6 +539,9 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                 DropdownMenuItem(text = { Text(tr("Delete note", "حذف یادداشت"),color = colors.error) },onClick = { menu = false; delete = true })
             }
             Box(Modifier.fillMaxSize()) {
+            val titleFocus = remember { FocusRequester() }
+            val bodyFocus = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ leave() },enabled = !busy && !speech.listening,modifier = Modifier.testTag("saveNote")) { Icon(Icons.Rounded.Check,tr("Save and close", "ذخیره و بستن"),tint = colors.primary) }
@@ -551,18 +557,26 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
                     }
                 }
                 row.remind?.let { time -> Text(tr("Reminder • ${noteTime(time,zone)}", "یادآور • ${noteTime(time,zone)}"),Modifier.clickable(enabled = !speech.listening) { alarm = true },color = colors.primary) }
-                EditorInput(row.title,{ row = row.copy(title = it.take(200)) },Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("noteTitle"),limit=200,singleLine = true,
+                EditorInput(row.title,{ row = row.copy(title = it.take(200)) },Modifier.fillMaxWidth().focusRequester(titleFocus).padding(vertical = 12.dp).testTag("noteTitle"),limit=200,singleLine = true,
                     textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onSurface,fontWeight = FontWeight.Bold),cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
-                        Box { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
+                        Box(Modifier.fillMaxWidth().clickable(interactionSource = null, indication = null, enabled = !busy) {
+                            titleFocus.requestFocus()
+                            keyboard?.show()
+                        }) { if (row.title.isEmpty()) Text(tr("Title", "عنوان"),style = MaterialTheme.typography.titleLarge,color = colors.outline); field() }
                     })
                 EditorInput(row.body,{ reviewable = false; undoSmart = null; row = row.copy(body = it) },
-                    Modifier.fillMaxWidth().weight(1f).testTag("noteBody"),readOnly = speech.listening || busy,
+                    Modifier.fillMaxWidth().weight(1f).focusRequester(bodyFocus).testTag("noteBody"),readOnly = speech.listening || busy,
                     limit = NoteText.LIMIT, onOverflow = { error = tr("Up to 250,000 characters per note", "حداکثر ۲۵۰ هزار نویسه در هر یادداشت") },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface,lineHeight = 32.sp,fontSize = (prefs["note.font"]?.toIntOrNull() ?: 17).sp),
-                    cursorBrush = SolidColor(colors.primary),decorationBox = { field -> Box {
-                        if (row.body.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)
-                        field()
-                    } })
+                    cursorBrush = SolidColor(colors.primary),decorationBox = { field ->
+                        Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, enabled = !speech.listening && !busy) {
+                            bodyFocus.requestFocus()
+                            keyboard?.show()
+                        }) {
+                            if (row.body.isEmpty()) Text(tr("Start typing or tap the microphone…", "شروع به نوشتن کنید یا میکروفون را بزنید…"),color = colors.onSurfaceVariant)
+                            field()
+                        }
+                    })
                 if (!busy && !speech.listening && !conflict && reviewable) {
                     val prior = undoSmart
                     if (prior == null) TextButton({ smartPreview = true },Modifier.testTag("smartNote")) {
