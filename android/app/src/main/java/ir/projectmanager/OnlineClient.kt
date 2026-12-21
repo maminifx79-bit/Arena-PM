@@ -650,11 +650,19 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 if (!bestCloud.isNullOrBlank() && Persian.key(bestCloud) != Persian.key(base)) {
                     val cloudTokens = bestCloud.split(Regex("\\s+")).filter { it.isNotBlank() }
                     val cloudKnownHits = cloudTokens.count { Persian.key(it) in knownTerms }
-                    val nonTruncating = cloudTokens.size >= (baseTokens.size * 2) / 3 || baseTokens.size <= 3
+                    val nonTruncating = if (multiLine) {
+                        cloudTokens.size >= baseTokens.size
+                    } else {
+                        cloudTokens.size >= (baseTokens.size * 2) / 3 || baseTokens.size <= 3
+                    }
                     val reasonableLength = (cloudTokens.size >= 2 || baseTokens.size <= 2) && nonTruncating
-                    if ((cloudKnownHits > baseKnownHits && nonTruncating) ||
-                        (cloudKnownHits == baseKnownHits && reasonableLength)
-                    ) {
+                    val shouldReplace = if (multiLine) {
+                        cloudKnownHits > baseKnownHits && nonTruncating
+                    } else {
+                        (cloudKnownHits > baseKnownHits && nonTruncating) ||
+                            (cloudKnownHits == baseKnownHits && reasonableLength)
+                    }
+                    if (shouldReplace) {
                         base = bestCloud
                     }
                 }

@@ -795,7 +795,7 @@ class OnlineProtocolTest {
                                   "schema_version":"2.0",
                                   "intent":"create_tasks",
                                   "transcript":"فردا ارسال گزارش مالی",
-                                  "tasks":[{"client_temp_id":"g1","title":"ارسال گزارش مالی","due_date":"2026-12-14","priority":"normal","confidence":0.97}],
+                                  "tasks":[{"client_temp_id":"g1","title":"ارسال گزارش مالی","due_date":"2026-12-14","priority":"normal","source_span":"فردا ارسال گزارش مالی","confidence":0.97}],
                                   "questions":[]
                                 }
                                 ```"""
