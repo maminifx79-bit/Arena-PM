@@ -50,20 +50,37 @@ private suspend fun capture(stop: AtomicBoolean, ready: suspend () -> Unit,
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minimum = AudioRecord.getMinBufferSize(16000,channel,encoding)
         check(minimum > 0)
-        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,channel,encoding,maxOf(32000,minimum))
+        var mic: AudioRecord? = null
+        for (attempt in 1..3) {
+            if (stop.get()) return@launch
+            val candidate = runCatching {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,channel,encoding,maxOf(32000,minimum))
+            }.getOrNull()
+            if (candidate != null) {
+                val started = runCatching {
+                    candidate.startRecording()
+                    candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                }.getOrDefault(false)
+                if (started) {
+                    mic = candidate
+                    break
+                }
+                runCatching { candidate.release() }
+            }
+            if (attempt < 3) delay(120)
+        }
+        val activeMic = requireNotNull(mic) { "AudioRecord unavailable" }
         try {
             if (stop.get()) return@launch
-            mic.startRecording()
-            check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             ready()
             while (isActive && !stop.get()) {
                 val buffer = ShortArray(1600)
-                val n = mic.read(buffer,0,buffer.size,AudioRecord.READ_BLOCKING)
+                val n = activeMic.read(buffer,0,buffer.size,AudioRecord.READ_BLOCKING)
                 check(n > 0)
                 check(chunks.trySend(if (n == buffer.size) buffer else buffer.copyOf(n)).isSuccess)
             }
         } finally {
-            mic.release()
+            activeMic.release()
             chunks.close()
         }
     }
@@ -235,10 +252,17 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                         needVosk = true
                         voice.preparing = true
                         voice.activeEngine = "offline_fallback"
-                        voice.statusHint = tr(
-                            "Online speech unavailable — switched to offline model",
-                            "گفتار آنلاین در دسترس نبود — مدل آفلاین فعال شد"
-                        )
+                        voice.statusHint = if (outcome.receivedAny || outcome.fallbackReason == "network_lost" || outcome.fallbackReason == "cloud_stalled") {
+                            tr(
+                                "Connection lost — continuing seamlessly with offline AI",
+                                "اینترنت قطع شد — ادامهٔ گفتار بدون وقفه با مدل آفلاین انجام می‌شود"
+                            )
+                        } else {
+                            tr(
+                                "Online speech unavailable — switched to offline AI",
+                                "گفتار آنلاین در دسترس نبود — مدل آفلاین فعال شد"
+                            )
+                        }
                     }
                 }
 
@@ -268,8 +292,8 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
                         isStopping = { stop.get() },
                     ) { decoder ->
                         if (stop.get()) return@session
-                        // Never run per-utterance Main-thread SpeechRecognizer pipes during long Notes dictation.
-                        if (useOnlineSpeech && !notes) {
+                        // Never run per-utterance Main-thread SpeechRecognizer pipes during long Notes dictation or after offline failover.
+                        if (useOnlineSpeech && !notes && voice.activeEngine != "offline_fallback") {
                             cloudBridge = OnlineSpeechBridge.startIfSupported(ctx.applicationContext)
                         }
                         var frames = 0
@@ -336,10 +360,17 @@ fun rememberDictation(continuous: Boolean, notes: Boolean = false, maxSeconds: I
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) begin() else voice.error = tr("Microphone permission denied. Type or allow access in system settings.", "اجازهٔ میکروفون داده نشد. تایپ کنید یا از تنظیمات گوشی دسترسی بدهید.")
     }
+    var sessionStartedAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(voice.listening) {
+        if (!voice.listening) sessionStartedAt = 0L
+    }
     LaunchedEffect(voice.listening,voice.preparing) {
-        val since = SystemClock.elapsedRealtime()
+        if (voice.listening && !voice.preparing && sessionStartedAt == 0L) {
+            sessionStartedAt = SystemClock.elapsedRealtime()
+        }
         while (voice.listening && !voice.preparing && !stop.get()) {
-            voice.elapsed = ((SystemClock.elapsedRealtime()-since)/1000).toInt()
+            val base = sessionStartedAt.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+            voice.elapsed = ((SystemClock.elapsedRealtime() - base) / 1000).toInt()
             if (voice.elapsed >= maxSeconds) voice.finish()
             delay(250)
         }

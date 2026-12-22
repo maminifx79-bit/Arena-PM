@@ -107,4 +107,48 @@ class DualEngineFusionTest {
         assertEquals(false, DualEngineFusion.hasTokenMismatch(emptyList(), "", "فردا نان بخرم"))
         assertEquals(true, DualEngineFusion.hasTokenMismatch(agreed, "فردا نان بخرم", "فردا شیر بخرم"))
     }
+
+    @Test fun v4ArbitratesZwnjSplitsAndPhoneticHomophonesAndGhostMa() {
+        // 1. V4 joins split "می خواست" when neural emits "می‌خواست"
+        val splitTokens = listOf(
+            VoskToken("می", 0.91),
+            VoskToken("خواست", 0.92),
+            VoskToken("گزارش", 0.98),
+            VoskToken("بده", 0.95),
+        )
+        val joined = DualEngineFusion.merge(
+            voskTokens = splitTokens,
+            voskText = "می خواست گزارش بده",
+            shenavaText = "می‌خواست گزارش بده",
+        )
+        assertEquals("می‌خواست گزارش بده", joined)
+
+        // 2. V4 drops trailing low-confidence Vosk "ما" ghost hallucination
+        val ghostTokens = listOf(
+            VoskToken("فردا", 0.98),
+            VoskToken("شیر", 0.97),
+            VoskToken("بخرم", 0.96),
+            VoskToken("ما", 0.48),
+        )
+        val noGhost = DualEngineFusion.merge(
+            voskTokens = ghostTokens,
+            voskText = "فردا شیر بخرم ما",
+            shenavaText = "فردا شیر بخرم",
+        )
+        assertEquals("فردا شیر بخرم", noGhost)
+
+        // 3. V4 uses phonetic-stem tie-breaking on low-confidence Vosk substitution
+        val phoneticTokens = listOf(
+            VoskToken("فردا", 0.99),
+            VoskToken("اسر", 0.58),
+            VoskToken("تماس", 0.98),
+            VoskToken("بگیرم", 0.97),
+        )
+        val phonetic = DualEngineFusion.merge(
+            voskTokens = phoneticTokens,
+            voskText = "فردا اسر تماس بگیرم",
+            shenavaText = "فردا عصر تماس بگیرم",
+        )
+        assertEquals("فردا عصر تماس بگیرم", phonetic)
+    }
 }

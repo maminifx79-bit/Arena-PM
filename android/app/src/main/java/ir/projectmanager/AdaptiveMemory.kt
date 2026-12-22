@@ -60,7 +60,12 @@ object AdaptiveMemory {
     }
 
     internal fun cleanText(input: String): String =
-        input.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+        input.trim()
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace(Regex("\\s+"), " ")
 
     internal fun similarity(a: String, b: String): Double {
         val ak = Persian.key(a)
@@ -89,7 +94,7 @@ object AdaptiveMemory {
         val a = tokens(offlineText)
         val b = tokens(betterText)
         if (a.isEmpty() || b.isEmpty() || a == b) return existingRaw.orEmpty() to emptyList()
-        if (abs(a.size - b.size) > 4 || a.size > 40 || b.size > 40) return existingRaw.orEmpty() to emptyList()
+        if (abs(a.size - b.size) > 6 || a.size > 60 || b.size > 60) return existingRaw.orEmpty() to emptyList()
 
         val learned = mutableListOf<Pair<String, String>>()
         // Simple greedy / LCS-guided alignment on short utterances

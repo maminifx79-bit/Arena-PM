@@ -268,6 +268,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
     var onlineOutcome by remember { mutableStateOf<HybridTaskOutcome?>(null) }
     var onlineOutcomeSource by remember { mutableStateOf("") }
     var onlineAnalyzing by remember { mutableStateOf(false) }
+    var onlineJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var onlineNotice by remember { mutableStateOf("") }
     var offlineBackupInput by remember { mutableStateOf<String?>(null) }
     var holdingAutoFile by remember { mutableStateOf(false) }
@@ -431,7 +432,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
         val cloudAlts = speech.cloudAlternatives.distinct().take(4)
         val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
         val patternsPref = prefs[AdaptiveMemory.KEY_PATTERNS].orEmpty()
-        scope.launch {
+        onlineJob = scope.launch {
             runCatching {
                 val req = OnlineTaskRequest(
                     now = java.time.ZonedDateTime.now(zone),
@@ -448,6 +449,8 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     currentSectionId = initial,
                     defaultDate = defaultDay,
                     cloudAlternatives = cloudAlts,
+                    adaptiveKeywords = adaptiveProjects,
+                    adaptiveWords = wordsPref,
                 )
                 OnlineClient().analyzeTasksAuto(
                     config = onlineConfig,
@@ -486,10 +489,27 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                 }
                 onlineAnalyzing = false
                 holdingAutoFile = false
-            }.onFailure {
-                onlineNotice = tr("Online unavailable — keeping offline result", "ارتباط آنلاین برقرار نشد — نتیجهٔ آفلاین حفظ شد")
+                onlineJob = null
+            }.onFailure { e ->
+                if (e !is kotlinx.coroutines.CancellationException) {
+                    onlineNotice = tr("Online unavailable — keeping offline result", "ارتباط آنلاین برقرار نشد — نتیجهٔ آفلاین حفظ شد")
+                }
                 onlineAnalyzing = false
                 holdingAutoFile = false
+                onlineJob = null
+            }
+        }
+    }
+    LaunchedEffect(onlineAnalyzing) {
+        while (onlineAnalyzing) {
+            kotlinx.coroutines.delay(250)
+            if (onlineAnalyzing && !CloudVault.hasNetwork(ctx)) {
+                onlineJob?.cancel()
+                onlineJob = null
+                onlineAnalyzing = false
+                holdingAutoFile = false
+                onlineNotice = tr("Connection lost — keeping offline result", "اینترنت قطع شد — نتیجهٔ آفلاین حفظ شد")
+                break
             }
         }
     }

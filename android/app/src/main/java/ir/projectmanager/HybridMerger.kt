@@ -260,7 +260,7 @@ internal object HybridTaskMerger {
                 ?.takeIf { it.isNotBlank() && !projObj.isNull("project_id") && it in validProjects }
             val span = item.optString("source_span").trim()
             val spanOrTranscript = Persian.normalize(span.ifBlank { transcript })
-            val explicitNoProject = Regex("(?<!\\S)(?:بدون پروژه|توی ورودی|تو ورودی|در ورودی|اینباکس)(?!\\S)").containsMatchIn(spanOrTranscript)
+            val explicitNoProject = Regex("(?<!\\S)(?:بدون پروژه|توی ورودی|تو ورودی|در ورودی|تو صفحه ورودی|در لیست اصلی|در اینباکس|اینباکس)(?!\\S)").containsMatchIn(spanOrTranscript)
             val offlineMatch = when {
                 offlineFromCloudText.size == array.length() -> offlineFromCloudText.getOrNull(i)
                 offlineFromCloudText.isEmpty() -> null
@@ -303,6 +303,11 @@ internal object HybridTaskMerger {
             var date = item.optString("due_date").takeIf { it.isNotBlank() && !item.isNull("due_date") }
                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 ?: defaultDay
+            if (date == null && offlineMatch?.date != null &&
+                Regex("(?<!\\S)(?:امروز|فردا|پس‌فردا|پسفردا|امشب|شنبه|یک‌شنبه|یکشنبه|دوشنبه|سه‌شنبه|سه شنبه|چهارشنبه|پنج‌شنبه|پنجشنبه|جمعه|هفته|ماه)(?!\\S)").containsMatchIn(spanOrTranscript)
+            ) {
+                date = offlineMatch.date
+            }
             if (date == null && effectiveRepeat != null) {
                 date = offlineMatch?.date ?: Recurrence.firstOnOrAfter(today, effectiveRepeat, LocalTime.now(zone), explicitTime)
             }

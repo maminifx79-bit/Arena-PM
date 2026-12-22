@@ -323,6 +323,119 @@ def word_hybrid_v3(vosk_words, vosk_alts, k_txt, thresh=0.92, use_nbest=True, us
     return ' '.join(out)
 
 
+def _stem_sim(a, b):
+    if a == b:
+        return 1.0
+    if not a or not b or abs(len(a) - len(b)) > max(len(a), len(b)) // 2 + 1:
+        return 0.0
+    return 1.0 - errors(a, b) / max(len(a), len(b))
+
+
+def word_hybrid_v4(vosk_words, vosk_alts, k_txt, thresh=0.93, use_nbest=True, use_domain=True):
+    v_tokens = [w.replace('ي', 'ی').replace('ك', 'ک') for w, _ in vosk_words if w]
+    v_confs = [c for w, c in vosk_words if w]
+    k_tokens = [strip_punct(w.replace('ي', 'ی').replace('ك', 'ک')) for w in k_txt.replace('\u2581', ' ').split()]
+    k_tokens = [w for w in k_tokens if w]
+    if not v_tokens:
+        return ' '.join(k_tokens)
+    if not k_tokens:
+        return ' '.join(v_tokens)
+
+    short_fn = {'ما', 'را', 'در', 'از', 'به', 'این', 'آن', 'با', 'و', 'تا', 'که', 'یا'}
+    alt_token_lists = [[align_key(w) for w in a.split() if align_key(w)] for a in vosk_alts[1:]]
+    v_keys = [align_key(w).replace('أ', 'ا').replace('إ', 'ا') for w in v_tokens]
+    k_keys = [align_key(w).replace('أ', 'ا').replace('إ', 'ا') for w in k_tokens]
+
+    n, m = len(v_tokens), len(k_tokens)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            exact = 100 if (v_keys[i] == k_keys[j] and v_keys[i]) else 0
+            stem = 0
+            if not exact and len(v_keys[i]) >= 3 and len(k_keys[j]) >= 3:
+                sim = _stem_sim(v_keys[i], k_keys[j])
+                if sim >= 0.60:
+                    stem = int(sim * 30)
+            match_score = dp[i + 1][j + 1] + (exact or stem) if (exact or stem) else -1
+            dp[i][j] = max(match_score, dp[i + 1][j], dp[i][j + 1])
+
+    anchors = []
+    i = j = 0
+    while i < n and j < m:
+        if v_keys[i] == k_keys[j] and v_keys[i]:
+            anchors.append((i, j))
+            i += 1
+            j += 1
+        elif dp[i + 1][j] >= dp[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    anchors.append((n, m))
+
+    out = []
+    vi = kj = 0
+    for ai, aj in anchors:
+        if vi < ai or kj < aj:
+            if vi == ai:
+                out.extend(k_tokens[kj:aj])
+            elif kj == aj:
+                for idx in range(vi, ai):
+                    if v_confs[idx] >= thresh and not (v_keys[idx] == 'ما' and v_confs[idx] < 0.97):
+                        out.append(v_tokens[idx])
+            else:
+                v_seg = v_tokens[vi:ai]
+                k_seg = k_tokens[kj:aj]
+                v_seg_keys = v_keys[vi:ai]
+                k_seg_keys = k_keys[kj:aj]
+                v_join = ''.join(v_seg_keys)
+                k_join = ''.join(k_seg_keys)
+                if v_join and v_join == k_join:
+                    prefer_shenava = len(k_seg) <= len(v_seg) and any('\u200c' in t for t in k_seg)
+                    out.extend(k_seg if prefer_shenava else v_seg)
+                else:
+                    min_conf = min(v_confs[vi:ai], default=0.0)
+                    avg_conf = sum(v_confs[vi:ai]) / max(1, ai - vi)
+                    left_anchor = v_keys[vi - 1] if vi > 0 else None
+                    right_anchor = v_keys[ai] if ai < n else None
+                    in_nbest = False
+                    if use_nbest and k_seg_keys:
+                        m_len = len(k_seg_keys)
+                        for alt_keys in alt_token_lists:
+                            for pos in range(0, len(alt_keys) - m_len + 1):
+                                if alt_keys[pos:pos + m_len] == k_seg_keys:
+                                    left_ok = left_anchor is None or (pos > 0 and alt_keys[pos - 1] == left_anchor)
+                                    right_ok = right_anchor is None or (pos + m_len < len(alt_keys) and alt_keys[pos + m_len] == right_anchor)
+                                    if left_ok or right_ok:
+                                        in_nbest = True
+                                        break
+                            if in_nbest:
+                                break
+                    k_domain = use_domain and any(k in DOMAIN_KEYWORDS for k in k_seg_keys)
+                    v_domain = use_domain and any(k in DOMAIN_KEYWORDS for k in v_seg_keys)
+                    v_fn = all(k in short_fn or len(k) <= 2 for k in v_seg_keys)
+                    k_content = any(len(k) >= 3 and k not in short_fn for k in k_seg_keys)
+                    v_split = len(v_seg) > len(k_seg) and sum(1 for k in v_seg_keys if len(k) <= 2) >= 2
+                    k_colloq = any(t.startswith(('می\u200c', 'نمی\u200c')) or t.endswith(('ارو', 'هارو')) for t in k_seg)
+                    use_k = (
+                        (k_domain and not v_domain and avg_conf < 0.99)
+                        or (not (v_domain and not k_domain and min_conf >= 0.72) and (
+                            (in_nbest and min_conf < 0.985)
+                            or (v_fn and k_content and avg_conf < 0.97)
+                            or (v_split and avg_conf < 0.97)
+                            or (k_colloq and not v_domain and min_conf < 0.965)
+                            or (min_conf < thresh)
+                        ))
+                    )
+                    out.extend(k_seg if use_k else v_seg)
+        if ai < n and aj < m:
+            vt, kt = v_tokens[ai], k_tokens[aj]
+            out.append(kt if ('\u200c' in kt and '\u200c' not in vt) else vt)
+            vi, kj = ai + 1, aj + 1
+        else:
+            vi, kj = ai, aj
+    return ' '.join(out)
+
+
 def fmt(name, outs):
     a_c, _, _, a_w, _, _ = eval_texts(outs)
     b_c, _, _, b_w, _, _ = eval_texts(outs, lambda k, m: k in ('tasks', 'notes', 'hard_persian') and m != 'quiet_noise')
@@ -339,6 +452,7 @@ summary = [
     fmt('V3_nbest', [word_hybrid_v3(vw, va, k, 0.92, True, False) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
     fmt('V3_nbest_domain', [word_hybrid_v3(vw, va, k, 0.92, True, True) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
     fmt('V3_nbest_domain@0.95', [word_hybrid_v3(vw, va, k, 0.95, True, True) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
+    fmt('V4_phonetic_fusion', [word_hybrid_v4(vw, va, k, 0.93, True, True) for (_, _, _, vw, va), k in zip(v_details, k_norm)]),
 ]
 for line in summary:
     print('::notice::' + line, flush=True)

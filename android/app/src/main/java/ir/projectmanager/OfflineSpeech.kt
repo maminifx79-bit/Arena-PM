@@ -283,12 +283,18 @@ internal object DualEngineFusion {
         "ببند", "تموم", "انجام", "کنسل", "برگردون", "تاریخش", "ساعتش", "موعدش",
         "اولویتش", "یادآورش", "قبض", "دکتر", "دارو", "باشگاه", "فروش", "بانک",
         "وام", "قسط", "چک", "تایمش", "کارام", "کاراش", "برنامه", "الارم", "آلارم",
+        "اپلیکیشن", "دیتابیس", "سرور", "بازاریابی", "استخدام", "پرسنل", "پیشفاکتور",
+        "بروزرسانی", "بهینهسازی", "باتری", "کیفیت", "مشتریان", "تحویل", "فروشگاه",
+        "کیلو", "تومان", "تومن", "میلیون", "میلیارد", "درصد", "ایمیل", "پشتیبانی",
+        "انتظار", "اقدامات", "تصمیمات", "جلسات", "فروردین", "اردیبهشت", "خرداد",
+        "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "بهمن", "اسفند",
     )
     private val shortFunctionKeys = setOf("ما", "را", "در", "از", "به", "این", "آن", "با", "و", "تا", "که", "یا")
     private fun looksColloquialPersian(tokens: List<String>): Boolean = tokens.any { tok ->
         tok.startsWith("می\u200c") || tok.startsWith("نمی\u200c") ||
-            tok.endsWith("ش") && tok.length >= 4 ||
-            tok in setOf("بذار", "بنداز", "ببر", "برگردون", "واسه", "دیگه", "میخوام", "می‌خوام", "میشه", "می‌شه")
+            (tok.endsWith("ش") && tok.length >= 4) ||
+            tok.endsWith("ارو") || tok.endsWith("هارو") ||
+            tok in setOf("بذار", "بنداز", "ببر", "برگردون", "واسه", "دیگه", "میخوام", "می‌خوام", "میشه", "می‌شه", "اگه", "میخواهم")
     }
 
     private fun cleanToken(tok: String, stripPunct: Boolean): String {
@@ -301,7 +307,28 @@ internal object DualEngineFusion {
         cleanToken(tok, stripPunct = true)
             .replace('ة', 'ه')
             .replace('ۀ', 'ه')
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
             .replace("\u200c", "")
+
+    private fun phoneticStemSimilarity(a: String, b: String): Double {
+        if (a == b) return 1.0
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val n = a.length
+        val m = b.length
+        if (kotlin.math.abs(n - m) > maxOf(n, m) / 2 + 1) return 0.0
+        var prev = IntArray(m + 1) { it }
+        for (i in 1..n) {
+            val cur = IntArray(m + 1)
+            cur[0] = i
+            for (j in 1..m) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            prev = cur
+        }
+        return 1.0 - prev[m].toDouble() / maxOf(n, m).toDouble()
+    }
 
     fun normalizeTokens(text: String, stripPunct: Boolean = false): List<String> = text
         .replace('\u2581', ' ')
@@ -365,13 +392,22 @@ internal object DualEngineFusion {
             }
         }
 
+        // Exact-anchor LCS with phonetic-stem affinity tie-breaking so near-homophones
+        // align into crisp 1-to-1 / multi-token segments without mis-anchoring unrelated words.
         val n = vTokens.size
         val m = kTokens.size
         val dp = Array(n + 1) { IntArray(m + 1) }
         for (i in n - 1 downTo 0) {
             for (j in m - 1 downTo 0) {
-                dp[i][j] = if (vKeys[i] == kKeys[j] && vKeys[i].isNotEmpty()) dp[i + 1][j + 1] + 1
-                else maxOf(dp[i + 1][j], dp[i][j + 1])
+                val exactBonus = if (vKeys[i] == kKeys[j] && vKeys[i].isNotEmpty()) 100 else 0
+                val stemBonus = if (exactBonus == 0 && vKeys[i].length >= 3 && kKeys[j].length >= 3) {
+                    val sim = phoneticStemSimilarity(vKeys[i], kKeys[j])
+                    if (sim >= 0.60) (sim * 30).toInt() else 0
+                } else 0
+                val matchScore = if (exactBonus > 0) dp[i + 1][j + 1] + exactBonus
+                else if (stemBonus > 0) dp[i + 1][j + 1] + stemBonus
+                else -1
+                dp[i][j] = maxOf(matchScore, dp[i + 1][j], dp[i][j + 1])
             }
         }
 
@@ -398,9 +434,11 @@ internal object DualEngineFusion {
                         out.addAll(kTokens.subList(kj, aj))
                     }
                     kj == aj -> {
-                        // Extra word(s) in Vosk not present in Shenava: keep only high-confidence words.
+                        // Extra word(s) in Vosk not present in Shenava: keep only high-confidence non-ghost words.
                         for (idx in vi until ai) {
-                            if (vConfs[idx] >= threshold) out.add(vTokens[idx])
+                            if (vConfs[idx] >= threshold && !(vKeys[idx] == "ما" && vConfs[idx] < 0.97)) {
+                                out.add(vTokens[idx])
+                            }
                         }
                     }
                     else -> {
@@ -443,11 +481,13 @@ internal object DualEngineFusion {
                             val vMostlyFunction = vSegKeys.all { it in shortFunctionKeys || it.length <= 2 }
                             val kHasContent = kSegKeys.any { it.length >= 3 && it !in shortFunctionKeys }
                             val kColloquial = looksColloquialPersian(kSeg)
+                            val vSplitArtifacts = vSeg.size > kSeg.size && vSegKeys.count { it.length <= 2 } >= 2
                             val useShenava = when {
                                 kDomain && !vDomain && avgConf < 0.99 -> true
                                 vDomain && !kDomain && minConf >= 0.72 -> false
                                 inNbest && minConf < 0.985 -> true
                                 vMostlyFunction && kHasContent && avgConf < 0.97 -> true
+                                vSplitArtifacts && avgConf < 0.97 -> true
                                 kColloquial && !vDomain && minConf < 0.965 -> true
                                 else -> minConf < threshold
                             }

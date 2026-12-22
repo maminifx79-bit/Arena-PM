@@ -38,7 +38,7 @@ class Problem(Exception):
 
 def _is_reasoning_model(model: str) -> bool:
     base = model.strip().lower().rsplit("/", 1)[-1]
-    return base.startswith(("gpt-5", "o1", "o3", "o4", "gemini-2.5", "deepseek-r1", "qwq"))
+    return base.startswith(("gpt-5", "o1", "o3", "o4", "gemini-2.5", "gemini-3", "deepseek-r", "qwq")) or "thinking" in base
 
 
 def _strip_thinking(text: str) -> str:

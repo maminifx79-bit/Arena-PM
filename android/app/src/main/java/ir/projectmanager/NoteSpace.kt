@@ -214,6 +214,9 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         if (onlineNotes) CloudVault.load(ctx).takeIf { it.isValid() } else null
     }
     var onlineNoteAnalyzing by remember { mutableStateOf(false) }
+    var onlineNoteJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var onlineNoteActiveMode by remember { mutableStateOf("") }
+    var onlineNoteActiveSessionOnly by remember { mutableStateOf(false) }
     var onlineNoteNotice by remember { mutableStateOf("") }
     var onlineOutcome by remember { mutableStateOf<OnlineNoteOutcome?>(null) }
     var onlineOutcomeIsCloud by remember { mutableStateOf(false) }
@@ -325,10 +328,12 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             return
         }
         onlineNoteAnalyzing = true
+        onlineNoteActiveMode = mode
+        onlineNoteActiveSessionOnly = sessionOnly
         onlineNoteNotice = ""
         val cloudAlts = speech.cloudAlternatives.distinct().take(8)
         val wordsPref = prefs[AdaptiveMemory.KEY_WORDS].orEmpty()
-        scope.launch {
+        onlineNoteJob = scope.launch {
             runCatching {
                 val records = ctx.db().records()
                 val projects = records.projects().first()
@@ -369,18 +374,41 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
             }.onSuccess { outcome ->
                 focusManager.clearFocus()
                 onlineNoteAnalyzing = false
+                onlineNoteJob = null
                 onlineOutcome = outcome
                 onlineOutcomeIsCloud = true
                 onlineTargetSession = sessionOnly
                 onlineReviewOpen = true
-            }.onFailure {
+            }.onFailure { e ->
                 onlineNoteAnalyzing = false
-                if (mode != "dictation") {
-                    onlineNoteNotice = tr("Online unavailable — analyzed offline", "ارتباط آنلاین برقرار نشد — تحلیل آفلاین انجام شد")
-                    triggerOfflineNote(mode, sessionOnly)
-                } else {
-                    onlineNoteNotice = tr("Online unavailable — keeping offline note", "ارتباط آنلاین برقرار نشد — متن آفلاین حفظ شد")
+                onlineNoteJob = null
+                if (e !is kotlinx.coroutines.CancellationException) {
+                    if (mode != "dictation") {
+                        onlineNoteNotice = tr("Online unavailable — analyzed offline", "ارتباط آنلاین برقرار نشد — تحلیل آفلاین انجام شد")
+                        triggerOfflineNote(mode, sessionOnly)
+                    } else {
+                        onlineNoteNotice = tr("Online unavailable — keeping offline note", "ارتباط آنلاین برقرار نشد — متن آفلاین حفظ شد")
+                    }
                 }
+            }
+        }
+    }
+    LaunchedEffect(onlineNoteAnalyzing) {
+        while (onlineNoteAnalyzing) {
+            delay(250)
+            if (onlineNoteAnalyzing && !CloudVault.hasNetwork(ctx)) {
+                onlineNoteJob?.cancel()
+                onlineNoteJob = null
+                onlineNoteAnalyzing = false
+                val activeMode = onlineNoteActiveMode
+                val activeSession = onlineNoteActiveSessionOnly
+                if (activeMode != "dictation" && activeMode.isNotBlank()) {
+                    onlineNoteNotice = tr("Connection lost — analyzed offline", "اینترنت قطع شد — تحلیل آفلاین انجام شد")
+                    triggerOfflineNote(activeMode, activeSession)
+                } else {
+                    onlineNoteNotice = tr("Connection lost — keeping offline note", "اینترنت قطع شد — متن آفلاین حفظ شد")
+                }
+                break
             }
         }
     }

@@ -862,4 +862,120 @@ class OnlineProtocolTest {
         assertEquals(2, out.suggestions.size)
         assertEquals("p1", out.suggestions[1].project)
     }
+
+    @Test fun repairsMalformedContractOnSecondPassAndPreservesAdaptiveGrounding() = runBlocking {
+        var attempt = 0
+        var sawAdaptiveKeyword = false
+        val client = OnlineClient { req ->
+            attempt++
+            val body = JSONObject(String(req.body!!, Charsets.UTF_8))
+            val messages = body.getJSONArray("messages")
+            val userJson = JSONObject(messages.getJSONObject(1).getString("content"))
+            val projArr = userJson.getJSONArray("projects")
+            if (projArr.length() > 0) {
+                val kws = projArr.getJSONObject(0).optJSONArray("keywords")
+                if (kws != null && (0 until kws.length()).any { kws.getString(it) == "فاکتور" }) {
+                    sawAdaptiveKeyword = true
+                }
+            }
+            val content = if (attempt == 1) {
+                // Missing required source_span triggers VoiceContract.verify failure -> 2nd repair pass
+                """{"schema_version":"2.0","intent":"create_tasks","tasks":[{"client_temp_id":"t1","title":"خرید نان","confidence":0.9}]}"""
+            } else {
+                """{"schema_version":"2.0","intent":"create_tasks","tasks":[{"client_temp_id":"t1","title":"خرید نان","source_span":"فردا خرید نان","due_date":"2026-12-14","confidence":0.95}]}"""
+            }
+            OnlineHttpResponse(
+                200,
+                JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", content)))).toString()
+            )
+        }
+        val req = OnlineTaskRequest(
+            now = now,
+            zone = zone,
+            transcript = "فردا خرید نان",
+            offlineTranscript = "فردا خرید نان",
+            offlineAlternatives = emptyList(),
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            openTasks = tasks,
+            schedulePrefs = emptyMap(),
+            adaptiveKeywords = mapOf("p1" to listOf("فاکتور")),
+            adaptiveWords = "نان = نان",
+        )
+        val raw = client.analyzeTasks(openAiConfig(sendAudio = false), req, null)
+        assertEquals(2, attempt)
+        assertTrue(sawAdaptiveKeyword)
+        assertEquals("خرید نان", raw.responseJson.getJSONArray("tasks").getJSONObject(0).getString("title"))
+    }
+
+    @Test fun wikiLookupShortCircuitsOnNetworkDropWithoutPoisoningCache() {
+        var calls = 0
+        val offlineClient = OnlineClient {
+            calls++
+            throw java.io.IOException("network dropped")
+        }
+        val rescued = offlineClient.resolveAlternatives(
+            transcript = "فردا تماس با زرتشتپنجم و فریدوننهم",
+            offlineAlternatives = emptyList(),
+            cloudAlternatives = emptyList(),
+            knownTerms = emptySet(),
+        )
+        assertEquals(1, calls, "Expected immediate abort after first IOException")
+        assertTrue(rescued.contains("زرتشتپنجم"))
+
+        // Subsequent online call must NOT observe poisoned cached 0 score
+        val onlineClient = OnlineClient { req ->
+            if (req.url.contains("action=query")) {
+                OnlineHttpResponse(200, """{"query":{"searchinfo":{"totalhits":1200},"search":[{"title":"زرتشتپنجم"}]}}""")
+            } else {
+                OnlineHttpResponse(200, """["",[],[],[]]""")
+            }
+        }
+        assertEquals(1700, onlineClient.queryTermScore("زرتشتپنجم"))
+    }
+
+    @Test fun onlineFailoverPolicyHandlesMidSpeechDropAndStallAndPartialRescue() {
+        // Mid-speech network drop MUST fall back to offline even after partial speech arrived
+        assertTrue(
+            OnlineFailoverPolicy.shouldFallbackAfterNetworkDrop(
+                networkAvailable = false,
+                receivedAny = true,
+                explicitStop = false,
+            )
+        )
+        // Explicit user stop never triggers offline fallback
+        assertFalse(
+            OnlineFailoverPolicy.shouldFallbackAfterNetworkDrop(
+                networkAvailable = false,
+                receivedAny = true,
+                explicitStop = true,
+            )
+        )
+        // Partial rescue preserves longer partial when final error occurs mid-utterance
+        assertEquals(
+            "فردا ساعت نه با سارا",
+            OnlineFailoverPolicy.partialRescueText(
+                committedText = "فردا",
+                latestPartial = "فردا ساعت نه با سارا",
+            )
+        )
+        // Stall watchdog fires when speech activity happened and no cloud updates arrive for >= 2400ms
+        assertTrue(
+            OnlineFailoverPolicy.shouldTriggerNoProgressStall(
+                hasSpeechActivity = true,
+                lastProgressMs = 1000L,
+                nowMs = 3500L,
+                receivedAny = true,
+            )
+        )
+        assertFalse(
+            OnlineFailoverPolicy.shouldTriggerNoProgressStall(
+                hasSpeechActivity = true,
+                lastProgressMs = 1000L,
+                nowMs = 2000L,
+                receivedAny = true,
+            )
+        )
+    }
 }

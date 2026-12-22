@@ -58,6 +58,8 @@ data class OnlineTaskRequest(
     val defaultDate: LocalDate? = null,
     val subtasksByTask: Map<String, List<Subtask>> = emptyMap(),
     val cloudAlternatives: List<String> = emptyList(),
+    val adaptiveKeywords: Map<String, List<String>> = emptyMap(),
+    val adaptiveWords: String = "",
 )
 
 data class OnlineTaskRawResult(
@@ -290,21 +292,47 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                 sectionsArr.put(JSONObject().put("id", s.id).put("project_id", s.project_id).put("name", s.name).put("archived", s.archived))
             }
             if (sectionsArr.length() > 0) put("sections", sectionsArr)
+            val vocabHints = buildVocabularyHintsJson(req.adaptiveWords, emptyMap())
+            if (vocabHints.length() > 0) put("vocabulary_hints", vocabHints)
         }
-        val (content, usedDirectAudio) = chatJsonWithAudio(
-            base, auth, config.llmModel.trim(), TASK_SYSTEM_PROMPT, userPayload.toString(), multimodalAudioChunks
-        )
+        var lastFailure: Throwable? = null
+        var parsed: JSONObject? = null
+        var usedDirectAudio = false
+        for (attempt in 0..1) {
+            val sysPrompt = if (attempt == 0) TASK_SYSTEM_PROMPT else {
+                TASK_SYSTEM_PROMPT + "\nخطای ساختاری پاسخ قبلی (${lastFailure?.message.orEmpty().take(180)}): فقط JSON معتبر دقیق مطابق schema_version=\"2.0\" و شناسه‌های ورودی برگردان و برای هر کار client_temp_id، title، confidence و source_span بگذار."
+            }
+            val audioForAttempt = if (attempt == 0) multimodalAudioChunks else emptyList()
+            val (content, attemptAudio) = chatJsonWithAudio(
+                base, auth, config.llmModel.trim(), sysPrompt, userPayload.toString(), audioForAttempt
+            )
+            if (attemptAudio) {
+                usedStt = true
+                usedDirectAudio = true
+            }
+            val candidateResult = runCatching {
+                val obj = JSONObject(extractJsonObject(stripFences(content)))
+                normalizeTaskResponseJson(obj)
+                val audioTranscript = obj.optString("transcript").trim()
+                    .replace('ي', 'ی').replace('ك', 'ک')
+                if (attemptAudio && audioTranscript.isNotBlank()) {
+                    effectiveTranscript = audioTranscript
+                    requestJson.put("transcript", effectiveTranscript)
+                    userPayload.put("transcript", effectiveTranscript)
+                }
+                verifyReq.put("transcript", effectiveTranscript)
+                VoiceContract.verify(obj, verifyReq)
+                obj
+            }
+            if (candidateResult.isSuccess) {
+                parsed = candidateResult.getOrThrow()
+                break
+            }
+            lastFailure = candidateResult.exceptionOrNull()
+        }
+        val finalParsed = parsed ?: throw (lastFailure ?: IllegalStateException("Invalid online task JSON"))
         if (usedDirectAudio) usedStt = true
-        val parsed = JSONObject(extractJsonObject(stripFences(content)))
-        val audioTranscript = parsed.optString("transcript").trim()
-            .replace('ي', 'ی').replace('ك', 'ک')
-        if (usedDirectAudio && audioTranscript.isNotBlank()) {
-            effectiveTranscript = audioTranscript
-            requestJson.put("transcript", effectiveTranscript)
-        }
-        verifyReq.put("transcript", effectiveTranscript)
-        VoiceContract.verify(parsed, verifyReq)
-        OnlineTaskRawResult(effectiveTranscript, requestJson, parsed, usedAudioStt = usedStt)
+        OnlineTaskRawResult(effectiveTranscript, requestJson, finalParsed, usedAudioStt = usedStt)
     }
 
     suspend fun enhanceNote(
@@ -407,12 +435,37 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
             if (cloudAlternatives.isNotEmpty()) put("speech_alternatives", JSONArray(cloudAlternatives.take(5)))
             if (multimodalAudioChunks.isNotEmpty()) put("has_audio_attachment", true)
         }
-        val (content, usedDirectAudio) = chatJsonWithAudio(
-            base, auth, config.llmModel.trim(), NOTE_SYSTEM_PROMPT, payload.toString(), multimodalAudioChunks
-        )
+        var lastFailure: Throwable? = null
+        var parsed: JSONObject? = null
+        var usedDirectAudio = false
+        for (attempt in 0..1) {
+            val sysPrompt = if (attempt == 0) NOTE_SYSTEM_PROMPT else {
+                NOTE_SYSTEM_PROMPT + "\nخطای ساختاری پاسخ قبلی (${lastFailure?.message.orEmpty().take(160)}): فقط JSON معتبر دقیق مطابق schema_version=\"1.0\" برگردان."
+            }
+            val audioForAttempt = if (attempt == 0) multimodalAudioChunks else emptyList()
+            val (content, attemptAudio) = chatJsonWithAudio(
+                base, auth, config.llmModel.trim(), sysPrompt, payload.toString(), audioForAttempt
+            )
+            if (attemptAudio) {
+                usedStt = true
+                usedDirectAudio = true
+            }
+            val candidate = runCatching {
+                val obj = JSONObject(extractJsonObject(stripFences(content)))
+                if (!obj.has("schema_version") && (obj.has("formatted_body") || obj.has("corrected_transcript"))) {
+                    obj.put("schema_version", "1.0")
+                }
+                obj
+            }
+            if (candidate.isSuccess) {
+                parsed = candidate.getOrThrow()
+                break
+            }
+            lastFailure = candidate.exceptionOrNull()
+        }
+        val finalParsed = parsed ?: throw (lastFailure ?: IllegalStateException("Invalid online note JSON"))
         if (usedDirectAudio) usedStt = true
-        val parsed = JSONObject(extractJsonObject(stripFences(content)))
-        HybridNoteMerger.parse(parsed, req, usedAudioStt = usedStt)
+        HybridNoteMerger.parse(finalParsed, req, usedAudioStt = usedStt)
     }
 
     internal suspend fun analyzeTasksAuto(
@@ -432,7 +485,13 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     ): HybridTaskOutcome = withContext(Dispatchers.IO) {
         val today = req.now.toLocalDate()
         if (config != null && config.isValid()) {
-            val raw = analyzeTasks(config, req, wav, wavChunks)
+            val groundedReq = if (req.adaptiveKeywords.isEmpty() && adaptiveProjects.isNotEmpty() || req.adaptiveWords.isBlank() && adaptiveWords.isNotBlank()) {
+                req.copy(
+                    adaptiveKeywords = req.adaptiveKeywords.ifEmpty { adaptiveProjects },
+                    adaptiveWords = req.adaptiveWords.ifBlank { adaptiveWords },
+                )
+            } else req
+            val raw = analyzeTasks(config, groundedReq, wav, wavChunks)
             val merged = HybridTaskMerger.merge(
                 raw = raw,
                 projects = req.projects,
@@ -697,8 +756,10 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     }
                     if (curKey in knownTerms) continue
                     if (AdaptiveMemory.similarity(cur, cand) >= 0.45) {
-                        val sCur = queryTermScore(cur)
-                        val sCand = queryTermScore(cand)
+                        val (sCur, errCur) = queryTermScoreSafe(cur)
+                        if (errCur) { queriesLeft = 0; break }
+                        val (sCand, errCand) = queryTermScoreSafe(cand)
+                        if (errCand) { queriesLeft = 0; break }
                         queriesLeft -= 2
                         if (sCand > sCur * 2 && sCand >= 5) {
                             baseWords[idx] = cand
@@ -719,9 +780,12 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     if (word.length < 4 || word.any(Char::isDigit)) continue
                     val key = Persian.key(word)
                     if (key in knownTerms || key in commonPersianTokens) continue
-                    if (queryTermScore(word) == 0) {
+                    val (wordScore, errScore) = queryTermScoreSafe(word)
+                    if (errScore) { queriesLeft = 0; break }
+                    if (wordScore == 0) {
                         queriesLeft--
-                        val suggestion = suggestOpenSearchTerm(word)
+                        val (suggestion, errSuggest) = suggestOpenSearchTermSafe(word)
+                        if (errSuggest) { queriesLeft = 0; break }
                         if (suggestion != null && suggestion != word && AdaptiveMemory.similarity(word, suggestion) >= 0.78) {
                             baseWords[idx] = prefix + suggestion + suffix
                         }
@@ -839,13 +903,16 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         return out
     }
 
-    internal fun suggestOpenSearchTerm(term: String): String? {
+    internal fun suggestOpenSearchTerm(term: String): String? = suggestOpenSearchTermSafe(term).first
+
+    private fun suggestOpenSearchTermSafe(term: String): Pair<String?, Boolean> {
         val clean = term.trim().trim('،', '.', '؟', '!', '؛', ':')
-        if (clean.length < 4) return null
-        openSearchCache[clean]?.let { return it.ifEmpty { null } }
+        if (clean.length < 4) return null to false
+        openSearchCache[clean]?.let { return it.ifEmpty { null } to false }
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = "https://fa.wikipedia.org/w/api.php?action=opensearch&limit=3&format=json&utf8=1&search=$encoded"
-        val found = runCatching {
+        var networkFailed = false
+        val found = try {
             val resp = transport.execute(
                 OnlineHttpRequest(
                     method = "GET",
@@ -855,30 +922,47 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     readTimeoutMs = 2500,
                 )
             )
-            if (resp.code !in 200..299) return@runCatching null
-            val trimmed = resp.body.trim()
-            if (!trimmed.startsWith("[")) return@runCatching null
-            val arr = JSONArray(trimmed)
-            val titles = arr.optJSONArray(1) ?: return@runCatching null
-            for (i in 0 until titles.length()) {
-                val cand = titles.optString(i).trim()
-                if (cand.isNotBlank() && ' ' !in cand && cand.length >= 4) {
-                    if (AdaptiveMemory.similarity(clean, cand) >= 0.78) return@runCatching cand
+            if (resp.code !in 200..299) {
+                if (resp.code >= 500 || resp.code == 429) networkFailed = true
+                null
+            } else {
+                val trimmed = resp.body.trim()
+                if (!trimmed.startsWith("[")) null else {
+                    val arr = JSONArray(trimmed)
+                    val titles = arr.optJSONArray(1)
+                    var match: String? = null
+                    if (titles != null) {
+                        for (i in 0 until titles.length()) {
+                            val cand = titles.optString(i).trim()
+                            if (cand.isNotBlank() && ' ' !in cand && cand.length >= 4) {
+                                if (AdaptiveMemory.similarity(clean, cand) >= 0.78) {
+                                    match = cand
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    match
                 }
             }
+        } catch (_: Throwable) {
+            networkFailed = true
             null
-        }.getOrNull()
-        if (openSearchCache.size < 256) openSearchCache[clean] = found.orEmpty()
-        return found
+        }
+        if (!networkFailed && openSearchCache.size < 256) openSearchCache[clean] = found.orEmpty()
+        return found to networkFailed
     }
 
-    internal fun queryTermScore(term: String): Int {
+    internal fun queryTermScore(term: String): Int = queryTermScoreSafe(term).first
+
+    private fun queryTermScoreSafe(term: String): Pair<Int, Boolean> {
         val clean = term.trim().trim('،', '.', '؟', '!', '؛', ':')
-        if (clean.length < 2) return 0
-        termScoreCache[clean]?.let { return it }
+        if (clean.length < 2) return 0 to false
+        termScoreCache[clean]?.let { return it to false }
         val encoded = URLEncoder.encode(clean, "UTF-8")
         val url = "https://fa.wikipedia.org/w/api.php?action=query&list=search&srlimit=2&format=json&utf8=1&srsearch=$encoded"
-        val score = runCatching {
+        var networkFailed = false
+        val score = try {
             val resp = transport.execute(
                 OnlineHttpRequest(
                     method = "GET",
@@ -888,23 +972,34 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
                     readTimeoutMs = 3500,
                 )
             )
-            if (resp.code !in 200..299) return@runCatching 0
-            val json = JSONObject(resp.body)
-            val query = json.optJSONObject("query") ?: return@runCatching 0
-            val totalHits = query.optJSONObject("searchinfo")?.optInt("totalhits", 0) ?: 0
-            val results = query.optJSONArray("search")
-            var exactBoost = 0
-            if (results != null) {
-                val targetKey = Persian.key(clean)
-                for (i in 0 until results.length()) {
-                    val title = results.optJSONObject(i)?.optString("title").orEmpty()
-                    if (Persian.key(title) == targetKey) { exactBoost = 500; break }
+            if (resp.code !in 200..299) {
+                if (resp.code >= 500 || resp.code == 429) networkFailed = true
+                0
+            } else {
+                val json = JSONObject(resp.body)
+                val query = json.optJSONObject("query")
+                if (query == null) {
+                    0
+                } else {
+                    val totalHits = query.optJSONObject("searchinfo")?.optInt("totalhits", 0) ?: 0
+                    val results = query.optJSONArray("search")
+                    var exactBoost = 0
+                    if (results != null) {
+                        val targetKey = Persian.key(clean)
+                        for (i in 0 until results.length()) {
+                            val title = results.optJSONObject(i)?.optString("title").orEmpty()
+                            if (Persian.key(title) == targetKey) { exactBoost = 500; break }
+                        }
+                    }
+                    totalHits + exactBoost
                 }
             }
-            totalHits + exactBoost
-        }.getOrDefault(0)
-        if (termScoreCache.size < 256) termScoreCache[clean] = score
-        return score
+        } catch (_: Throwable) {
+            networkFailed = true
+            0
+        }
+        if (!networkFailed && termScoreCache.size < 256) termScoreCache[clean] = score
+        return score to networkFailed
     }
 
     internal fun buildExtractiveSummary(body: String): String? {
@@ -1009,15 +1104,18 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
     private fun isReasoningModel(model: String): Boolean {
         val base = model.trim().lowercase().substringAfterLast('/')
         return base.startsWith("gpt-5") || base.startsWith("o1") || base.startsWith("o3") ||
-            base.startsWith("o4") || base.startsWith("gemini-2.5") || base.startsWith("deepseek-r1") ||
-            base.startsWith("qwq")
+            base.startsWith("o4") || base.startsWith("gemini-2.5") || base.startsWith("gemini-3") ||
+            base.startsWith("deepseek-r") || base.startsWith("qwq") || "thinking" in base
     }
 
     private fun supportsDirectMultimodalAudio(base: String, config: OnlineConfig): Boolean {
         if (!config.sendAudio || config.sttModel.isNotBlank()) return false
         val b = base.lowercase()
         val m = config.llmModel.trim().lowercase().substringAfterLast('/')
-        return "generativelanguage.googleapis.com" in b || m.startsWith("gemini")
+        return "generativelanguage.googleapis.com" in b ||
+            m.startsWith("gemini") ||
+            "audio" in m ||
+            "realtime" in m
     }
 
     private fun selectMultimodalChunks(chunks: List<ByteArray>): List<ByteArray> {
@@ -1143,7 +1241,9 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val projectsArr = JSONArray()
         for (p in req.projects.filterNot { it.is_archived }.take(200)) {
             val aliases = byProject[p.id].orEmpty().filter { it.kind == "alias" }.map { it.alias }
-            val keywords = byProject[p.id].orEmpty().filter { it.kind == "keyword" }.map { it.alias }
+            val staticKeywords = byProject[p.id].orEmpty().filter { it.kind == "keyword" }.map { it.alias }
+            val adaptive = req.adaptiveKeywords[p.id].orEmpty()
+            val keywords = (staticKeywords + adaptive).filter { it.isNotBlank() }.distinct().take(24)
             projectsArr.put(
                 JSONObject()
                     .put("id", p.id)
@@ -1177,6 +1277,8 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         val root = JSONObject()
             .put("now_local", req.now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
             .put("timezone", req.zone.id)
+            .put("today_solar", SolarDate.from(req.now.toLocalDate()).numeric())
+            .put("today_weekday", RelativeDates.days[req.now.dayOfWeek.value - 1])
             .put("locale_calendar", "persian")
             .put("weekend_days", JSONArray().put("FR"))
             .put("projects", projectsArr)
@@ -1187,6 +1289,41 @@ class OnlineClient(private val transport: OnlineTransport = HttpsUrlTransport) {
         if (!req.currentSectionId.isNullOrBlank()) root.put("current_section_id", req.currentSectionId)
         if (req.defaultDate != null) root.put("default_due_date", req.defaultDate.toString())
         return root
+    }
+
+    private fun normalizeTaskResponseJson(obj: JSONObject) {
+        if (!obj.has("tasks") && obj.optString("intent") != "create_tasks") {
+            obj.put("tasks", JSONArray())
+        }
+        if (obj.has("transcript") && !obj.isNull("transcript")) {
+            obj.put("transcript", obj.optString("transcript").replace('ي', 'ی').replace('ك', 'ک'))
+        }
+        val tasksArr = obj.optJSONArray("tasks") ?: return
+        for (i in 0 until tasksArr.length()) {
+            val t = tasksArr.optJSONObject(i) ?: continue
+            if (t.has("title") && !t.isNull("title")) {
+                t.put("title", t.optString("title").replace('ي', 'ی').replace('ك', 'ک').trim())
+            }
+            if (t.has("source_span") && !t.isNull("source_span")) {
+                t.put("source_span", t.optString("source_span").replace('ي', 'ی').replace('ك', 'ک').trim())
+            }
+        }
+    }
+
+    private fun buildVocabularyHintsJson(adaptiveWords: String, dictionary: Map<String, String>): JSONObject {
+        val out = JSONObject()
+        for ((k, v) in dictionary) {
+            if (k.isNotBlank() && v.isNotBlank()) out.put(k, v)
+        }
+        if (adaptiveWords.isNotBlank()) {
+            for (entry in adaptiveWords.split('\n')) {
+                val parts = entry.split('\t')
+                if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    out.put(parts[0].trim(), parts[1].trim())
+                }
+            }
+        }
+        return out
     }
 
     private fun appendExtendedTaskContext(target: JSONObject, req: OnlineTaskRequest) {

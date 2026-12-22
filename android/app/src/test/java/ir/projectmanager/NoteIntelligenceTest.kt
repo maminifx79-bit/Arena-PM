@@ -162,4 +162,22 @@ class NoteIntelligenceTest {
         assertTrue(titles.any { it.contains("قرارداد") }, titles.toString())
         assertTrue(analysis.extractedTasks.all { it.project == "p2" }, analysis.extractedTasks.toString())
     }
+
+    @Test fun extractsCommaSeparatedMeetingCommitments() {
+        val note = "تصمیمات جلسه: علی گزارش فروش را تا سه‌شنبه ارسال کند، سارا فاکتورها را بررسی کند و من قرارداد را فردا امضا کنم."
+        val analysis = NoteIntelligence.analyze(
+            rawBody = note,
+            title = "تصمیمات",
+            notebookName = "",
+            today = today,
+            projects = projects,
+            aliases = emptyList(),
+            sections = sections,
+            prefs = mapOf("note.spacing" to "true"),
+        )
+        val titles = analysis.extractedTasks.map { it.title }
+        assertTrue(titles.any { it.contains("گزارش") }, titles.toString())
+        assertTrue(titles.any { it.contains("فاکتور") }, titles.toString())
+        assertTrue(titles.any { it.contains("قرارداد") }, titles.toString())
+    }
 }
