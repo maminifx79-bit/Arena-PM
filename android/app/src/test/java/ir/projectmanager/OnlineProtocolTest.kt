@@ -920,6 +920,7 @@ class OnlineProtocolTest {
             offlineAlternatives = emptyList(),
             cloudAlternatives = emptyList(),
             knownTerms = emptySet(),
+            adaptiveWords = "",
         )
         assertEquals(1, calls, "Expected immediate abort after first IOException")
         assertTrue(rescued.contains("زرتشتپنجم"))
@@ -935,46 +936,72 @@ class OnlineProtocolTest {
         assertEquals(1700, onlineClient.queryTermScore("زرتشتپنجم"))
     }
 
-    @Test fun onlineFailoverPolicyHandlesMidSpeechDropAndStallAndPartialRescue() {
-        // Mid-speech network drop MUST fall back to offline even after partial speech arrived
+    @Test fun onlineFailoverPolicyHandlesMidSpeechDropAndStall() {
+        // Mid-speech network drop aborts immediately unless user already stopped
+        assertTrue(OnlineFailoverPolicy.shouldAbortForNetwork(stopped = false, networkLostFlag = true, hasNetwork = true))
+        assertTrue(OnlineFailoverPolicy.shouldAbortForNetwork(stopped = false, networkLostFlag = false, hasNetwork = false))
+        assertFalse(OnlineFailoverPolicy.shouldAbortForNetwork(stopped = true, networkLostFlag = true, hasNetwork = false))
+
+        // Post-end-of-speech and uncommitted-partial stall watchdogs
         assertTrue(
-            OnlineFailoverPolicy.shouldFallbackAfterNetworkDrop(
-                networkAvailable = false,
-                receivedAny = true,
-                explicitStop = false,
+            OnlineFailoverPolicy.isStalled(
+                stopped = false,
+                nowMs = 5000L,
+                endOfSpeechAtMs = 1500L,
+                lastPartialAtMs = 1500L,
+                hasUncommittedPartial = true,
             )
         )
-        // Explicit user stop never triggers offline fallback
+        assertTrue(
+            OnlineFailoverPolicy.isStalled(
+                stopped = false,
+                nowMs = 7000L,
+                endOfSpeechAtMs = 0L,
+                lastPartialAtMs = 2000L,
+                hasUncommittedPartial = true,
+            )
+        )
         assertFalse(
-            OnlineFailoverPolicy.shouldFallbackAfterNetworkDrop(
-                networkAvailable = false,
-                receivedAny = true,
-                explicitStop = true,
-            )
-        )
-        // Partial rescue preserves longer partial when final error occurs mid-utterance
-        assertEquals(
-            "فردا ساعت نه با سارا",
-            OnlineFailoverPolicy.partialRescueText(
-                committedText = "فردا",
-                latestPartial = "فردا ساعت نه با سارا",
-            )
-        )
-        // Stall watchdog fires when speech activity happened and no cloud updates arrive for >= 2400ms
-        assertTrue(
-            OnlineFailoverPolicy.shouldTriggerNoProgressStall(
-                hasSpeechActivity = true,
-                lastProgressMs = 1000L,
+            OnlineFailoverPolicy.isStalled(
+                stopped = false,
                 nowMs = 3500L,
-                receivedAny = true,
+                endOfSpeechAtMs = 0L,
+                lastPartialAtMs = 2000L,
+                hasUncommittedPartial = true,
+            )
+        )
+
+        // Fallback happens on network loss or non-recoverable speech errors, never after explicit stop
+        assertTrue(
+            OnlineFailoverPolicy.shouldFallbackOnFailure(
+                stopped = false,
+                errorCode = android.speech.SpeechRecognizer.ERROR_NETWORK,
+                networkLost = true,
+                hasNetwork = false,
+            )
+        )
+        assertTrue(
+            OnlineFailoverPolicy.shouldFallbackOnFailure(
+                stopped = false,
+                errorCode = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                networkLost = true,
+                hasNetwork = false,
             )
         )
         assertFalse(
-            OnlineFailoverPolicy.shouldTriggerNoProgressStall(
-                hasSpeechActivity = true,
-                lastProgressMs = 1000L,
-                nowMs = 2000L,
-                receivedAny = true,
+            OnlineFailoverPolicy.shouldFallbackOnFailure(
+                stopped = false,
+                errorCode = android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                networkLost = false,
+                hasNetwork = true,
+            )
+        )
+        assertFalse(
+            OnlineFailoverPolicy.shouldFallbackOnFailure(
+                stopped = true,
+                errorCode = android.speech.SpeechRecognizer.ERROR_NETWORK,
+                networkLost = true,
+                hasNetwork = false,
             )
         )
     }
