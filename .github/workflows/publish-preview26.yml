@@ -1,0 +1,81 @@
+name: Publish verified Preview 26 · Seamless online-offline failover, DualEngineFusion v4 & upgraded Persian AI
+on:
+  push:
+    branches: ['arena/a8999d28-arena-pm']
+    paths: ['.github/workflows/publish-preview26.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  prerelease:
+    if: github.repository == 'maminifx79-bit/Arena-PM' && github.ref == 'refs/heads/arena/a8999d28-arena-pm'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: 67641c2302136962cff21de52a2d1324674076fc
+      TAG: project-manager-26
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: scripts/verify_repo_complete.sh
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 50996885417
+          name: Project-Manager
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/preview
+      - uses: actions/download-artifact@v5
+        with:
+          run-id: 50996885417
+          name: Project-Manager-per-abi
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/preview
+      - name: Check the exact tested binaries, publish, then download and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::Failed at line $LINENO"' ERR
+          cd "$RUNNER_TEMP/preview"
+          apk=Project-Manager.apk
+          arm64=Project-Manager-arm64-v8a.apk
+          armv7=Project-Manager-armeabi-v7a.apk
+          bundle=Project-Manager.zip
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          verify() {
+            sha256sum -c SHA256SUMS.txt
+            sha256sum -c SHA256SUMS-abi.txt
+            for f in "$apk" "$arm64" "$armv7"; do
+              "$signer" verify --print-certs "$f"
+            done
+          }
+          verify
+          test "$(gh api "repos/$GH_REPO/actions/runs/50991268754" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/51003546092" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          test "$(gh api "repos/$GH_REPO/actions/runs/50996885417" --jq '.head_sha + ":" + .conclusion')" = "$BUILD_SHA:success"
+          gh api "repos/$GH_REPO/actions/runs/50996885417/jobs?per_page=100" > jobs.json
+          jq -e '[.jobs[] | select(.conclusion == "success") | .name] | contains(["build", "locked-reminder (30)", "locked-reminder (33)", "locked-reminder (34)", "locked-reminder (35)", "locked-reminder (36)", "signed-access (28)", "signed-access (33)", "signed-access (34)", "instrumented / instrumented (28)", "instrumented / instrumented (30)", "instrumented / instrumented (34)", "offline-check (30)", "offline-check (35)", "signed-install (28)", "signed-install (30)", "signed-install (33)", "signed-install (34)", "signed-install (35)", "signed-install (36)", "signed-audit (30, default, 3029, mixed)", "signed-audit (30, google_apis, 3029, mixed)", "signed-audit (30, default, 3029, touch)", "signed-audit (35, google_apis_ps16k, 3517, mixed)", "signed-audit (35, google_apis_ps16k, 3517, touch)"])' jobs.json
+          zip -0 "$bundle" "$apk" SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$BUILD_SHA"
+          test "$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)" = true
+          gh release upload "$TAG" "$arm64" "$armv7" "$apk" "$bundle" SHA256SUMS.txt SHA256SUMS-abi.txt --clobber
+          gh release download "$TAG" --dir downloaded -p "$arm64" -p "$armv7" -p "$apk" -p "$bundle" -p SHA256SUMS.txt -p SHA256SUMS-abi.txt
+          cd downloaded
+          verify
+          unzip -t "$bundle"
+          unzip -p "$bundle" "$apk" | cmp - "$apk"
+          unzip -p "$bundle" SHA256SUMS.txt | cmp - SHA256SUMS.txt
+          gh release view "$TAG" --json body --jq .body | awk '/^### فایل‌ها/{exit} {print}' > notes.md
+          {
+            echo "### فایل‌ها، حجم و SHA-256 دقیق بیلد (\`67641c2\`)"
+            echo ""
+            for f in "$arm64" "$armv7" "$apk"; do
+              sz=$(stat -c %s "$f")
+              h=$(sha256sum "$f" | awk '{print $1}')
+              echo "- \`$f\`: \`$sz\` بایت · SHA-256: \`$h\`"
+              echo "::notice::$f size=$sz sha256=$h" >&2
+            done
+          } >> notes.md
+          gh release edit "$TAG" --notes-file notes.md

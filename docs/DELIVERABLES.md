@@ -35,6 +35,7 @@
 - `.github/workflows/publish-preview23.yml`
 - `.github/workflows/publish-preview24.yml`
 - `.github/workflows/publish-preview25.yml`
+- `.github/workflows/publish-preview26.yml`
 - `.github/workflows/publish-preview9.yml`
 - `.github/workflows/recheck3.yml`
 - `.github/workflows/recheck6.yml`
