@@ -245,20 +245,38 @@ internal object PersianModel {
 
     fun trimExtractedCache(context: Context, level: Int) {
         val appContext = context.applicationContext
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
+            // RAM pressure while foregrounded: release native models in memory without deleting disk extracts
+            // so a subsequent voice tap does not thrash CPU/flash by re-extracting 200 MB.
+            cleanup.launch {
+                lock.withLock {
+                    if (activeSession) return@withLock
+                    shenavaJob?.cancelAndJoin()
+                    shenavaJob = null
+                    loadedShenava?.release()
+                    loadedShenava = null
+                    if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+                        loaded?.close()
+                        loaded = null
+                    }
+                }
+            }
+            return
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             uiHiddenTrimJob?.cancel()
             uiHiddenTrimJob = null
             cleanup.launch { clearExtractedCache(appContext, includeVosk = true) }
         } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            // Immediately drop the ~106 MB Shenava extract (re-extracted asynchronously on next speech);
-            // debounce Vosk (~101 MB) by 3s so brief focus switches stay instant while leaving the app frees all ~207 MB.
-            cleanup.launch { clearExtractedCache(appContext, includeVosk = false) }
+            // Wait 20s in background before reclaiming Shenava (~106 MB) and 60s before reclaiming Vosk (~101 MB),
+            // cancelled immediately if the user returns to the app. Avoids thrashing during brief switches.
             uiHiddenTrimJob?.cancel()
             uiHiddenTrimJob = cleanup.launch {
-                delay(3000)
+                delay(20_000)
+                clearExtractedCache(appContext, includeVosk = false)
+                delay(40_000)
                 clearExtractedCache(appContext, includeVosk = true)
             }
         }
