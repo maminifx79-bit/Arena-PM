@@ -283,15 +283,17 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val withReminder = remember(alarms) { alarms.mapTo(HashSet(alarms.size.coerceAtLeast(4))) { it.task_id } }
     val mySections = remember(sectionsByProject, selected) { selected?.let { sectionsByProject[it] }.orEmpty() }
     val archivesVisible = project != null && showArchive
-    val index by produceState(
-        remember { TaskIndex(emptyList(), emptyList(), false) },
-        all, sections, archivesVisible
-    ) {
-        value = if (all.size <= 400) TaskIndex(all, sections, archivesVisible)
-        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            TaskIndex(all, sections, archivesVisible)
+    val syncIndex = remember(all, sections, archivesVisible) {
+        if (all.size <= 400) TaskIndex(all, sections, archivesVisible) else null
+    }
+    val asyncIndex by produceState<TaskIndex?>(null, all, sections, archivesVisible) {
+        if (all.size > 400) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                TaskIndex(all, sections, archivesVisible)
+            }
         }
     }
+    val index = syncIndex ?: asyncIndex ?: remember { TaskIndex(emptyList(), emptyList(), false) }
     val active = index.active
     val open = index.open
     val late = remember(index,iso) { open.filter { it.due_date != null && it.due_date < iso } }
@@ -310,14 +312,20 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     val cachedKeys = cachedSearch?.takeIf { (tag, _) ->
         tag.first === index && tag.second === names && tag.third === bySection
     }?.second
-    val searchResults by produceState(active, page, search, index, cachedKeys) {
-        value = if (page != Page.SEARCH || search.isBlank()) active
-        else if (cachedKeys == null) emptyList()
-        else if (active.size <= 400) index.search(cachedKeys, search)
-        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            index.search(cachedKeys, search)
+    val syncSearchResults = remember(page, search, index, names, bySection, cachedKeys) {
+        if (page != Page.SEARCH || search.isBlank()) active
+        else if (active.size <= 400) index.search(cachedKeys ?: index.searchKeys(names, bySection), search)
+        else null
+    }
+    val asyncSearchResults by produceState<List<Task>?>(null, page, search, index, cachedKeys) {
+        if (page == Page.SEARCH && search.isNotBlank() && active.size > 400) {
+            value = if (cachedKeys == null) emptyList()
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                index.search(cachedKeys, search)
+            }
         }
     }
+    val searchResults = syncSearchResults ?: asyncSearchResults ?: emptyList()
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
     val colors = MaterialTheme.colorScheme

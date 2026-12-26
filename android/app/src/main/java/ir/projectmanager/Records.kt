@@ -150,7 +150,7 @@ abstract class Records {
         val due = task.due_at_utc ?: return
         addReminders(offsets.distinct().map { offset ->
             val targetAt = due + offset * 60_000L
-            existing[offset]?.takeIf { it.reminder_at_utc == targetAt } ?: Reminder(
+            existing[offset] ?: Reminder(
                 task_id = task.id,
                 reminder_at_utc = targetAt,
                 reminder_type = if (offset == 0) "at_time" else "before",

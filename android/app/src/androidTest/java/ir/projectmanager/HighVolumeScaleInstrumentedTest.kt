@@ -105,7 +105,7 @@ class HighVolumeScaleInstrumentedTest {
             val loadedTasks = source.records().tasksIncludingTrash().first()
             assertEquals(5000, loadedTasks.size)
             assertEquals(50, source.notes().activeReminders().size)
-            assertTrue(source.records().activeReminders().size >= 400)
+            assertEquals(375, source.records().activeReminders().size)
 
             val exportOut = ByteArrayOutputStream()
             val exportMs = measureTimeMillis { Backup.export(source, exportOut) }
@@ -118,6 +118,7 @@ class HighVolumeScaleInstrumentedTest {
             assertEquals(200, target.records().projects().first().size)
             assertEquals(400, target.records().sections().first().size)
             assertEquals(50, target.notes().activeReminders().size)
+            assertEquals(375, target.records().activeReminders().size)
 
             val csvOut = ByteArrayOutputStream()
             Backup.csv(target, projects = false, output = csvOut)
