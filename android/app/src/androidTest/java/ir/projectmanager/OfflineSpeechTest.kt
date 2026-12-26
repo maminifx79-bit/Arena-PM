@@ -61,7 +61,8 @@ class OfflineSpeechTest {
         }
     }
 
-    @Test fun speechModelsUseCacheDirAndSweepLegacyAndClearCleanly() = runBlocking {
+    @Test fun speechModelsUseCacheDirAndSweepLegacyAndClearCleanly() {
+        runBlocking {
         val defaultRoot = PersianModel.defaultRoot(context)
         assertTrue(defaultRoot.absolutePath.startsWith(context.cacheDir.absolutePath))
 
@@ -97,6 +98,7 @@ class OfflineSpeechTest {
             legacyShenava.deleteRecursively()
             orphanTmp.deleteRecursively()
             PersianModel.clearExtractedCache(context, includeVosk = true)
+        }
         }
     }
 }

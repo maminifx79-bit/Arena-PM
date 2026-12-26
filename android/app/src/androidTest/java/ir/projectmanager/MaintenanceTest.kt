@@ -52,7 +52,8 @@ class MaintenanceTest {
         } finally { db.close() }
     }
 
-    @Test fun pruneAutoBackupsAndTrimHistoryAndCompactStorage() = runBlocking {
+    @Test fun pruneAutoBackupsAndTrimHistoryAndCompactStorage() {
+        runBlocking {
         val ctx: Context = ApplicationProvider.getApplicationContext()
         val folder = File(ctx.filesDir, "backups").apply { mkdirs() }
         val now = 2_000_000_000_000L
@@ -100,6 +101,7 @@ class MaintenanceTest {
             db.close()
             ctx.deleteDatabase(dbName)
             listOf(old, f1, f2, f3, tmp).forEach { it.delete() }
+        }
         }
     }
 }
