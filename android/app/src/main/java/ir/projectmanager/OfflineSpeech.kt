@@ -135,8 +135,8 @@ internal object PersianModel {
                 return null
             }
             val digests = mutableMapOf<String, String>()
-            ZipInputStream(stream.buffered(65536)).use { zip ->
-                val buf = ByteArray(65536)
+            ZipInputStream(stream.buffered(16384)).use { zip ->
+                val buf = ByteArray(16384)
                 while (true) {
                     val item = zip.nextEntry ?: break
                     val name = item.name.substringAfterLast('/')
@@ -145,13 +145,13 @@ internal object PersianModel {
                     out.parentFile?.mkdirs()
                     val md = MessageDigest.getInstance("SHA-256")
                     var chunks = 0
-                    out.outputStream().buffered(65536).use { dst ->
+                    out.outputStream().buffered(16384).use { dst ->
                         val dis = DigestInputStream(zip, md)
                         while (true) {
                             val n = dis.read(buf)
                             if (n <= 0) break
                             dst.write(buf, 0, n)
-                            if ((++chunks and 0x7F) == 0) Thread.yield()
+                            if ((++chunks and 0xFF) == 0) Thread.yield()
                         }
                     }
                     digests[name] = md.digest().joinToString("") { "%02x".format(it) }
@@ -170,7 +170,7 @@ internal object PersianModel {
     private fun openShenava(context: Context): OfflineRecognizer? {
         return try {
             try {
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
             } catch (_: Throwable) {}
             val dir = shenavaFiles(context) ?: return null
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 2)
