@@ -195,6 +195,13 @@ class MainActivity : ComponentActivity() {
 
 val palette = listOf(0xFF00866C, 0xFF7563BB, 0xFFD47545, 0xFF3678BA, 0xFFC04D75).map { Color(it) }
 val priorities get() = linkedMapOf("none" to tr("No priority", "بدون اولویت"), "low" to tr("Low", "پایین"), "normal" to tr("Normal", "عادی"), "high" to tr("High", "بالا"), "urgent" to tr("Urgent", "فوری"))
+private fun priorityRank(priority: String): Int = when (priority) {
+    "low" -> 1
+    "normal" -> 2
+    "high" -> 3
+    "urgent" -> 4
+    else -> 0
+}
 private enum class Page(private val en: String, private val fa: String,val glyph: ImageVector) {
     TODAY("Today", "امروز",Icons.Rounded.Today), FUTURE("Upcoming", "پیش رو",Icons.Rounded.DateRange), INBOX("Inbox", "ورودی",Icons.Rounded.Inbox),
     SEARCH("Search", "جست‌وجو",Icons.Rounded.Search), PROJECTS("Projects", "پروژه‌ها",Icons.Rounded.GridView),
@@ -272,14 +279,25 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
         }
     }
     val bySection = remember(sections) { sections.associateBy { it.id } }
-    val withReminder = remember(alarms) { alarms.map { it.task_id }.toSet() }
-    val mySections = sections.filter { it.project_id == selected }
+    val sectionsByProject = remember(sections) { sections.groupBy { it.project_id } }
+    val withReminder = remember(alarms) { alarms.mapTo(HashSet(alarms.size.coerceAtLeast(4))) { it.task_id } }
+    val mySections = remember(sectionsByProject, selected) { selected?.let { sectionsByProject[it] }.orEmpty() }
     val archivesVisible = project != null && showArchive
-    val index = remember(all,sections,archivesVisible) { TaskIndex(all,sections,archivesVisible) }
+    val index by produceState(
+        remember { TaskIndex(emptyList(), emptyList(), false) },
+        all, sections, archivesVisible
+    ) {
+        value = if (all.size <= 400) TaskIndex(all, sections, archivesVisible)
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            TaskIndex(all, sections, archivesVisible)
+        }
+    }
     val active = index.active
     val open = index.open
     val late = remember(index,iso) { open.filter { it.due_date != null && it.due_date < iso } }
     val names = remember(projects) { projects.associateBy { it.id } }
+    val activeProjects = remember(projects) { projects.filter { !it.is_archived } }
+    val archivedProjects = remember(projects) { projects.filter { it.is_archived } }
     var cachedSearch by remember { mutableStateOf<Pair<Triple<TaskIndex, Map<String, Project>, Map<String, Section>>, List<String>>?>(null) }
     LaunchedEffect(index, names, bySection, page) {
         if (page == Page.SEARCH) {
@@ -289,13 +307,15 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
             cachedSearch = Triple(index, names, bySection) to keys
         }
     }
-    val searchResults = remember(page, search, index, names, bySection, cachedSearch) {
-        if (page != Page.SEARCH || search.isBlank()) active
-        else {
-            val cached = cachedSearch?.takeIf { (tag, _) ->
-                tag.first === index && tag.second === names && tag.third === bySection
-            }?.second
-            index.search(cached ?: index.searchKeys(names, bySection), search)
+    val cachedKeys = cachedSearch?.takeIf { (tag, _) ->
+        tag.first === index && tag.second === names && tag.third === bySection
+    }?.second
+    val searchResults by produceState(active, page, search, index, cachedKeys) {
+        value = if (page != Page.SEARCH || search.isBlank()) active
+        else if (cachedKeys == null) emptyList()
+        else if (active.size <= 400) index.search(cachedKeys, search)
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            index.search(cachedKeys, search)
         }
     }
     val scope = rememberCoroutineScope()
@@ -333,7 +353,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     } }
     val progress = remember(filtered) { filtered.count { it.is_completed } }
     val visible = remember(filtered,page,showDone) { if (page == Page.TRASH || page == Page.FINISHED || page == Page.SEARCH) filtered else filtered.filter { it.status != "ARCHIVED" && (showDone || !it.is_completed) } }
-    val list = remember(visible,page,prioritySort) { if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorities.keys.indexOf(it.priority) } else visible }
+    val list = remember(visible,page,prioritySort) { if (prioritySort && page != Page.FUTURE) visible.sortedByDescending { priorityRank(it.priority) } else visible }
     val byGroup = remember(list,project) { if (project == null) emptyMap() else list.groupBy { it.section_id } }
     val count = filtered.size - progress
     val title = project?.displayName ?: if (page == Page.TODAY && day != today) shortDate(day,today) else page.label
@@ -341,9 +361,11 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
     fun complete(task: Task) {
         scope.launch {
             dao.setCompleted(task.id,!task.is_completed)
+            (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
             snack.currentSnackbarData?.dismiss()
             if (snack.showSnackbar(if (task.is_completed) tr("Task reopened", "کار دوباره باز شد") else tr("Task completed", "کار انجام شد"), tr("Undo", "برگردان"),duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 dao.setCompleted(task.id,task.is_completed)
+                (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
             }
         }
     }
@@ -451,10 +473,9 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                             }
                         }
                         horizontalDividerItem()
-                        listOf(false,true).forEach { archive ->
-                            val group = projects.filter { it.is_archived == archive }
+                        listOf(false to activeProjects, true to archivedProjects).forEach { (archive, group) ->
                             if (group.isNotEmpty() || !archive) item { Header(if (archive) tr("Archive", "بایگانی") else tr("My projects", "پروژه‌های من"),group.size) }
-                            items(group,key = { it.id }) { p ->
+                            items(group,key = { it.id }, contentType = { "project" }) { p ->
                                 val n = index.counts[p.id] ?: 0
                                 Row(Modifier.fillMaxWidth().clickable { selected = p.id }.heightIn(min = 58.dp),verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.Tag,null,tint = palette[p.color])
@@ -471,12 +492,12 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                         val displayLate = page == Page.TODAY && today == day && late.isNotEmpty()
                         if (displayLate) {
                             item { Header(tr("Overdue", "عقب‌افتاده"),late.size,true) }
-                            items(late,key = { it.id }) { task -> TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
+                            items(late,key = { it.id }, contentType = { "task" }) { task -> TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                         }
                         if (project != null) {
                             val loose = byGroup[null].orEmpty()
                             if (loose.isNotEmpty()) item { Header(if (mySections.isEmpty()) tr("Tasks", "کارها") else tr("No section", "بدون سکشن"),loose.size) }
-                            items(loose,key = { it.id }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
+                            items(loose,key = { it.id }, contentType = { "task" }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                             for (s in mySections.filter { !it.archived || showArchive }) {
                                 val rows = byGroup[s.id].orEmpty()
                                 item(key = "s:${s.id}") {
@@ -484,7 +505,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                                         folded = if (s.id in folded) folded - s.id else folded + s.id
                                     },{ initial = s.id; capture = false },{ sectionDraft = s to it },dao)
                                 }
-                                if (s.id !in folded) items(rows,key = { it.id }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
+                                if (s.id !in folded) items(rows,key = { it.id }, contentType = { "task" }) { task -> TaskLine(task,project,null,task.id in withReminder,today,false,{ draft = task },{ complete(task) }) }
                             }
                             if (!project.is_archived) item {
                                 TextButton({ sectionDraft = Section(project_id = project.id,name = "") to false },Modifier.testTag("addSection")) {
@@ -501,7 +522,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                                     else -> tr("Tasks", "کارها")
                                 }
                                 item { Header(heading, rows.size) }
-                                items(rows,key = { it.id }) { task ->
+                                items(rows,key = { it.id }, contentType = { "task" }) { task ->
                                     TaskLine(task,names[task.project_id],bySection[task.section_id]?.name,task.id in withReminder,today,page == Page.TRASH,{ if (page == Page.TRASH) trashItem = task else draft = task },{
                                         if (page == Page.TRASH) scope.launch { dao.trash(task.id,false); ctx.refreshAlerts() } else complete(task)
                                     })

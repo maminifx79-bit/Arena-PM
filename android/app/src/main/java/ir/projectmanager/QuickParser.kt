@@ -431,10 +431,11 @@ object QuickParser {
     }
 
     private data class Hit(val id: String, val text: String, val explicit: Boolean, val score: Int)
-    private fun projectHits(text: String, projects: List<Vocabulary>): List<Hit> {
+    private fun projectHits(text: String, index: VocabularyIndex): List<Hit> {
+        if (index.projects.isEmpty()) return emptyList()
         // Anchor to complete words so a project called «کار» never matches «کارخانه».
         val words = text.replace("#", " # ").split(' ').filter(String::isNotBlank)
-        val spans = mutableMapOf<String,String>()
+        val spans = LinkedHashMap<String,String>(words.size * 4)
         for (i in words.indices) {
             var compact = ""
             for (j in i..minOf(i + 6, words.lastIndex)) {
@@ -442,25 +443,43 @@ object QuickParser {
                 spans[compact] = words.subList(i,j+1).joinToString(" ")
             }
         }
-        return projects.mapNotNull { p ->
-            val names = p.names.mapNotNull { spans[Persian.key(it)] }
-                .ifEmpty {
-                    val looseSpans = spans.entries.associate { (k,v) -> Persian.looseKey(k) to v }
-                    p.names.mapNotNull { looseSpans[Persian.looseKey(it)] }
-                }
-            val best = names.maxByOrNull { it.length }
+        val bestExact = HashMap<String, String>()
+        val bestLoose = HashMap<String, String>()
+        val keywordHits = HashMap<String, MutableSet<String>>()
+        val inferredHits = HashMap<String, MutableSet<String>>()
+        for ((spanKey, spanText) in spans) {
+            index.exactNameIdsByKey[spanKey]?.forEach { pid ->
+                val prev = bestExact[pid]
+                if (prev == null || spanText.length > prev.length) bestExact[pid] = spanText
+            }
+            val looseKey = Persian.looseKey(spanKey)
+            index.looseNameIdsByKey[looseKey]?.forEach { pid ->
+                val prev = bestLoose[pid]
+                if (prev == null || spanText.length > prev.length) bestLoose[pid] = spanText
+            }
+            index.keywordIdsByKey[spanKey]?.forEach { pid ->
+                keywordHits.getOrPut(pid) { HashSet() }.add(spanText)
+            }
+            index.inferredIdsByKey[spanKey]?.forEach { pid ->
+                inferredHits.getOrPut(pid) { HashSet() }.add(spanText)
+            }
+        }
+        val touched = HashSet<String>(bestExact.size + bestLoose.size + keywordHits.size + inferredHits.size)
+        touched.addAll(bestExact.keys)
+        touched.addAll(bestLoose.keys)
+        touched.addAll(keywordHits.keys)
+        touched.addAll(inferredHits.keys)
+        if (touched.isEmpty()) return emptyList()
+        return touched.map { pid ->
+            val best = bestExact[pid] ?: bestLoose[pid]
             if (best != null) {
                 val marked = text.contains("#$best") || text.contains("پروژه $best") || text.contains("برای $best")
                 // Keep ordinary nouns in the title, e.g. «خرید نان» or «نظافت خانه».
-                Hit(p.id,best,true,if (marked) 1000 else 500)
+                Hit(pid, best, true, if (marked) 1000 else 500)
             } else {
-                val keys = p.keywords.mapNotNull { spans[Persian.key(it)] }.distinct()
-                val inferred = p.inferred.mapNotNull { spans[Persian.key(it)] }.distinct()
-                when {
-                    keys.isNotEmpty() -> Hit(p.id,"",false,100 + keys.size.coerceAtMost(100))
-                    inferred.isNotEmpty() -> Hit(p.id,"",false,inferred.size.coerceAtMost(50))
-                    else -> null
-                }
+                val keys = keywordHits[pid]
+                if (!keys.isNullOrEmpty()) Hit(pid, "", false, 100 + keys.size.coerceAtMost(100))
+                else Hit(pid, "", false, inferredHits.getValue(pid).size.coerceAtMost(50))
             }
         }.sortedWith(compareByDescending<Hit> { it.score }.thenByDescending { it.text.length })
     }
@@ -483,14 +502,15 @@ object QuickParser {
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null, schedulePrefs: Map<String,String>? = null): List<Suggestion> {
-        val discourse = Discourse(projects,sections,currentProject,initialSection)
+        val index = VocabularyIndex(projects, sections)
+        val discourse = Discourse.withIndex(index,currentProject,initialSection)
         val rawInput = if (voice) SpeechText.normalizeColloquial(input) else SpeechText.normalizeCompounds(input)
         val transcript = (if (voice) SpeechText.taskBatch(rawInput,discourse.destinationKeys) else rawInput).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")
         val parts = split(discourse.prepare(corrected), discourse.sectionKeys) { chunk ->
-            Discourse(projects, sections, currentProject, initialSection).route(chunk)
+            Discourse.withIndex(index, currentProject, initialSection).route(chunk)
         }
         var seriesDay: LocalDate? = null
         var seriesOwner: Triple<String?,String?,String?>? = null
@@ -510,7 +530,7 @@ object QuickParser {
             if (voice && SpeechText.ghostTask(text)) return@mapIndexedNotNull null
             val warnings = mutableListOf<String>()
             if ("بعدا" in text.split(' ') || text.contains("باهاش")) warnings += "زمان یا مخاطب را بررسی کنید"
-            val hits = if (route.pinned) emptyList() else projectHits(text,projects)
+            val hits = if (route.pinned) emptyList() else projectHits(text,index)
             val best = hits.firstOrNull()
             val tied = best != null && hits.drop(1).any { it.score == best.score && !(it.text.isNotEmpty() && best.text != it.text && best.text.contains(it.text)) }
             val owner = when {
@@ -522,8 +542,8 @@ object QuickParser {
             if (tied) warnings += "پروژه را انتخاب کنید"
             if (route.warning.isNotEmpty()) warnings += route.warning
             var chosenSection = route.section
-            if (chosenSection == null && sections.isNotEmpty()) {
-                val secCandidates = sections.filter { !it.archived && (owner == null || it.project_id == owner) }
+            if (chosenSection == null && index.availableSections.isNotEmpty()) {
+                val secCandidates = owner?.let { index.sectionsByProject[it].orEmpty() } ?: index.availableSections
                 val secRegex = Regex("(?<!\\S)(?:(?:در|توی|تو|داخل|برای) )?(?:سکشن|بخش|قسمت|section) +(\\S+(?: +\\S+){0,2})")
                 for (sm in secRegex.findAll(text)) {
                     val tailWords = sm.groupValues[1].trim().split(' ')

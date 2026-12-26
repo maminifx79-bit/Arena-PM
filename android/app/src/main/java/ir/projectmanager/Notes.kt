@@ -14,7 +14,7 @@ data class Note(@PrimaryKey val id: String = newId(), val book: String? = null, 
     fun label() = title.ifBlank { body.trimStart().take(64).substringBefore('\n').ifBlank { tr("Untitled note", "یادداشت بدون عنوان") } }
 }
 
-data class NoteAlarm(val id: String,val remind: Long)
+data class NoteAlarm(val id: String, val remind: Long, val updated_at: Long = 0L)
 
 class StaleNote : IllegalStateException()
 
@@ -24,8 +24,8 @@ abstract class Notes {
     @Query("SELECT * FROM notes WHERE id=:id") abstract suspend fun get(id: String): Note?
     @Query("SELECT id,book,title,substr(body,1,64) AS body,pinned,remind,updated_at FROM notes WHERE remind IS NOT NULL ORDER BY remind")
     abstract fun withReminder(): Flow<List<Note>>
-    @Query("SELECT id,remind FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract suspend fun activeReminders(): List<NoteAlarm>
-    @Query("SELECT id,remind FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract fun alarms(): Flow<List<NoteAlarm>>
+    @Query("SELECT id,remind,updated_at FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract suspend fun activeReminders(): List<NoteAlarm>
+    @Query("SELECT id,remind,updated_at FROM notes WHERE remind IS NOT NULL ORDER BY id") abstract fun alarms(): Flow<List<NoteAlarm>>
     @Query("SELECT id,book,title,substr(body,1,160) AS body,pinned,remind,updated_at FROM notes WHERE :query='' OR instr(replace(replace(replace(replace(lower(title),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 OR instr(replace(replace(replace(replace(lower(body),'ي','ی'),'ك','ک'),'‌',''),' ',''),:query)>0 ORDER BY pinned DESC,updated_at DESC")
     protected abstract fun matching(query: String): Flow<List<Note>>
     fun list(query: String = ""): Flow<List<Note>> = matching(query.trim().lowercase(java.util.Locale.ROOT)

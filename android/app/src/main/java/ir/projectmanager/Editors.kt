@@ -81,12 +81,14 @@ private fun Form(title: String, enabled: Boolean, close: (Boolean) -> Unit, pers
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     fun submit(remove: Boolean) {
         if (saving) return
         saving = true
         scope.launch {
             try {
                 persist(remove)
+                (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
                 close(remove)
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -390,8 +392,13 @@ internal fun reminderPermissions(showChannels: Boolean = false, revision: Int = 
             val blocked = if (showChannels && allowed) {
                 val profile = ctx.alertProfile()
                 val active = alertKinds.keys.map(profile::channel)
-                ctx.getSystemService(android.app.NotificationManager::class.java).notificationChannels
-                    .filter { it.id in active && it.importance == android.app.NotificationManager.IMPORTANCE_NONE }
+                val manager = ctx.getSystemService(android.app.NotificationManager::class.java)
+                manager.notificationChannels.filter {
+                    it.id in active && (
+                        it.importance == android.app.NotificationManager.IMPORTANCE_NONE ||
+                            (android.os.Build.VERSION.SDK_INT >= 28 && it.group?.let { gid -> manager.getNotificationChannelGroup(gid)?.isBlocked == true } == true)
+                        )
+                }
             } else emptyList()
             val hasMic = showChannels && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE)
             fun granted(permission: String) = ctx.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED

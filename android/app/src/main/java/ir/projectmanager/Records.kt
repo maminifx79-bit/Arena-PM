@@ -129,8 +129,8 @@ abstract class Records {
     @Insert protected abstract suspend fun link(tag: TaskTag)
     @Insert protected abstract suspend fun log(history: History)
 
-    @Query("UPDATE reminders SET reminder_at_utc=:next, reminder_type='snoozed' WHERE id=:id AND reminder_at_utc=:previous AND is_enabled=1")
-    abstract suspend fun snooze(id: String, previous: Long, next: Long): Int
+    @Query("UPDATE reminders SET reminder_at_utc=:next, reminder_type='snoozed', created_at=:now WHERE id=:id AND reminder_at_utc=:previous AND is_enabled=1")
+    abstract suspend fun snooze(id: String, previous: Long, next: Long, now: Long = System.currentTimeMillis()): Int
     @Query("SELECT * FROM reminders WHERE task_id=:id")
     abstract suspend fun reminders(id: String): List<Reminder>
     @Query("DELETE FROM reminders WHERE task_id=:id")
@@ -148,8 +148,15 @@ abstract class Records {
         val existing = retained.associateBy { it.offset_minutes }
         clearReminders(task.id)
         val due = task.due_at_utc ?: return
-        addReminders(offsets.distinct().map { offset -> existing[offset] ?: Reminder(task_id = task.id,
-            reminder_at_utc = due + offset * 60_000L, reminder_type = if (offset == 0) "at_time" else "before", offset_minutes = offset) })
+        addReminders(offsets.distinct().map { offset ->
+            val targetAt = due + offset * 60_000L
+            existing[offset]?.takeIf { it.reminder_at_utc == targetAt } ?: Reminder(
+                task_id = task.id,
+                reminder_at_utc = targetAt,
+                reminder_type = if (offset == 0) "at_time" else "before",
+                offset_minutes = offset,
+            )
+        })
     }
 
     @Transaction

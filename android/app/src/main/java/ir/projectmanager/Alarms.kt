@@ -29,20 +29,46 @@ private fun Context.action(row: Reminder, verb: String, minutes: Int = 0): Pendi
     return PendingIntent.getBroadcast(this,0,intent,PendingIntent.FLAG_IMMUTABLE)
 }
 
-internal fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10, sampleProfile: AlertProfile? = null): Boolean {
+internal fun NotificationManager.channelDeliverable(channelId: String): Boolean {
+    val channel = getNotificationChannel(channelId) ?: return true
+    if (channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+    if (Build.VERSION.SDK_INT >= 28) {
+        val groupId = channel.group
+        if (groupId != null && getNotificationChannelGroup(groupId)?.isBlocked == true) return false
+    }
+    return true
+}
+
+internal fun NotificationManager.makeNotificationRoom(keepTag: String?, maxActive: Int = 18) {
+    val active = runCatching { activeNotifications }.getOrNull() ?: return
+    if (active.size < maxActive) return
+    val removable = active
+        .filter { it.tag != keepTag }
+        .sortedBy { it.postTime }
+    val need = active.size - (maxActive - 1)
+    for (item in removable.take(need)) {
+        cancel(item.tag, item.id)
+    }
+}
+
+internal fun Context.postReminder(task: Task? = null, row: Reminder? = null, location: String = "", snooze: Int = 10, sampleProfile: AlertProfile? = null, silent: Boolean = false): Boolean {
     if (!notificationsAllowed()) return false
     val notifications = getSystemService(NotificationManager::class.java)
     val urgent = task?.priority == "urgent"
     val profile = if (task == null && sampleProfile != null) sampleProfile else alertProfile()
     val channel = ensureAlertChannel(if (urgent) "urgent" else "reminders",profile)
-    if (notifications.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    if (!notifications.channelDeliverable(channel)) return false
     val content = if (task == null) tr("Project Manager test notification", "اعلان آزمایشی Project Manager") else listOf(location,task.due_time?.faDigits().orEmpty()).filter { it.isNotBlank() }.joinToString("  ·  ")
     val builder = NotificationCompat.Builder(this,channel).setOnlyAlertOnce(false).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setCategory(NotificationCompat.CATEGORY_REMINDER).lockScreen(this,channel,profile.publicText)
         .setContentTitle(task?.title ?: tr("Reminders are on", "یادآورها فعال‌اند")).setContentText(content)
         .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(if (task == null) tr("Reminders are on", "یادآورها فعال‌اند") else content.ifBlank { tr("Task reminder", "یادآور کار") }).bigText(task?.title ?: content)).setContentIntent(openReminder(task?.id)).setAutoCancel(true)
-    if (row != null) builder.addAction(0,tr("Done", "انجام شد"),action(row,"complete"))
-        .addAction(0,tr("Snooze $snooze min", "$snooze دقیقه بعد").faDigits(),action(row,"snooze",snooze))
+    if (silent) builder.setSilent(true)
+    if (row != null) {
+        builder.addAction(0,tr("Done", "انجام شد"),action(row,"complete"))
+            .addAction(0,tr("Snooze $snooze min", "$snooze دقیقه بعد").faDigits(),action(row,"snooze",snooze))
+        notifications.makeNotificationRoom(row.id)
+    }
     return try { notifications.notify(row?.id ?: "sample",1,builder.build()); true } catch (_: SecurityException) { false }
 }
 

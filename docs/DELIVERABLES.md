@@ -62,6 +62,7 @@
 - `android/app/src/androidTest/java/ir/projectmanager/EditingRegressionTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/ForegroundLaunchTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/GuideSoundTest.kt`
+- `android/app/src/androidTest/java/ir/projectmanager/HighVolumeScaleInstrumentedTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/LanguageTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/MaintenanceTest.kt`
 - `android/app/src/androidTest/java/ir/projectmanager/NoteUiTest.kt`
@@ -176,6 +177,7 @@
 - `android/app/src/test/java/ir/projectmanager/EndpointTest.kt`
 - `android/app/src/test/java/ir/projectmanager/ForegroundRefreshTest.kt`
 - `android/app/src/test/java/ir/projectmanager/GoldenCaptureTest.kt`
+- `android/app/src/test/java/ir/projectmanager/HighVolumeSimulationTest.kt`
 - `android/app/src/test/java/ir/projectmanager/HybridMergerTest.kt`
 - `android/app/src/test/java/ir/projectmanager/LocalCommandTest.kt`
 - `android/app/src/test/java/ir/projectmanager/NoteIntelligenceTest.kt`

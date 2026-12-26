@@ -48,4 +48,35 @@ class ReminderCenterTest {
             runBlocking { dao.trash(task.id,true); db.notes().remove(note.id) }
         }
     }
+
+    @Test fun pastDueShowsTruthfulDeliveryStatus() {
+        val db = rule.activity.store
+        val dao = db.records()
+        val pastAt = System.currentTimeMillis() - 120_000L
+        val notifiedTask = Task(title = "کار اعلان‌شده", due_at_utc = pastAt)
+        val unnotifiedTask = Task(title = "کار اعلان‌نشده", due_at_utc = pastAt - 1000L)
+        try {
+            lateinit var notifiedId: String
+            runBlocking {
+                dao.save(notifiedTask, emptyList(), emptyList(), listOf(0))
+                dao.save(unnotifiedTask, emptyList(), emptyList(), listOf(0))
+                notifiedId = dao.reminders(notifiedTask.id).single().id
+                rule.activity.getSharedPreferences("alarm-queue", android.content.Context.MODE_PRIVATE)
+                    .edit().putLong("t:$notifiedId", -pastAt).commit()
+                AlertLedger.snapshot(rule.activity)
+            }
+            rule.onNodeWithContentDescription("Reminders").performClick()
+            rule.waitUntil(8000) {
+                rule.onAllNodesWithText(notifiedTask.title).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithText(unnotifiedTask.title).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithText("Notified").assertExists()
+            rule.onNodeWithText("Not notified").assertExists()
+        } finally {
+            runBlocking {
+                dao.trash(notifiedTask.id, true)
+                dao.trash(unnotifiedTask.id, true)
+            }
+        }
+    }
 }

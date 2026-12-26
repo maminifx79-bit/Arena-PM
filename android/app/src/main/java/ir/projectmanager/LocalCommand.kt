@@ -130,9 +130,14 @@ internal data class LocalCommand(
         if (target.isBlank()) return emptyList()
         val key = Persian.key(target)
         val loose = Persian.looseKey(target)
-        val exact = pool.filter { Persian.key(it.title) == key }
+        val exact = ArrayList<Task>()
+        val sub = ArrayList<Task>()
+        for (task in pool) {
+            val tk = Persian.key(task.title)
+            if (tk == key) exact.add(task)
+            else if (tk.contains(key) || Persian.looseKey(task.title).contains(loose)) sub.add(task)
+        }
         if (exact.isNotEmpty()) return exact
-        val sub = pool.filter { Persian.key(it.title).contains(key) || Persian.looseKey(it.title).contains(loose) }
         if (sub.isNotEmpty()) return sub.sortedBy { Persian.looseKey(it.title) != loose }
         val stopWords = setOf("رو", "را", "به", "با", "از", "در", "تو", "توی", "برای", "کار", "تسک", "من", "اون", "این", "همون", "دیگه", "قبلی", "جدیده", "مال")
         val rawTokens = target.split(' ').map(Persian::looseKey).filter { it.length >= 2 }
@@ -148,7 +153,17 @@ internal data class LocalCommand(
         val rawWords = target.split(' ').map { it.trim() }.filter { it.length >= 2 }
         val queryWords = rawWords.filter { Persian.looseKey(it) !in stopWords }.ifEmpty { rawWords }
         if (queryWords.isEmpty()) return emptyList()
-        return pool.mapNotNull { task ->
+        val queryJoined = queryWords.joinToString(" ")
+        val queryLooseChars = HashSet<Char>().apply {
+            for (qw in queryWords) for (c in Persian.looseKey(qw)) add(c)
+        }
+        val candidates = if (pool.size > 1500 && queryLooseChars.isNotEmpty()) {
+            pool.filter { task ->
+                val tl = Persian.looseKey(task.title)
+                tl.any { it in queryLooseChars }
+            }
+        } else pool
+        return candidates.mapNotNull { task ->
             val titleWords = task.title.split(' ').map { it.trim() }.filter { it.length >= 2 }
             if (titleWords.isEmpty()) return@mapNotNull null
             val matchedScore = queryWords.sumOf { qw ->
@@ -157,7 +172,7 @@ internal data class LocalCommand(
                     if (sim >= 0.66) sim else 0.0
                 }
             } / queryWords.size.toDouble()
-            val wholeSim = AdaptiveMemory.similarity(queryWords.joinToString(" "), task.title)
+            val wholeSim = AdaptiveMemory.similarity(queryJoined, task.title)
             val best = maxOf(matchedScore, if (wholeSim >= 0.68) wholeSim else 0.0)
             if (best >= 0.54) task to best else null
         }.sortedByDescending { it.second }.take(5).map { it.first }
@@ -204,8 +219,13 @@ internal data class LocalCommand(
         }.sortedByDescending { it.second }.take(5).map { it.first }
     }
 
-    private fun rankProjects(needle: String, pool: List<Project>, aliases: List<Alias>): List<Project> {
-        val byProject = aliases.filter { it.kind == "alias" }.groupBy { it.project_id }
+    private fun rankProjects(
+        needle: String,
+        pool: List<Project>,
+        aliases: List<Alias>,
+        pregrouped: Map<String, List<Alias>>? = null,
+    ): List<Project> {
+        val byProject = pregrouped ?: aliases.filter { it.kind == "alias" }.groupBy { it.project_id }
         val key = Persian.key(needle)
         val loose = Persian.looseKey(needle)
         val exact = pool.filter { p ->
@@ -227,10 +247,9 @@ internal data class LocalCommand(
     private fun lookupProjectId(
         rawName: String?,
         activeProjects: List<Project>,
-        aliases: List<Alias>,
+        byProject: Map<String, List<Alias>>,
     ): String? {
         val dest = rawName?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val byProject = aliases.filter { it.kind == "alias" }.groupBy { it.project_id }
         val k = Persian.key(dest)
         val l = Persian.looseKey(dest)
         return activeProjects.firstOrNull { p ->
@@ -246,12 +265,14 @@ internal data class LocalCommand(
 
     fun resolveDestination(projects: List<Project>, aliases: List<Alias>, sections: List<Section>): LocalCommand {
         val activeProjects = projects.filter { it.deleted_at == null && !it.is_archived }
-        val resolvedMoveToId = deleteProjectMoveToId?.takeIf { id -> activeProjects.any { it.id == id } }
-            ?: lookupProjectId(deleteProjectMoveTo, activeProjects, aliases)
-        val resolvedSecProjId = sectionProjectId?.takeIf { id -> activeProjects.any { it.id == id } }
-            ?: lookupProjectId(sectionProjectName, activeProjects, aliases)
-        val resolvedQueryProjId = queryProjectId?.takeIf { id -> activeProjects.any { it.id == id } }
-            ?: lookupProjectId(queryProjectName, activeProjects, aliases)
+        val activeIds = activeProjects.mapTo(HashSet(activeProjects.size.coerceAtLeast(4))) { it.id }
+        val byProject = aliases.filter { it.kind == "alias" }.groupBy { it.project_id }
+        val resolvedMoveToId = deleteProjectMoveToId?.takeIf { it in activeIds }
+            ?: lookupProjectId(deleteProjectMoveTo, activeProjects, byProject)
+        val resolvedSecProjId = sectionProjectId?.takeIf { it in activeIds }
+            ?: lookupProjectId(sectionProjectName, activeProjects, byProject)
+        val resolvedQueryProjId = queryProjectId?.takeIf { it in activeIds }
+            ?: lookupProjectId(queryProjectName, activeProjects, byProject)
 
         if (clearProject) {
             return copy(
@@ -262,8 +283,8 @@ internal data class LocalCommand(
                 queryProjectId = resolvedQueryProjId,
             )
         }
-        val resolvedProjId = destinationProjectId?.takeIf { id -> activeProjects.any { it.id == id } }
-            ?: lookupProjectId(destinationProject, activeProjects, aliases)
+        val resolvedProjId = destinationProjectId?.takeIf { it in activeIds }
+            ?: lookupProjectId(destinationProject, activeProjects, byProject)
         val activeSections = sections.filter { !it.archived }
         val resolvedSec = if (clearSection) null else {
             destinationSectionId?.takeIf { sid -> activeSections.any { it.id == sid } }

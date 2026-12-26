@@ -1,18 +1,90 @@
 package ir.projectmanager
 
+internal class VocabularyIndex(val projects: List<Vocabulary>, sections: List<Section>) {
+    val projectIds: Set<String> = HashSet<String>(projects.size.coerceAtLeast(4)).apply {
+        for (p in projects) add(p.id)
+    }
+    val availableSections: List<Section> = sections.filter { !it.archived && it.project_id in projectIds }
+    val sectionsByProject: Map<String, List<Section>> = availableSections.groupBy { it.project_id }
+    val sectionKeys: Set<String>
+    val looseSectionKeys: Set<String>
+    val sectionKeysByProject: Map<String, Set<String>>
+    val looseSectionKeysByProject: Map<String, Set<String>>
+
+    val projectNames: Map<String, List<String>>
+    val looseProjectNames: Map<String, List<String>>
+    val exactNameIdsByKey: Map<String, List<String>>
+    val looseNameIdsByKey: Map<String, List<String>>
+    val keywordIdsByKey: Map<String, List<String>>
+    val inferredIdsByKey: Map<String, List<String>>
+
+    init {
+        val secExactAll = HashSet<String>(availableSections.size.coerceAtLeast(4))
+        val secLooseAll = HashSet<String>(availableSections.size.coerceAtLeast(4))
+        val secExactProj = HashMap<String, MutableSet<String>>()
+        val secLooseProj = HashMap<String, MutableSet<String>>()
+        for (s in availableSections) {
+            val k = Persian.key(s.name)
+            val lk = Persian.looseKey(s.name)
+            secExactAll.add(k)
+            secLooseAll.add(lk)
+            secExactProj.getOrPut(s.project_id) { HashSet() }.add(k)
+            secLooseProj.getOrPut(s.project_id) { HashSet() }.add(lk)
+        }
+        sectionKeys = secExactAll
+        looseSectionKeys = secLooseAll
+        sectionKeysByProject = secExactProj
+        looseSectionKeysByProject = secLooseProj
+
+        val pNames = HashMap<String, MutableList<String>>(projects.size * 2)
+        val lpNames = HashMap<String, MutableList<String>>(projects.size * 2)
+        val kw = HashMap<String, MutableList<String>>(projects.size * 2)
+        val inf = HashMap<String, MutableList<String>>(projects.size * 4)
+        for (p in projects) {
+            val pid = p.id
+            for (n in p.names) {
+                pNames.getOrPut(Persian.key(n)) { ArrayList(2) }.add(pid)
+                lpNames.getOrPut(Persian.looseKey(n)) { ArrayList(2) }.add(pid)
+            }
+            for (k in p.keywords) {
+                kw.getOrPut(Persian.key(k)) { ArrayList(2) }.add(pid)
+            }
+            for (i in p.inferred) {
+                inf.getOrPut(Persian.key(i)) { ArrayList(2) }.add(pid)
+            }
+        }
+        projectNames = pNames
+        looseProjectNames = lpNames
+        exactNameIdsByKey = pNames
+        looseNameIdsByKey = lpNames
+        keywordIdsByKey = kw
+        inferredIdsByKey = inf
+    }
+}
+
 /** One instance per review. An explicit destination outlives pauses but never the next project header. */
-internal class Discourse(private val projects: List<Vocabulary>, sections: List<Section>,
-                         private val current: String?, initial: String?) {
-    private val available = sections.filter { s -> !s.archived && projects.any { it.id == s.project_id } }
-    private val projectNames = projects.flatMap { p -> p.names.map { Persian.key(it) to p.id } }.groupBy({it.first},{it.second})
-    private val looseProjectNames = projects.flatMap { p -> p.names.map { Persian.looseKey(it) to p.id } }.groupBy({it.first},{it.second})
+internal class Discourse private constructor(
+    private val index: VocabularyIndex,
+    private val current: String?,
+    initial: String?,
+) {
+    constructor(projects: List<Vocabulary>, sections: List<Section>, current: String?, initial: String?) :
+        this(VocabularyIndex(projects, sections), current, initial)
+
+    companion object {
+        internal fun withIndex(index: VocabularyIndex, current: String?, initial: String?) = Discourse(index, current, initial)
+    }
+
+    private val available get() = index.availableSections
+    private val projectNames get() = index.projectNames
+    private val looseProjectNames get() = index.looseProjectNames
     val destinationKeys get() = projectNames.keys
-    val sectionKeys get() = available.map { Persian.key(it.name) }.toSet()
+    val sectionKeys get() = index.sectionKeys
     private var proposed: String? = null
     private var uncertain = false
     private val spelling = mutableMapOf<String,String>()
     private var owner = current
-    private var section = available.find { it.id == initial && it.project_id == current }?.id
+    private var section = (current?.let { index.sectionsByProject[it] } ?: available).find { it.id == initial && it.project_id == current }?.id
     private var locked = section != null
     private var problem = ""
     private val header = Regex("^(?:(?:حالا|خب|بریم سراغ|بریم روی|بعدی|و|برای|واسه|داخل|در|تو|توی|روی) )*+(پروژه(?: ی)? +|# *|سکشن +|section +|بخش +|/ *|قسمت +)")
@@ -128,10 +200,16 @@ internal class Discourse(private val projects: List<Vocabulary>, sections: List<
                 val destination = match ?: proposed ?: break
                 text = rest.removePrefix(destination).trimStart().removePrefix("تسک ").removePrefix("کار ")
             } else {
-                val candidates = available.filter { owner == null || it.project_id == owner }
-                val name = prefix(rest,candidates.map { Persian.key(it.name) }.toSet())
-                    ?: prefix(rest,candidates.map { Persian.looseKey(it.name) }.toSet(), loose = true)
-                val found = candidates.singleOrNull { name != null && (Persian.key(it.name) == Persian.key(name) || Persian.looseKey(it.name) == Persian.looseKey(name)) }
+                val candidates = owner?.let { index.sectionsByProject[it].orEmpty() } ?: available
+                val exactSet = owner?.let { index.sectionKeysByProject[it].orEmpty() } ?: index.sectionKeys
+                val looseSet = owner?.let { index.looseSectionKeysByProject[it].orEmpty() } ?: index.looseSectionKeys
+                val name = prefix(rest, exactSet)
+                    ?: prefix(rest, looseSet, loose = true)
+                val found = if (name == null) null else {
+                    val nk = Persian.key(name)
+                    val nlk = Persian.looseKey(name)
+                    candidates.singleOrNull { Persian.key(it.name) == nk || Persian.looseKey(it.name) == nlk }
+                }
                 section = null
                 if (found == null || (locked && owner == null)) {
                     problem = "سکشن را انتخاب کنید"

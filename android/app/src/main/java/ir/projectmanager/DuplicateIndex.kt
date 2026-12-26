@@ -15,7 +15,7 @@ internal class DuplicateIndex(tasks: List<Task>) {
             return common > 0 && 5*common >= 4*(a+b-common)
         }
     }
-    private val groups = mutableMapOf<Pair<String?,String?>,MutableList<Title>>()
+    private val groups = HashMap<Pair<String?,String?>,MutableList<Title>>()
     init {
         for (task in tasks) if (!task.is_completed && task.deleted_at == null) {
             groups.getOrPut(task.project_id to task.due_date) { mutableListOf() }.add(Title(task.title))
@@ -31,5 +31,20 @@ internal class DuplicateIndex(tasks: List<Task>) {
         val candidates = groups[project to day] ?: return false
         val value = Title(title)
         return candidates.any { it.matches(value) }
+    }
+    fun matches(project: String?, day: String?, title: String, seen: MutableMap<Pair<String?,String?>,MutableList<Title>>): Boolean {
+        val value = Title(title)
+        val key = project to day
+        val existing = groups[key]
+        if (existing != null && existing.any { it.matches(value) }) return false
+        val batch = seen.getOrPut(key) { mutableListOf() }
+        if (batch.any { it.matches(value) }) return false
+        batch.add(value)
+        return true
+    }
+    internal fun newBatchChecker(): BatchChecker = BatchChecker(this)
+    internal class BatchChecker(private val base: DuplicateIndex) {
+        private val seen = HashMap<Pair<String?,String?>,MutableList<Title>>()
+        fun addIfDistinct(project: String?, day: String?, title: String): Boolean = base.matches(project, day, title, seen)
     }
 }

@@ -4,12 +4,17 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.util.JsonWriter
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.util.zip.ZipEntry
@@ -21,46 +26,76 @@ import org.json.JSONObject
 object Backup {
     private const val MAX = 50 * 1024 * 1024
     private val tables = listOf("projects", "project_aliases", "sections", "tasks", "subtasks", "reminders", "tags", "task_tags", "task_history", "notebooks", "notes")
-    private fun rows(sql: SupportSQLiteDatabase, table: String): JSONArray {
-        require(table in tables)
-        return sql.query("SELECT * FROM `$table`").use { cursor ->
-            val result = JSONArray()
-            while (cursor.moveToNext()) {
-                val row = JSONObject()
-                cursor.columnNames.forEachIndexed { index, name ->
-                    row.put(name, when (cursor.getType(index)) {
-                        Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
-                        Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
-                        Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
-                        Cursor.FIELD_TYPE_STRING -> cursor.getString(index)
-                        else -> error("unsupported field")
-                    })
-                }
-                result.put(row)
-            }
-            result
+    private class BoundedOutputStream(out: OutputStream, private val limit: Int) : FilterOutputStream(out) {
+        var count = 0
+            private set
+        override fun write(b: Int) {
+            count += 1
+            require(count <= limit)
+            out.write(b)
         }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            count += len
+            require(count <= limit)
+            out.write(b, off, len)
+        }
+        override fun close() { out.flush() }
+    }
+
+    private fun streamRows(sql: SupportSQLiteDatabase, table: String, writer: JsonWriter): Int {
+        require(table in tables)
+        var total = 0
+        writer.beginArray()
+        sql.query("SELECT * FROM `$table`").use { cursor ->
+            val names = cursor.columnNames
+            while (cursor.moveToNext()) {
+                total++
+                writer.beginObject()
+                for (index in names.indices) {
+                    writer.name(names[index])
+                    when (cursor.getType(index)) {
+                        Cursor.FIELD_TYPE_NULL -> writer.nullValue()
+                        Cursor.FIELD_TYPE_INTEGER -> writer.value(cursor.getLong(index))
+                        Cursor.FIELD_TYPE_FLOAT -> writer.value(cursor.getDouble(index))
+                        Cursor.FIELD_TYPE_STRING -> writer.value(cursor.getString(index))
+                        else -> error("unsupported field")
+                    }
+                }
+                writer.endObject()
+            }
+        }
+        writer.endArray()
+        return total
     }
 
     suspend fun export(db: Store, output: OutputStream) {
         val counts = JSONObject()
-        val data = db.withTransaction {
-            val root = JSONObject()
-            for (table in tables) {
-                val array = rows(db.openHelper.readableDatabase, table)
-                counts.put(table, array.length())
-                root.put(table, array)
-            }
-            root
-        }.toString().toByteArray()
-        val manifest = JSONObject().put("format_version",3).put("app_version","1.0.0")
-            .put("created_at", Instant.now().toString()).put("timezone","Asia/Tehran").put("counts",counts)
-            .put("checksums",JSONObject().put("data.json",data.sha256())).toString().toByteArray()
-        require(data.size + manifest.size <= MAX)
+        val digest = MessageDigest.getInstance("SHA-256")
         ZipOutputStream(output).use { zip ->
-            for ((name,bytes) in listOf("manifest.json" to manifest,"data.json" to data)) {
-                zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("data.json"))
+            val bounded = BoundedOutputStream(zip, MAX)
+            val digestStream = DigestOutputStream(bounded, digest)
+            db.withTransaction {
+                val sql = db.openHelper.readableDatabase
+                val writer = JsonWriter(OutputStreamWriter(digestStream, Charsets.UTF_8))
+                writer.beginObject()
+                for (table in tables) {
+                    writer.name(table)
+                    counts.put(table, streamRows(sql, table, writer))
+                }
+                writer.endObject()
+                writer.flush()
             }
+            digestStream.flush()
+            zip.closeEntry()
+            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            val manifest = JSONObject().put("format_version",3).put("app_version","1.0.0")
+                .put("created_at", Instant.now().toString()).put("timezone","Asia/Tehran").put("counts",counts)
+                .put("checksums",JSONObject().put("data.json",sha)).toString().toByteArray()
+            require(bounded.count + manifest.size <= MAX)
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(manifest)
+            zip.closeEntry()
         }
     }
 
@@ -138,13 +173,15 @@ object Backup {
             val localSnoozes = mutableMapOf<String,Long>()
             val tagIds = mutableMapOf<String,String>()
             for (table in tables) {
-                val columns = sql.query("SELECT * FROM `$table` LIMIT 0").use { it.columnNames.toSet() }
+                val colList = sql.query("SELECT * FROM `$table` LIMIT 0").use { it.columnNames.toList() }
+                val hasUpdatedAt = "updated_at" in colList
+                val values = ContentValues(colList.size)
                 val items = data.getJSONArray(table)
                 for (index in 0 until items.length()) {
                     val row = items.getJSONObject(index)
-                    require(row.keys().asSequence().toSet() == columns)
-                    val values = ContentValues()
-                    for (name in columns) {
+                    require(row.length() == colList.size && colList.all { row.has(it) })
+                    values.clear()
+                    for (name in colList) {
                         when (val value = row.get(name)) {
                             JSONObject.NULL -> values.putNull(name)
                             is String -> values.put(name,value)
@@ -177,7 +214,7 @@ object Backup {
                         }
                         "task_tags" -> tagIds[row.getString("tag_id")]?.let { values.put("tag_id",it) }
                     }
-                    if (!replace && "updated_at" in columns) {
+                    if (!replace && hasUpdatedAt) {
                         val id = row.getString("id")
                         val old = sql.query("SELECT updated_at FROM `$table` WHERE id=?", arrayOf(id)).use { if (it.moveToFirst()) it.getLong(0) else null }
                         if (old != null) {
@@ -207,6 +244,10 @@ object Backup {
             sql.query("SELECT 1 FROM tasks t JOIN sections s ON s.id=t.section_id WHERE t.project_id IS NOT s.project_id LIMIT 1").use { require(!it.moveToFirst()) }
             sql.query("PRAGMA foreign_key_check").use { require(!it.moveToFirst()) }
         }
+        if ((context.applicationContext as? ProjectManagerApp)?.store === db) {
+            AlertLedger.markImportedSettled(context, db, System.currentTimeMillis())
+            context.refreshAlerts()
+        }
         db.invalidationTracker.refreshVersionsAsync()
     }
 
@@ -217,40 +258,43 @@ object Backup {
             return "\"$safe\""
         }
         val readable = db.openHelper.readableDatabase
-        val items = rows(readable, if (projects) "projects" else "tasks")
         val projectNames = if (projects) emptyMap() else buildMap {
-            val allProjects = rows(readable, "projects")
-            for (i in 0 until allProjects.length()) {
-                val p = allProjects.getJSONObject(i)
-                put(p.getString("id"), p.optString("name"))
+            readable.query("SELECT id, name FROM projects").use { c ->
+                while (c.moveToNext()) put(c.getString(0), c.getString(1).orEmpty())
             }
         }
         val sectionNames = if (projects) emptyMap() else buildMap {
-            val allSections = rows(readable, "sections")
-            for (i in 0 until allSections.length()) {
-                val s = allSections.getJSONObject(i)
-                put(s.getString("id"), s.optString("name"))
+            readable.query("SELECT id, name FROM sections").use { c ->
+                while (c.moveToNext()) put(c.getString(0), c.getString(1).orEmpty())
             }
         }
+        val tehran = java.time.ZoneId.of("Asia/Tehran")
         output.bufferedWriter(Charsets.UTF_8).use { out ->
             out.write("\uFEFF")
             out.write(if (projects) tr("Name,Description,Created,Solar Hijri date\r\n", "نام,توضیحات,تاریخ ایجاد,تاریخ شمسی\r\n") else tr("Title,Project,Section,Status,Priority,Gregorian date,Solar Hijri date,Time\r\n", "عنوان,پروژه,سکشن,وضعیت,اولویت,تاریخ میلادی,تاریخ شمسی,ساعت\r\n"))
-            for (i in 0 until items.length()) {
-                val item = items.getJSONObject(i)
-                if (!item.isNull("deleted_at")) continue
-                fun field(key: String) = if (item.isNull(key)) "" else item.getString(key)
-                val date = if (projects) Instant.ofEpochMilli(item.getLong("created_at")).atZone(java.time.ZoneId.of("Asia/Tehran")).toLocalDate()
-                    else field("due_date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
-                val dates = listOf(date?.toString().orEmpty(),date?.let { SolarDate.from(it).numeric() }.orEmpty())
-                val fields = if (projects) listOf(field("name"),field("description")) + dates else
-                    listOf(
-                        field("title"),
-                        field("project_id").let { projectNames[it] ?: it },
-                        field("section_id").let { sectionNames[it] ?: it },
-                        field("status"),
-                        field("priority")
-                    ) + dates + field("due_time")
-                out.write(fields.joinToString(",") { quote(it) } + "\r\n")
+            val query = if (projects) {
+                "SELECT name, description, created_at FROM projects WHERE deleted_at IS NULL"
+            } else {
+                "SELECT title, project_id, section_id, status, priority, due_date, due_time FROM tasks WHERE deleted_at IS NULL"
+            }
+            readable.query(query).use { cursor ->
+                while (cursor.moveToNext()) {
+                    fun col(idx: Int) = if (cursor.isNull(idx)) "" else cursor.getString(idx).orEmpty()
+                    val date = if (projects) {
+                        Instant.ofEpochMilli(cursor.getLong(2)).atZone(tehran).toLocalDate()
+                    } else {
+                        col(5).takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
+                    }
+                    val dates = listOf(date?.toString().orEmpty(), date?.let { SolarDate.from(it).numeric() }.orEmpty())
+                    val fields = if (projects) listOf(col(0), col(1)) + dates else listOf(
+                        col(0),
+                        col(1).let { projectNames[it] ?: it },
+                        col(2).let { sectionNames[it] ?: it },
+                        col(3),
+                        col(4)
+                    ) + dates + col(6)
+                    out.write(fields.joinToString(",") { quote(it) } + "\r\n")
+                }
             }
         }
     }

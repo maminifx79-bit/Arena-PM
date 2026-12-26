@@ -92,7 +92,10 @@ internal fun Suggestion.joinWith(next: Suggestion): Suggestion? {
         tags = (tags + next.tags).distinct(),priority = if (priority == "none") next.priority else priority)
 }
 
-internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
+internal fun canAutoFile(rows: List<Suggestion>, tasks: List<Task>): Boolean =
+    canAutoFile(rows, DuplicateIndex(tasks))
+
+internal fun canAutoFile(rows: List<Suggestion>, index: DuplicateIndex): Boolean {
     // Do not skip the one-tap correction when a short call and a compatible
     // non-contact fragment could still be a single instruction.
     if (rows.size == 2 && rows.first().joinWith(rows.last()) != null) {
@@ -102,7 +105,7 @@ internal fun canAutoFile(rows: List<Suggestion>,tasks: List<Task>): Boolean {
             next.title.startsWith("جلسه ") || next.title.endsWith(" بنویسم")
         if (contact(rows.first()) && !contact(next) && !independent) return false
     }
-    val existing = DuplicateIndex(tasks)
+    val existing = index.newBatchChecker()
     return rows.size in 1..30 && rows.all { r ->
         val destination = r.project ?: r.newProject?.let(Persian::key)
         val key = Persian.key(r.title)
@@ -185,7 +188,7 @@ private class CapturePreview(
 internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDay: LocalDate?, current: String?,
              projects: List<Project>, aliases: List<Alias>, tasks: List<Task>, sections: List<Section>, initial: String?, prefs: Map<String,String>, close: () -> Unit,
              dictation: @Composable (Boolean, (String) -> Unit) -> Dictation = { continuous, receive ->
-                 val (names, hintTokens) = remember(projects,aliases,sections,tasks) {
+                 val (names, hintTokens) = remember(projects,aliases,sections) {
                      val base = projects.flatMap { p ->
                          val trimmed = p.name.trim()
                          val stripped = when {
@@ -310,12 +313,17 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                     }
                 }
                 val suggestions = QuickParser.parse(typed,today,vocabulary.value,current,defaultDay,sections,initial,compact,voice = voiceInput,now = LocalTime.now(zone),schedulePrefs = schedulePrefs)
-                openKeys.value // Warm the duplicate index off the UI thread before showing cards.
-                CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,tasks))
+                val dupIndex = openKeys.value // Warm the duplicate index off the UI thread before showing cards.
+                CapturePreview(suggestions = suggestions,automatic = voiceInput && canAutoFile(suggestions,dupIndex))
             }
         }
     }
     val activeOnline = onlineOutcome?.takeIf { !speech.listening && typed == onlineOutcomeSource }
+    val onlineAuto by produceState(false, activeOnline, openKeys, voiceInput) {
+        value = if (activeOnline != null && voiceInput && activeOnline.command == null) {
+            withContext(Dispatchers.Default) { canAutoFile(activeOnline.suggestions, openKeys.value) }
+        } else false
+    }
     val preview = if (activeOnline != null) {
         CapturePreview(
             command = activeOnline.command,
@@ -323,7 +331,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
             projectTargets = activeOnline.projectTargets,
             sectionTargets = activeOnline.sectionTargets,
             suggestions = activeOnline.suggestions,
-            automatic = voiceInput && activeOnline.command == null && canAutoFile(activeOnline.suggestions, tasks),
+            automatic = onlineAuto,
         )
     } else slot.value
     val command = preview?.command
@@ -414,6 +422,7 @@ internal fun QuickAdd(spoken: Boolean, today: LocalDate, zone: ZoneId, defaultDa
                         }
                         if (updates.isNotEmpty()) dao.storeSettings(updates)
                     }
+                    (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
                     saved(receipt)
                 }.onFailure { failure = if (automatic) tr("Auto-filing stopped. Check for duplicates or an invalid destination.", "ثبت خودکار متوقف شد. مقصد یا کار تکراری را بررسی کنید.") else tr("Could not save. Check the project name, archive and time.", "ذخیره نشد. نام پروژه، بایگانی و زمان را بررسی کنید."); busy = false }
         }

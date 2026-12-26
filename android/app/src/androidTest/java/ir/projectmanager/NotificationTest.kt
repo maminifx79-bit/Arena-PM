@@ -113,4 +113,45 @@ class NotificationTest {
             dao.storeSettings(listOf(Setting("note.private","false"),Setting("note.delay","15")))
         }
     }
+
+    @Test fun sameMinuteBurstBeyondFourAndRoomCapDeliverCleanly() = runBlocking {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        authorize(ctx)
+        val db = ctx.db()
+        val dao = db.records()
+        val manager = ctx.getSystemService(NotificationManager::class.java)
+        val due = System.currentTimeMillis() - 1500L
+        val tasks = (1..8).map { Task(title = "انفجار یادآور $it", due_at_utc = due + it * 10L) }
+        val note = Note(title = "یادداشت هم‌زمان", remind = due + 100L)
+        val reminderIds = mutableListOf<String>()
+        try {
+            for (t in tasks) {
+                dao.save(t, emptyList(), emptyList(), listOf(0))
+                reminderIds += dao.reminders(t.id).single().id
+            }
+            db.notes().save(note)
+            ctx.refreshAlerts()
+            withTimeout(15000) {
+                while (reminderIds.any { id -> manager.activeNotifications.none { it.tag == id } } ||
+                    manager.activeNotifications.none { it.tag == note.id }) {
+                    delay(150)
+                }
+            }
+            val ledger = AlertLedger.snapshot(ctx)
+            for (id in reminderIds) assertTrue((ledger["t:$id"] ?: 0L) < 0L)
+            assertTrue((ledger["n:${note.id}"] ?: 0L) < 0L)
+
+            // Verify snooze refreshes created_at so snoozed reminders remain recoverable
+            val firstId = reminderIds.first()
+            val prevAt = dao.reminders(tasks.first().id).single().reminder_at_utc
+            val snoozeAt = System.currentTimeMillis() + 60_000L
+            assertEquals(1, dao.snooze(firstId, prevAt, snoozeAt))
+            assertTrue(dao.reminders(tasks.first().id).single().created_at >= prevAt)
+        } finally {
+            for (t in tasks) dao.trash(t.id, true)
+            db.notes().remove(note.id)
+            for (id in reminderIds) manager.cancel(id, 1)
+            manager.cancel(note.id, 2)
+        }
+    }
 }

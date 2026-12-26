@@ -15,7 +15,7 @@ internal data class AlarmPlan(val next: Long?, val due: List<Ticket>, val armed:
                     armed[row.key] = row.at
                     next = minOf(next ?: row.at,row.at)
                 } else if (row.at >= now - GRACE && (previous[row.key] == row.at ||
-                        row.created != null && row.created <= row.at && row.created >= now - 60_000L)) {
+                        row.created != null && row.at >= row.created - 60_000L && row.created >= now - 60_000L)) {
                     // The clock can cross the deadline between a new transaction and
                     // its first Room observer. Never revive an imported old backlog.
                     overdue += row

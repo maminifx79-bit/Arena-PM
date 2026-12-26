@@ -15,7 +15,10 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class AlertEntry(val key: String, val at: Long, val title: String, val kind: String,
                               val task: Task? = null, val noteId: String? = null)
@@ -26,7 +29,12 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
                    settings: () -> Unit, openNote: (String) -> Unit, select: (Task) -> Unit) {
     BackHandler(onBack = close)
     val ctx = LocalContext.current
-    val notifications = reminderPermissions()?.allowed
+    val scope = rememberCoroutineScope()
+    val permissions = reminderPermissions(showChannels = true)
+    val notifications = permissions?.allowed
+    val blockedChannels = permissions?.blocked.orEmpty()
+    val ledger by AlertLedger.flow.collectAsState()
+    LaunchedEffect(ctx) { withContext(Dispatchers.IO) { AlertLedger.snapshot(ctx) } }
     val notes by remember(ctx) { ctx.db().notes().withReminder() }.collectAsState(emptyList())
     val byId = remember(tasks) { tasks.associateBy { it.id } }
     val entries = remember(alarms,byId,notes) {
@@ -44,6 +52,10 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
     LaunchedEffect(Unit) { while (true) { delay(15000); now = System.currentTimeMillis() } }
     val split = entries.indexOfFirst { it.at > now }.let { if (it == -1) entries.size else it }
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val upcoming = entries.subList(split,entries.size)
+    val past = entries.subList(0,split).asReversed()
+    val hasPendingPast = past.any { ledger[it.key] != -it.at }
+    var retrying by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -52,19 +64,45 @@ fun ReminderCenter(alarms: List<Reminder>, tasks: List<Task>, zone: ZoneId, clos
             }
             HorizontalDivider()
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("reminderList")) {
-                if (notifications == false) item { Text(tr("Notifications are off. Enable them in Settings.", "اعلان‌ها خاموش‌اند. از تنظیمات اجازه دهید."),color = MaterialTheme.colorScheme.error) }
+                if (notifications == false || blockedChannels.isNotEmpty()) item {
+                    Text(tr("Notifications or channels are blocked. Enable them in Settings.", "اعلان‌ها یا کانال اعلان مسدود است. از تنظیمات اجازه دهید."),
+                        Modifier.padding(vertical = 8.dp),color = MaterialTheme.colorScheme.error)
+                }
+                if (hasPendingPast && notifications != false && blockedChannels.isEmpty()) item {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Some past alerts were not delivered yet.", "برخی یادآورهای گذشته هنوز اعلان نشده‌اند."),
+                            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        TextButton({
+                            if (!retrying) {
+                                retrying = true
+                                scope.launch {
+                                    try { withContext(Dispatchers.IO) { ctx.refreshAlerts() } }
+                                    finally { retrying = false }
+                                }
+                            }
+                        }, enabled = !retrying, modifier = Modifier.testTag("retryPendingAlerts")) {
+                            Text(tr("Retry now", "تلاش مجدد"))
+                        }
+                    }
+                }
                 if (entries.isEmpty()) item { Text(tr("Set a reminder on a task or note.", "برای کار یا یادداشت خود یادآور بگذارید."),Modifier.padding(vertical = 20.dp)) }
-                val upcoming = entries.subList(split,entries.size)
-                val past = entries.subList(0,split).asReversed()
-                for ((name,rows) in listOf(tr("Upcoming", "پیش رو") to upcoming,tr("Past due • Still open", "زمان گذشته • هنوز باز") to past)) {
+                for ((isPast, pair) in listOf(false to (tr("Upcoming", "پیش رو") to upcoming), true to (tr("Past due • Still open", "زمان گذشته • هنوز باز") to past))) {
+                    val (name, rows) = pair
                     if (rows.isNotEmpty()) item { Text(name,Modifier.padding(vertical = 10.dp),color = MaterialTheme.colorScheme.primary) }
                     items(rows,key = { it.key }) { row ->
                         val whenDue = Instant.ofEpochMilli(row.at).atZone(zone)
+                        val notified = ledger[row.key] == -row.at
+                        val statusLabel = if (!isPast) "" else if (notified) tr("Notified", "اعلان ارسال شده") else tr("Not notified", "اعلان ارسال نشده")
                         Column(Modifier.fillMaxWidth().clickable {
                             if (row.task != null) select(row.task) else row.noteId?.let(openNote)
                         }.padding(vertical = 10.dp)) {
                             Text(row.title,style = MaterialTheme.typography.bodyLarge)
-                            Text(row.kind + "  ·  " + whenDue.toLocalDate().displayDate() + "  ·  " + whenDue.format(clock).faDigits(),color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(listOf(row.kind, whenDue.toLocalDate().displayDate(), whenDue.format(clock).faDigits()).joinToString("  ·  "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (statusLabel.isNotEmpty()) {
+                                Text(statusLabel, style = MaterialTheme.typography.labelSmall,
+                                    color = if (notified) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
+                            }
                         }
                         HorizontalDivider()
                     }

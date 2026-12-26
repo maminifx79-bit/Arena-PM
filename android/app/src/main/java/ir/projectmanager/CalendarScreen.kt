@@ -22,7 +22,11 @@ fun CalendarScreen(selected: LocalDate, tasks: List<Task>, mode: Int, changeMode
     val saturday = TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY)
     val start = if (mode == 1) selected.with(saturday) else first.with(saturday)
     val weeks = if (mode == 1) 1 else (ChronoUnit.DAYS.between(start,next).toInt()+6)/7
-    val daysWithTasks = tasks.filterNot { it.is_completed }.mapNotNull { it.due_date }.toSet()
+    val daysWithTasks = remember(tasks) {
+        HashSet<String>().apply {
+            for (t in tasks) if (!t.is_completed && t.due_date != null) add(t.due_date)
+        }
+    }
     fun target(delta: Long): LocalDate? {
         val day = when(mode) {
             0 -> selected.plusDays(delta)

@@ -179,10 +179,15 @@ private fun NoteEditor(original: Note,books: List<Notebook>,dao: Notes,prefs: Ma
         lock.lock()
         try {
             if (!exit && (busy || row == last)) return
-            if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) dao.removeDraft(last)
-            else if (row != last) {
+            if (remove || (exit && row.body.isBlank() && row.title.isBlank() && row.remind == null)) {
+                dao.removeDraft(last)
+                if (last.remind != null) (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
+            } else if (row != last) {
                 val snapshot = row
                 val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { dao.saveDraft(last,snapshot) }
+                if (saved.remind != last.remind || saved.remind != null) {
+                    (ctx.applicationContext as? ProjectManagerApp)?.requestAlertRefresh()
+                }
                 last = saved
                 row = row.copy(
                     book = if (row.book == snapshot.book) saved.book else row.book,
