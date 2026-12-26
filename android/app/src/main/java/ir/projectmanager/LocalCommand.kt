@@ -154,13 +154,27 @@ internal data class LocalCommand(
         val queryWords = rawWords.filter { Persian.looseKey(it) !in stopWords }.ifEmpty { rawWords }
         if (queryWords.isEmpty()) return emptyList()
         val queryJoined = queryWords.joinToString(" ")
-        val queryLooseChars = HashSet<Char>().apply {
-            for (qw in queryWords) for (c in Persian.looseKey(qw)) add(c)
+        val queryBigrams = HashSet<Int>().apply {
+            for (qw in queryWords) {
+                val lk = Persian.looseKey(qw)
+                for (i in 0 until lk.length - 1) add((lk[i].code shl 16) or lk[i + 1].code)
+            }
         }
-        val candidates = if (pool.size > 1500 && queryLooseChars.isNotEmpty()) {
+        val minBigrams = minOf(2, queryBigrams.size / 3).coerceAtLeast(1)
+        val candidates = if (pool.size > 1500 && queryBigrams.size >= 4) {
             pool.filter { task ->
                 val tl = Persian.looseKey(task.title)
-                tl.any { it in queryLooseChars }
+                var hits = 0
+                var prevHit = -1
+                for (i in 0 until tl.length - 1) {
+                    val bg = (tl[i].code shl 16) or tl[i + 1].code
+                    if (bg != prevHit && bg in queryBigrams) {
+                        prevHit = bg
+                        hits++
+                        if (hits >= minBigrams) break
+                    }
+                }
+                hits >= minBigrams
             }
         } else pool
         return candidates.mapNotNull { task ->

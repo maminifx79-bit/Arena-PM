@@ -128,7 +128,7 @@ class HighVolumeSimulationTest {
         }
         val batchInput = (1..20).joinToString(" و ") { idx ->
             val pIdx = idx * 17
-            "پروژه واحد عملیات $pIdx گزارش شماره $idx فردا ساعت ۱۰ بفرستم"
+            "پروژه واحد عملیات $pIdx گزارش شماره $idx فردا ساعت ۱۰ صبح بفرستم"
         }
         lateinit var parsed: List<Suggestion>
         val parseMs = measureTimeMillis {
@@ -148,7 +148,8 @@ class HighVolumeSimulationTest {
             assertEquals("p${(idx + 1) * 17}", suggestion.project)
         }
         assertTrue(autoOk)
-        assertFalse(dupIndex.contains("p0", today.plusDays(-5).toString(), "بررسی قرارداد پیمانکار شماره 0") && false)
+        assertTrue(dupIndex.contains("p1", today.plusDays(-4).toString(), "تماس با مهندس رضایی بابت فاکتور 1"))
+        assertFalse(dupIndex.contains("p1", today.plusDays(-4).toString(), "کار کاملا جدید و متمایز"))
         assertTrue(vocabMs < 3500, "ProjectVocabulary.build took ${vocabMs}ms")
         assertTrue(dupMs < 2500, "DuplicateIndex took ${dupMs}ms")
         assertTrue(parseMs < 1500, "QuickParser 20-task batch across 500 projects took ${parseMs}ms")
