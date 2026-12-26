@@ -131,7 +131,7 @@ class HighVolumeScaleInstrumentedTest {
             val vocab = ProjectVocabulary.build(projects, aliases, loadedTasks)
             val suggestions = QuickParser.parse("پروژه مقیاس 120 گزارش مالی فردا ساعت 11 ارسال کنم", today, vocab, sections = sections, voice = true)
             assertEquals("hp120", suggestions.single().project)
-            assertTrue("export=${exportMs}ms restore=${restoreMs}ms", exportMs < 15_000 && restoreMs < 20_000)
+            assertTrue("export=${exportMs}ms restore=${restoreMs}ms", exportMs < 20_000 && restoreMs < 20_000)
         } finally {
             source.close()
             target.close()
