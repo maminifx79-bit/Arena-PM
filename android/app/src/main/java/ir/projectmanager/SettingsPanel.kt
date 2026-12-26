@@ -48,6 +48,14 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var storageStats by remember { mutableStateOf<StorageStats?>(null) }
+    var cleaningStorage by remember { mutableStateOf(false) }
+    var storageNote by remember { mutableStateOf("") }
+    LaunchedEffect(backup) {
+        if (!backup) {
+            storageStats = AppStorage.measure(ctx)
+        }
+    }
     val learnedStats = remember(prefs[AdaptiveMemory.KEY_WORDS], prefs[AdaptiveMemory.KEY_PROJECTS], prefs[AdaptiveMemory.KEY_PATTERNS]) {
         AdaptiveMemory.stats(prefs)
     }
@@ -161,6 +169,52 @@ fun SettingsPanel(dao: Records, prefs: Map<String,String>, close: () -> Unit) {
                 XiaomiReminderGuide()
                 HorizontalDivider()
                 OutlinedButton({ backup = true },Modifier.fillMaxWidth()) { Text(tr("Backup, restore & CSV", "پشتیبان‌گیری، بازیابی و CSV")) }
+                HorizontalDivider()
+                Text(tr("Storage & cache", "فضای ذخیره‌سازی و کش"),style = MaterialTheme.typography.titleMedium)
+                fun formatBytes(bytes: Long): String = when {
+                    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+                    bytes >= 1024L -> "${(bytes + 512L) / 1024L} KB"
+                    else -> "$bytes B"
+                }
+                val stats = storageStats
+                if (stats != null) {
+                    Text(
+                        tr(
+                            "Database: ${formatBytes(stats.dbBytes + stats.walBytes)} · Auto-backups: ${formatBytes(stats.backupBytes)} · Offline voice cache: ${formatBytes(stats.reclaimableSpeechBytes)}",
+                            "پایگاه داده: ${formatBytes(stats.dbBytes + stats.walBytes)} · پشتیبان خودکار: ${formatBytes(stats.backupBytes)} · کش گفتار آفلاین: ${formatBytes(stats.reclaimableSpeechBytes)}"
+                        ).faDigits(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (storageNote.isNotEmpty()) {
+                    Text(storageNote.faDigits(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (cleaningStorage) return@OutlinedButton
+                        cleaningStorage = true
+                        storageNote = ""
+                        scope.launch {
+                            try {
+                                val appStore = (ctx.applicationContext as? ProjectManagerApp)?.store
+                                val freed = if (appStore != null) AppStorage.cleanAndCompact(ctx, appStore)
+                                else PersianModel.clearExtractedCache(ctx, includeVosk = true) + Backup.pruneAutoBackups(ctx, keepLatest = 1)
+                                storageStats = AppStorage.measure(ctx)
+                                storageNote = if (freed > 0L) tr(
+                                    "Freed ${formatBytes(freed)}. Offline voice reloads automatically when needed.",
+                                    "${formatBytes(freed)} فضا آزاد شد. مدل گفتار در صورت نیاز دوباره به‌صورت خودکار آماده می‌شود."
+                                ) else tr("Storage is already clean.", "فضای برنامه از قبل بهینه است.")
+                            } finally {
+                                cleaningStorage = false
+                            }
+                        }
+                    },
+                    enabled = !cleaningStorage,
+                    modifier = Modifier.fillMaxWidth().testTag("cleanAppStorage"),
+                ) {
+                    Text(if (cleaningStorage) tr("Cleaning...", "در حال بهینه‌سازی...") else tr("Free cache & compact database", "پاک‌سازی کش و فشرده‌سازی پایگاه داده"))
+                }
                 HorizontalDivider()
             }
         }

@@ -66,11 +66,17 @@ class DailyWorker : JobService() {
         val records = db.records()
         val now = ZonedDateTime.now(ZoneId.of(records.setting("timezone") ?: "Asia/Tehran"))
         val today = now.toLocalDate().toString()
+        val nowMs = System.currentTimeMillis()
         if (records.setting("cleanup") != today) db.withTransaction {
-            records.purgeExpiredTasks(System.currentTimeMillis() - Duration.ofDays(30).toMillis())
+            records.purgeExpiredTasks(nowMs - Duration.ofDays(30).toMillis())
             records.purgeOrphanHistory()
+            records.trimOldHistory(nowMs - Duration.ofDays(90).toMillis())
             records.storeSettings(listOf(Setting("cleanup",today)))
         }
+        Backup.pruneAutoBackups(applicationContext, nowMs = nowMs)
+        PersianModel.sweepLegacyModels(applicationContext)
+        PersianModel.sweepStaleCache(applicationContext)
+        db.compactStorage(forceVacuum = false)
         if (now.hour >= (records.setting("digestHour")?.toIntOrNull() ?: 9) && records.setting("digest") != "false" && records.setting("lastDigest") != today && applicationContext.notificationsAllowed()) {
             val count = records.overdue(today)
             if (count > 0) {

@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        PersianModel.noteForeground()
         (application as ProjectManagerApp).requestAlertRefresh()
     }
     @Inject lateinit var store: Store
@@ -609,6 +610,7 @@ fun Dashboard(dao: Records, prefs: Map<String,String>, openTask: String?, menuRe
                     confirmEmptyTrash = false
                     scope.launch {
                         dao.emptyTrash()
+                        (ctx.applicationContext as? ProjectManagerApp)?.store?.compactStorage()
                         ctx.refreshAlerts()
                         snack.currentSnackbarData?.dismiss()
                         snack.showSnackbar(tr("Trash emptied", "سطل بازیابی خالی شد"),duration = SnackbarDuration.Short)

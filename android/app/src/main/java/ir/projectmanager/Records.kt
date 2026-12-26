@@ -47,6 +47,8 @@ abstract class Records {
     abstract suspend fun purgeOrphanProjects()
     @Query("DELETE FROM task_history WHERE task_id NOT IN (SELECT id FROM tasks)")
     abstract suspend fun purgeOrphanHistory()
+    @Query("DELETE FROM task_history WHERE created_at < :cutoff AND id NOT IN (SELECT id FROM task_history ORDER BY created_at DESC LIMIT 500)")
+    abstract suspend fun trimOldHistory(cutoff: Long)
     @Transaction
     open suspend fun emptyTrash(): Int {
         val removed = purgeAllTrashedTasks()

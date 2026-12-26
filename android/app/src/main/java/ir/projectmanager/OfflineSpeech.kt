@@ -23,6 +23,56 @@ internal object PersianModel {
     private const val shenavaVersion = "shenava-koochik-int8-v1"
     private const val shenavaModelSha = "9d487fc2aa8cdb742a6e2f000be4c25e6b620faf73c9a335fdb310cc7879182e"
     private const val shenavaTokensSha = "8e192963f6e666dfa5721e5cbd4710bc1ef592460a45f08cefc94b2db16a6954"
+    private const val cacheFolder = "pm-models"
+
+    internal fun defaultRoot(context: Context): File =
+        File(context.cacheDir, cacheFolder).apply { mkdirs() }
+
+    private fun dirSize(file: File): Long {
+        if (!file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    internal fun legacyModelBytes(context: Context): Long {
+        val base = context.noBackupFilesDir
+        if (!base.isDirectory) return 0L
+        return base.listFiles().orEmpty()
+            .filter { it.name.startsWith("fa-") || it.name.startsWith("shenava-") }
+            .sumOf(::dirSize)
+    }
+
+    internal fun cachedModelBytes(context: Context): Long {
+        val root = File(context.cacheDir, cacheFolder)
+        return if (root.isDirectory) dirSize(root) else 0L
+    }
+
+    /** Sweep legacy noBackupFilesDir extracts and orphaned temp/old model dirs. */
+    internal fun sweepLegacyModels(context: Context): Long {
+        var freed = 0L
+        val legacyBase = context.noBackupFilesDir
+        if (legacyBase.isDirectory) {
+            legacyBase.listFiles().orEmpty().forEach { entry ->
+                val name = entry.name
+                if (name.startsWith("fa-") || name.startsWith("shenava-")) {
+                    freed += dirSize(entry)
+                    entry.deleteRecursively()
+                }
+            }
+        }
+        val cacheRoot = File(context.cacheDir, cacheFolder)
+        if (cacheRoot.isDirectory) {
+            cacheRoot.listFiles().orEmpty().forEach { entry ->
+                val name = entry.name
+                val known = name == version || name == shenavaVersion
+                if (!known || name.endsWith(".tmp")) {
+                    freed += dirSize(entry)
+                    entry.deleteRecursively()
+                }
+            }
+        }
+        return freed
+    }
 
     private val sizes = mapOf(
         "am/final.mdl" to 15379548, "graph/disambig_tid.int" to 50,
@@ -35,21 +85,29 @@ internal object PersianModel {
     )
     private fun complete(dir: File) = sizes.all { (name,size) -> dir.resolve(name).length() == size.toLong() }
 
-    @Synchronized fun files(context: Context, root: File = context.noBackupFilesDir): File {
+    @Synchronized fun files(context: Context, root: File = defaultRoot(context)): File {
+        root.mkdirs()
         val target = root.resolve(version)
         if (complete(target)) return target
         val stage = root.resolve("$version.tmp")
         stage.deleteRecursively()
         target.deleteRecursively()
         try {
-            ZipInputStream(context.assets.open("fa.zip").buffered()).use { zip ->
+            ZipInputStream(context.assets.open("fa.zip").buffered(65536)).use { zip ->
+                val buf = ByteArray(65536)
                 while (true) {
                     val item = zip.nextEntry ?: break
                     val path = item.name.substringAfter('/')
                     if (path !in sizes) continue
                     val file = stage.resolve(path)
                     file.parentFile?.mkdirs()
-                    file.outputStream().use { zip.copyTo(it,65536) }
+                    file.outputStream().buffered(65536).use { dst ->
+                        while (true) {
+                            val n = zip.read(buf)
+                            if (n <= 0) break
+                            dst.write(buf, 0, n)
+                        }
+                    }
                 }
             }
             if (!complete(stage) || !stage.renameTo(target)) throw IOException("Incomplete Persian model")
@@ -57,7 +115,8 @@ internal object PersianModel {
         } finally { stage.deleteRecursively() }
     }
 
-    @Synchronized fun shenavaFiles(context: Context, root: File = context.noBackupFilesDir): File? {
+    @Synchronized fun shenavaFiles(context: Context, root: File = defaultRoot(context)): File? {
+        root.mkdirs()
         val target = root.resolve(shenavaVersion)
         val marker = target.resolve("ready.sha256")
         val modelFile = target.resolve("model.int8.onnx")
@@ -76,8 +135,8 @@ internal object PersianModel {
                 return null
             }
             val digests = mutableMapOf<String, String>()
-            ZipInputStream(stream.buffered()).use { zip ->
-                val buf = ByteArray(16384)
+            ZipInputStream(stream.buffered(65536)).use { zip ->
+                val buf = ByteArray(65536)
                 while (true) {
                     val item = zip.nextEntry ?: break
                     val name = item.name.substringAfterLast('/')
@@ -86,13 +145,13 @@ internal object PersianModel {
                     out.parentFile?.mkdirs()
                     val md = MessageDigest.getInstance("SHA-256")
                     var chunks = 0
-                    out.outputStream().use { dst ->
+                    out.outputStream().buffered(65536).use { dst ->
                         val dis = DigestInputStream(zip, md)
                         while (true) {
                             val n = dis.read(buf)
                             if (n <= 0) break
                             dst.write(buf, 0, n)
-                            if ((++chunks and 0xFF) == 0) Thread.yield()
+                            if ((++chunks and 0x7F) == 0) Thread.yield()
                         }
                     }
                     digests[name] = md.digest().joinToString("") { "%02x".format(it) }
@@ -138,9 +197,89 @@ internal object PersianModel {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val shenavaIo = Dispatchers.IO.limitedParallelism(1)
     private var idle: Job? = null
+    private var uiHiddenTrimJob: Job? = null
     private var shenavaJob: Job? = null
     private var loaded: Model? = null
     @Volatile private var loadedShenava: OfflineRecognizer? = null
+    @Volatile private var activeSession = false
+    @Volatile private var lastUsedAtMs = 0L
+
+    internal fun noteForeground() {
+        uiHiddenTrimJob?.cancel()
+        uiHiddenTrimJob = null
+    }
+
+    private fun deleteDirEntry(root: File, name: String): Long {
+        val dir = root.resolve(name)
+        if (!dir.exists()) return 0L
+        val bytes = dirSize(dir)
+        dir.deleteRecursively()
+        return bytes
+    }
+
+    suspend fun clearExtractedCache(context: Context, includeVosk: Boolean = true): Long = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        lock.withLock {
+            if (activeSession) return@withLock 0L
+            idle?.cancel()
+            idle = null
+            uiHiddenTrimJob?.cancel()
+            uiHiddenTrimJob = null
+            shenavaJob?.cancelAndJoin()
+            shenavaJob = null
+            loadedShenava?.release()
+            loadedShenava = null
+            if (includeVosk) {
+                loaded?.close()
+                loaded = null
+            }
+            var freed = sweepLegacyModels(appContext)
+            val root = File(appContext.cacheDir, cacheFolder)
+            if (root.isDirectory) {
+                freed += deleteDirEntry(root, shenavaVersion)
+                if (includeVosk) freed += deleteDirEntry(root, version)
+            }
+            freed
+        }
+    }
+
+    fun trimExtractedCache(context: Context, level: Int) {
+        val appContext = context.applicationContext
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            uiHiddenTrimJob?.cancel()
+            uiHiddenTrimJob = null
+            cleanup.launch { clearExtractedCache(appContext, includeVosk = true) }
+        } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            // Immediately drop the ~106 MB Shenava extract (re-extracted asynchronously on next speech);
+            // debounce Vosk (~101 MB) by 3s so brief focus switches stay instant while leaving the app frees all ~207 MB.
+            cleanup.launch { clearExtractedCache(appContext, includeVosk = false) }
+            uiHiddenTrimJob?.cancel()
+            uiHiddenTrimJob = cleanup.launch {
+                delay(3000)
+                clearExtractedCache(appContext, includeVosk = true)
+            }
+        }
+    }
+
+    suspend fun sweepStaleCache(context: Context, maxIdleMs: Long = 30 * 60_000L): Long = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        lock.withLock {
+            if (activeSession) return@withLock 0L
+            var freed = sweepLegacyModels(appContext)
+            val age = System.currentTimeMillis() - lastUsedAtMs
+            if (loaded == null && loadedShenava == null && (lastUsedAtMs == 0L || age >= maxIdleMs)) {
+                val root = File(appContext.cacheDir, cacheFolder)
+                if (root.isDirectory) {
+                    freed += deleteDirEntry(root, shenavaVersion)
+                    freed += deleteDirEntry(root, version)
+                }
+            }
+            freed
+        }
+    }
 
     private fun warmShenavaAsync(context: Context) {
         if (loadedShenava != null || shenavaJob?.isActive == true) return
@@ -174,10 +313,15 @@ internal object PersianModel {
     ) = withContext(Dispatchers.IO) {
         lock.withLock {
             idle?.cancel()
+            uiHiddenTrimJob?.cancel()
+            uiHiddenTrimJob = null
+            activeSession = true
+            lastUsedAtMs = System.currentTimeMillis()
             val appContext = context.applicationContext
+            sweepLegacyModels(appContext)
             warmShenavaAsync(appContext)
             try {
-                val model = loaded ?: Model(files(context).absolutePath).also { loaded = it }
+                val model = loaded ?: Model(files(appContext).absolutePath).also { loaded = it }
                 ensureActive()
                 Recognizer(model,16000f).use { recognizer ->
                     recognizer.setWords(true)
@@ -198,6 +342,8 @@ internal object PersianModel {
                     )
                 }
             } finally {
+                activeSession = false
+                lastUsedAtMs = System.currentTimeMillis()
                 if (loadedShenava == null) {
                     shenavaJob?.cancel()
                     shenavaJob = null
@@ -205,13 +351,28 @@ internal object PersianModel {
                 idle = cleanup.launch {
                     delay(60000)
                     lock.withLock {
+                        if (activeSession) return@withLock
                         ensureActive()
-                        shenavaJob?.cancel()
+                        shenavaJob?.cancelAndJoin()
                         shenavaJob = null
                         loaded?.close()
                         loaded = null
                         loadedShenava?.release()
                         loadedShenava = null
+                        // Shenava (~106 MB) re-extracts asynchronously during speech, so drop it immediately when idle.
+                        val root = File(appContext.cacheDir, cacheFolder)
+                        if (root.isDirectory) deleteDirEntry(root, shenavaVersion)
+                    }
+                    // If still idle 2 more minutes, reclaim Vosk (~101 MB) too.
+                    delay(120000)
+                    lock.withLock {
+                        if (activeSession || loaded != null || loadedShenava != null) return@withLock
+                        ensureActive()
+                        val root = File(appContext.cacheDir, cacheFolder)
+                        if (root.isDirectory) {
+                            deleteDirEntry(root, shenavaVersion)
+                            deleteDirEntry(root, version)
+                        }
                     }
                 }
             }

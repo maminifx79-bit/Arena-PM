@@ -9,10 +9,13 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import javax.inject.Singleton
 
 @HiltAndroidApp
@@ -28,14 +31,23 @@ class ProjectManagerApp : Application() {
         super.onCreate()
         UiLanguage.initialize(this)
         createAlertChannels()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             foreground.collect { refreshAlerts() }
         }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { DailyWorker.schedule(this@ProjectManagerApp) }
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            PersianModel.sweepLegacyModels(this@ProjectManagerApp)
+            Backup.pruneAutoBackups(this@ProjectManagerApp)
+            DailyWorker.schedule(this@ProjectManagerApp)
+        }
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             combine(store.notes().alarms(),store.records().alarms()) { notes,tasks -> notes to tasks }
                 .distinctUntilChanged().collect { refreshAlerts() }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        PersianModel.trimExtractedCache(this, level)
     }
 }
 
@@ -47,6 +59,12 @@ object StorageModule {
         Room.databaseBuilder(context, Store::class.java, "projectmanager.db")
             .addMigrations(migrateSections,migrateNotes)
             .addCallback(object : RoomDatabase.Callback() {
+                override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    runCatching {
+                        db.query("PRAGMA journal_size_limit = 2097152").use { it.moveToFirst() }
+                        db.query("PRAGMA wal_checkpoint(PASSIVE)").use { it.moveToFirst() }
+                    }
+                }
                 override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     // Seed only on first creation; deleting or restoring never reintroduces these.
                     listOf("خانه", "شخصی", "خرید", "کاری").forEachIndexed { color, name ->
@@ -181,3 +199,72 @@ abstract class Store : RoomDatabase() {
 }
 
 fun Context.db(): Store = (applicationContext as ProjectManagerApp).store
+
+data class StorageStats(
+    val dbBytes: Long,
+    val walBytes: Long,
+    val backupBytes: Long,
+    val speechCacheBytes: Long,
+    val legacySpeechBytes: Long,
+) {
+    val reclaimableSpeechBytes: Long get() = speechCacheBytes + legacySpeechBytes
+    val totalManagedBytes: Long get() = dbBytes + walBytes + backupBytes + reclaimableSpeechBytes
+}
+
+object AppStorage {
+    internal fun dbTotalBytes(context: Context): Long {
+        val db = context.getDatabasePath("projectmanager.db")
+        return fileLen(db) + fileLen(File("${db.path}-wal")) + fileLen(File("${db.path}-shm"))
+    }
+
+    private fun fileLen(file: File): Long = if (file.isFile) file.length() else 0L
+
+    private fun dirLen(dir: File): Long =
+        if (!dir.isDirectory) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+    suspend fun measure(context: Context): StorageStats = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val db = app.getDatabasePath("projectmanager.db")
+        val wal = File("${db.path}-wal")
+        val shm = File("${db.path}-shm")
+        val backups = File(app.filesDir, "backups")
+        StorageStats(
+            dbBytes = fileLen(db),
+            walBytes = fileLen(wal) + fileLen(shm),
+            backupBytes = dirLen(backups),
+            speechCacheBytes = PersianModel.cachedModelBytes(app),
+            legacySpeechBytes = PersianModel.legacyModelBytes(app),
+        )
+    }
+
+    suspend fun cleanAndCompact(context: Context, store: Store): Long = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val speechFreed = PersianModel.clearExtractedCache(app, includeVosk = true)
+        val backupsFreed = Backup.pruneAutoBackups(app, keepLatest = 1)
+        val dbFreed = store.compactStorage(forceVacuum = true)
+        speechFreed + backupsFreed + dbFreed
+    }
+}
+
+suspend fun Store.compactStorage(forceVacuum: Boolean = false): Long = withContext(Dispatchers.IO) {
+    if (inTransaction()) return@withContext 0L
+    val db = openHelper.writableDatabase
+    val dbFile = db.path?.takeIf { it.isNotBlank() && it != ":memory:" }?.let(::File)
+    fun measureDb(): Long = if (dbFile == null) 0L else {
+        (if (dbFile.isFile) dbFile.length() else 0L) +
+            (if (File("${dbFile.path}-wal").isFile) File("${dbFile.path}-wal").length() else 0L)
+    }
+    val before = measureDb()
+    runCatching {
+        db.query("PRAGMA journal_size_limit = 2097152").use { it.moveToFirst() }
+        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        val pageCount = db.query("PRAGMA page_count").use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        val freeCount = db.query("PRAGMA freelist_count").use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        if (forceVacuum || freeCount > 64L || (pageCount > 0L && freeCount * 4L >= pageCount)) {
+            db.execSQL("VACUUM")
+            db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        }
+    }
+    val after = measureDb()
+    (before - after).coerceAtLeast(0L)
+}

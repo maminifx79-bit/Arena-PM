@@ -4,6 +4,8 @@ import android.app.job.JobScheduler
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -48,5 +50,49 @@ class MaintenanceTest {
             assertEquals(listOf("t3"), dao.tasksIncludingTrash().first().map { it.id })
             assertEquals(listOf("p_live"), dao.projects().first().map { it.id })
         } finally { db.close() }
+    }
+
+    @Test fun pruneAutoBackupsAndTrimHistoryAndCompactStorage() = runBlocking {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val folder = File(ctx.filesDir, "backups").apply { mkdirs() }
+        val now = 2_000_000_000_000L
+        val old = File(folder, "auto_${now - Duration.ofDays(20).toMillis()}.pmbackup")
+        val f1 = File(folder, "auto_${now - 3000L}.pmbackup")
+        val f2 = File(folder, "auto_${now - 2000L}.pmbackup")
+        val f3 = File(folder, "auto_${now - 1000L}.pmbackup")
+        val tmp = File(folder, "restore.tmp")
+        val dbName = "compact-test-${System.nanoTime()}.db"
+        val db = Room.databaseBuilder(ctx, Store::class.java, dbName).build()
+        try {
+            listOf(old, f1, f2, f3, tmp).forEach { it.writeBytes(ByteArray(256)) }
+            val freed = Backup.pruneAutoBackups(ctx, keepLatest = 2, nowMs = now)
+            assertTrue(freed >= 768L)
+            assertFalse(old.exists())
+            assertFalse(f1.exists())
+            assertFalse(tmp.exists())
+            assertTrue(f2.exists())
+            assertTrue(f3.exists())
+
+            val dao = db.records()
+            val t = Task(id = "hist_t", title = "تست تاریخچه")
+            dao.save(t, emptyList(), emptyList(), emptyList())
+            dao.log(History(id = "h_old", task_id = "hist_t", action = "edit", old_value = null, new_value = null, created_at = 1_000L))
+            // Insert > 500 newer rows so h_old falls outside the recent 500 window.
+            repeat(505) { idx ->
+                dao.log(History(id = "h_$idx", task_id = "hist_t", action = "edit", old_value = null, new_value = null, created_at = now - idx))
+            }
+            dao.trimOldHistory(now - Duration.ofDays(90).toMillis())
+            val remainingOld = db.openHelper.readableDatabase
+                .query("SELECT COUNT(*) FROM task_history WHERE id='h_old'")
+                .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
+            assertEquals(0, remainingOld)
+
+            // Compaction runs cleanly outside transactions.
+            db.compactStorage(forceVacuum = true)
+        } finally {
+            db.close()
+            ctx.deleteDatabase(dbName)
+            listOf(old, f1, f2, f3, tmp).forEach { it.delete() }
+        }
     }
 }

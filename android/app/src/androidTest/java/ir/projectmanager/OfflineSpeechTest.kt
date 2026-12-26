@@ -60,4 +60,43 @@ class OfflineSpeechTest {
             assertEquals("",decoder.finish().words)
         }
     }
+
+    @Test fun speechModelsUseCacheDirAndSweepLegacyAndClearCleanly() = runBlocking {
+        val defaultRoot = PersianModel.defaultRoot(context)
+        assertTrue(defaultRoot.absolutePath.startsWith(context.cacheDir.absolutePath))
+
+        val legacyFa = context.noBackupFilesDir.resolve("fa-0.42-legacy-test")
+        val legacyShenava = context.noBackupFilesDir.resolve("shenava-legacy-test")
+        val orphanTmp = defaultRoot.resolve("fa-0.42-977cb5fa.tmp")
+        try {
+            legacyFa.mkdirs()
+            legacyFa.resolve("dummy.bin").writeBytes(ByteArray(1024))
+            legacyShenava.mkdirs()
+            legacyShenava.resolve("model.int8.onnx").writeBytes(ByteArray(2048))
+            orphanTmp.mkdirs()
+            orphanTmp.resolve("partial.bin").writeBytes(ByteArray(512))
+
+            val swept = PersianModel.sweepLegacyModels(context)
+            assertTrue(swept >= 3584L)
+            assertFalse(legacyFa.exists())
+            assertFalse(legacyShenava.exists())
+            assertFalse(orphanTmp.exists())
+
+            PersianModel.files(context)
+            assertTrue(PersianModel.cachedModelBytes(context) > 90_000_000L)
+            val freed = PersianModel.clearExtractedCache(context, includeVosk = true)
+            assertTrue(freed > 90_000_000L)
+            assertEquals(0L, PersianModel.cachedModelBytes(context))
+
+            // Subsequent speech session transparently re-extracts and succeeds.
+            PersianModel.session(context) { decoder ->
+                assertEquals("", decoder.finish().words)
+            }
+        } finally {
+            legacyFa.deleteRecursively()
+            legacyShenava.deleteRecursively()
+            orphanTmp.deleteRecursively()
+            PersianModel.clearExtractedCache(context, includeVosk = true)
+        }
+    }
 }

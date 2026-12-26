@@ -248,7 +248,44 @@ object Backup {
             AlertLedger.markImportedSettled(context, db, System.currentTimeMillis())
             context.refreshAlerts()
         }
+        if (replace) {
+            pruneAutoBackups(context)
+            db.compactStorage(forceVacuum = true)
+        }
         db.invalidationTracker.refreshVersionsAsync()
+    }
+
+    internal fun pruneAutoBackups(
+        context: Context,
+        keepLatest: Int = 2,
+        maxAgeMs: Long = 14L * 24 * 3600_000L,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long {
+        val folder = File(context.filesDir, "backups")
+        if (!folder.isDirectory) return 0L
+        var freed = 0L
+        val autoFiles = mutableListOf<Pair<Long, File>>()
+        folder.listFiles().orEmpty().forEach { file ->
+            if (!file.isFile) return@forEach
+            val name = file.name
+            if (name.endsWith(".tmp")) {
+                freed += file.length()
+                file.delete()
+                return@forEach
+            }
+            if (name.startsWith("auto_") && name.endsWith(".pmbackup")) {
+                val stamp = name.removePrefix("auto_").removeSuffix(".pmbackup").toLongOrNull() ?: file.lastModified()
+                autoFiles += stamp to file
+            }
+        }
+        autoFiles.sortByDescending { it.first }
+        autoFiles.forEachIndexed { idx, (stamp, file) ->
+            if (idx >= keepLatest || (nowMs - stamp > maxAgeMs)) {
+                freed += file.length()
+                file.delete()
+            }
+        }
+        return freed
     }
 
     fun csv(db: Store, projects: Boolean, output: OutputStream) {

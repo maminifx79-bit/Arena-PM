@@ -1,4 +1,4 @@
-name: Project Manager Preview 27 · Reliable Alert Delivery & High-Volume Scale
+name: Project Manager Preview 28 · Storage & Cache Optimization
 on:
   push:
     branches: ['arena/a8999d28-arena-pm']
@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
 env:
-  PM_TEST_PACKAGE: ir.projectmanager.preview27
+  PM_TEST_PACKAGE: ir.projectmanager.preview28
 permissions:
   contents: read
 jobs:
@@ -79,7 +79,7 @@ jobs:
           cert_uni=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify.txt")
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -Fq "application-label:'Project Manager'" "$RUNNER_TEMP/badging.txt"
-          grep -Fq "package: name='ir.projectmanager.preview27' versionCode='10026' versionName='1.0.0-preview.27'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='ir.projectmanager.preview28' versionCode='10027' versionName='1.0.0-preview.28'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           grep -Fq "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/badging.txt"
           echo "::notice::APK size $(stat -c %s "$apk") bytes"
@@ -103,7 +103,7 @@ jobs:
             "$tools/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose "$abi_apk" | grep -q 'Verified using v2 scheme .*: true'
             "$tools/zipalign" -c -P 16 4 "$abi_apk"
             "$tools/aapt" dump badging "$abi_apk" > "$RUNNER_TEMP/badging-$abi.txt"
-            grep -Fq "package: name='ir.projectmanager.preview27' versionCode='10026' versionName='1.0.0-preview.27'" "$RUNNER_TEMP/badging-$abi.txt"
+            grep -Fq "package: name='ir.projectmanager.preview28' versionCode='10027' versionName='1.0.0-preview.28'" "$RUNNER_TEMP/badging-$abi.txt"
             if grep -q 'application-debuggable' "$RUNNER_TEMP/badging-$abi.txt"; then exit 1; fi
             echo "::notice::$abi APK size $(stat -c %s "$abi_apk") bytes"
             test "$(stat -c %s "$abi_apk")" -lt "$(stat -c %s "$apk")"
@@ -198,7 +198,7 @@ jobs:
             adb install delivery/Project-Manager.apk
             if [ "${{ matrix.api }}" = 28 ]; then scripts/editor_probe.sh; fi
             python scripts/permission_setup.py
-            adb shell pm clear ir.projectmanager.preview27
+            adb shell pm clear ir.projectmanager.preview28
             python scripts/editor_pressure.py
   offline-check:
     needs: build
@@ -307,9 +307,9 @@ jobs:
             if [ "${{ matrix.api }}" = 35 ]; then python scripts/smoke_reminders.py; fi
             python scripts/smoke_voice.py
             if [ "${{ matrix.api }}" -ge 30 ]; then adb shell am wait-for-broadcast-idle; fi
-            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview27 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
-            adb uninstall ir.projectmanager.preview27
-            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview27
+            PM_INPUT_TRACE=${{ matrix.api == 30 && inputs.trace_android_11 && '1' || '0' }} python scripts/pressure.py ir.projectmanager.preview28 ${{ matrix.api }}${{ (inputs.seed_suffix == '17' || (github.event_name == 'push' && matrix.api == 35)) && '17' || '29' }} 10000
+            adb uninstall ir.projectmanager.preview28
+            python scripts/profile_install.py delivery/Project-Manager.apk ir.projectmanager.preview28
       - name: Identify failing process
         if: always()
         run: |
@@ -376,7 +376,7 @@ jobs:
             adb install delivery/Project-Manager.apk
             python scripts/smoke_voice.py
             if [ "${{ matrix.api }}" -ge 30 ]; then adb shell am wait-for-broadcast-idle; fi
-            python scripts/pinned_pressure.py ir.projectmanager.preview27 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
+            python scripts/pinned_pressure.py ir.projectmanager.preview28 ${{ matrix.seed }} 10000 ${{ matrix.profile }}
       - name: Classify pinned task failures separately from runner errors
         if: always()
         run: |
