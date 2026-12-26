@@ -76,13 +76,20 @@ class MaintenanceTest {
             val dao = db.records()
             val t = Task(id = "hist_t", title = "تست تاریخچه")
             dao.save(t, emptyList(), emptyList(), emptyList())
-            dao.log(History(id = "h_old", task_id = "hist_t", action = "edit", old_value = null, new_value = null, created_at = 1_000L))
+            val rawDb = db.openHelper.writableDatabase
+            rawDb.execSQL(
+                "INSERT INTO task_history (id, task_id, action, old_value, new_value, created_at) VALUES (?, ?, 'edit', NULL, NULL, ?)",
+                arrayOf("h_old", "hist_t", 1_000L),
+            )
             // Insert > 500 newer rows so h_old falls outside the recent 500 window.
             repeat(505) { idx ->
-                dao.log(History(id = "h_$idx", task_id = "hist_t", action = "edit", old_value = null, new_value = null, created_at = now - idx))
+                rawDb.execSQL(
+                    "INSERT INTO task_history (id, task_id, action, old_value, new_value, created_at) VALUES (?, ?, 'edit', NULL, NULL, ?)",
+                    arrayOf("h_$idx", "hist_t", now - idx),
+                )
             }
             dao.trimOldHistory(now - Duration.ofDays(90).toMillis())
-            val remainingOld = db.openHelper.readableDatabase
+            val remainingOld = rawDb
                 .query("SELECT COUNT(*) FROM task_history WHERE id='h_old'")
                 .use { c -> if (c.moveToFirst()) c.getInt(0) else -1 }
             assertEquals(0, remainingOld)
