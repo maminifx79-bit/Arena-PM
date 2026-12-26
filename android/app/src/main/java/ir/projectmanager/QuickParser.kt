@@ -502,15 +502,15 @@ object QuickParser {
     fun parse(input: String, today: LocalDate, projects: List<Vocabulary>, currentProject: String? = null,
               defaultDay: LocalDate? = null, sections: List<Section> = emptyList(), initialSection: String? = null,
               compact: Boolean = true, voice: Boolean = false, now: LocalTime? = null, schedulePrefs: Map<String,String>? = null): List<Suggestion> {
-        val index = VocabularyIndex(projects, sections)
-        val discourse = Discourse.withIndex(index,currentProject,initialSection)
+        val vocabIndex = VocabularyIndex(projects, sections)
+        val discourse = Discourse.withIndex(vocabIndex,currentProject,initialSection)
         val rawInput = if (voice) SpeechText.normalizeColloquial(input) else SpeechText.normalizeCompounds(input)
         val transcript = (if (voice) SpeechText.taskBatch(rawInput,discourse.destinationKeys) else rawInput).replace(dashed,"$1/$2/$3")
         val speech = Communication(transcript,discourse.destinationKeys)
         val corrected = SpokenClock.repair(speech.protect(transcript))
             .replace(Regex("[،,]\\s*نه\\s*[،,]\\s*(?=$relative(?!\\S))"), " نه ببخشید ")
         val parts = split(discourse.prepare(corrected), discourse.sectionKeys) { chunk ->
-            Discourse.withIndex(index, currentProject, initialSection).route(chunk)
+            Discourse.withIndex(vocabIndex, currentProject, initialSection).route(chunk)
         }
         var seriesDay: LocalDate? = null
         var seriesOwner: Triple<String?,String?,String?>? = null
@@ -530,7 +530,7 @@ object QuickParser {
             if (voice && SpeechText.ghostTask(text)) return@mapIndexedNotNull null
             val warnings = mutableListOf<String>()
             if ("بعدا" in text.split(' ') || text.contains("باهاش")) warnings += "زمان یا مخاطب را بررسی کنید"
-            val hits = if (route.pinned) emptyList() else projectHits(text,index)
+            val hits = if (route.pinned) emptyList() else projectHits(text,vocabIndex)
             val best = hits.firstOrNull()
             val tied = best != null && hits.drop(1).any { it.score == best.score && !(it.text.isNotEmpty() && best.text != it.text && best.text.contains(it.text)) }
             val owner = when {
@@ -542,8 +542,8 @@ object QuickParser {
             if (tied) warnings += "پروژه را انتخاب کنید"
             if (route.warning.isNotEmpty()) warnings += route.warning
             var chosenSection = route.section
-            if (chosenSection == null && index.availableSections.isNotEmpty()) {
-                val secCandidates = owner?.let { index.sectionsByProject[it].orEmpty() } ?: index.availableSections
+            if (chosenSection == null && vocabIndex.availableSections.isNotEmpty()) {
+                val secCandidates = owner?.let { vocabIndex.sectionsByProject[it].orEmpty() } ?: vocabIndex.availableSections
                 val secRegex = Regex("(?<!\\S)(?:(?:در|توی|تو|داخل|برای) )?(?:سکشن|بخش|قسمت|section) +(\\S+(?: +\\S+){0,2})")
                 for (sm in secRegex.findAll(text)) {
                     val tailWords = sm.groupValues[1].trim().split(' ')

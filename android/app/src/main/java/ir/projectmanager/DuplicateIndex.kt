@@ -32,7 +32,7 @@ internal class DuplicateIndex(tasks: List<Task>) {
         val value = Title(title)
         return candidates.any { it.matches(value) }
     }
-    fun matches(project: String?, day: String?, title: String, seen: MutableMap<Pair<String?,String?>,MutableList<Title>>): Boolean {
+    private fun matches(project: String?, day: String?, title: String, seen: MutableMap<Pair<String?,String?>,MutableList<Title>>): Boolean {
         val value = Title(title)
         val key = project to day
         val existing = groups[key]
