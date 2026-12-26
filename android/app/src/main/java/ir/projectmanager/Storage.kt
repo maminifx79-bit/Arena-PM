@@ -260,7 +260,7 @@ suspend fun Store.compactStorage(forceVacuum: Boolean = false): Long = withConte
         db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
         val pageCount = db.query("PRAGMA page_count").use { if (it.moveToFirst()) it.getLong(0) else 0L }
         val freeCount = db.query("PRAGMA freelist_count").use { if (it.moveToFirst()) it.getLong(0) else 0L }
-        if (forceVacuum || freeCount > 64L || (pageCount > 0L && freeCount * 4L >= pageCount)) {
+        if ((forceVacuum && freeCount > 0L) || freeCount > 64L || (pageCount > 0L && freeCount * 4L >= pageCount)) {
             db.execSQL("VACUUM")
             db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
         }

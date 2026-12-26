@@ -168,6 +168,9 @@ internal object PersianModel {
     }
 
     private fun openShenava(context: Context): OfflineRecognizer? {
+        val prevPriority = runCatching {
+            android.os.Process.getThreadPriority(android.os.Process.myTid())
+        }.getOrNull()
         return try {
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST)
@@ -188,6 +191,10 @@ internal object PersianModel {
             )
         } catch (_: Throwable) {
             null
+        } finally {
+            if (prevPriority != null) {
+                runCatching { android.os.Process.setThreadPriority(prevPriority) }
+            }
         }
     }
 
